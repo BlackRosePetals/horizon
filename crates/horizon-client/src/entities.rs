@@ -3354,7 +3354,6 @@ impl ArmorStand {
         context: &horizon_world::native_load_context::LoopContext,
         after_move: &mut dyn FnMut(&mut Self),
     ) -> Option<StandStep> {
-        use crate::entity_rules::EntityRules;
         self.previous = self.position;
         if self.marker {
             return None;
@@ -3664,7 +3663,6 @@ impl ArmorStand {
     /// column) comes after this, as `LivingEntity.aiStep` applies the block
     /// effects after `travel`.
     pub fn tick_settle(&mut self, medium: StandMedium, step: StandStep) {
-        use crate::entity_rules::EntityRules;
         let StandStep {
             falling,
             friction,
