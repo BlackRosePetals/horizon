@@ -2348,16 +2348,15 @@ mod tests {
             Some(2)
         );
         // A sword's own durability supplies DAMAGE; removing it refuses it.
-        let sword = item_data::parse_stack(r#"{id:"minecraft:diamond_sword",count:1}"#)
+        let mut sword = item_data::parse_stack(r#"{id:"minecraft:diamond_sword",count:1}"#)
             .unwrap()
             .unwrap();
         assert!(grindstone_accepts(context(), &items, &sword));
-        let mut removed = sword.clone();
-        removed.data_mut().set_other(
+        sword.data_mut().set_other(
             "!minecraft:damage",
             Some(Tag::compound(Vec::<(&str, Tag)>::new())),
         );
-        assert!(!grindstone_accepts(context(), &items, &removed));
+        assert!(!grindstone_accepts(context(), &items, &sword));
         // An enchanted book is accepted for its enchantments, not its damage.
         let mut book = ItemStack::new("minecraft:enchanted_book", 1);
         book.enchant("minecraft:sharpness", 1);
