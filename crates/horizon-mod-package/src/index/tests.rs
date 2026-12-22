@@ -973,11 +973,15 @@ fn wasm_metadata_is_inspected_and_filtered_from_index() {
         .unwrap();
         let manifest = format!(
             "id = \"zoom\"\nname = \"Zoom\"\nversion = \"{version}\"\napi = \"0.2\"\n\
-             capabilities = [\"registries\"]\n[wasm]\nsha512 = \"{}\"\ntoolchain = \"1.99.1\"\n\
-             built_with = \"test\"\n",
+             capabilities = [\"registries\"]\n[wasm]\nsha512 = \"{}\"\ntoolchain = \"1.99.1\"\n",
             crate::manifest::sha512_of(&module)
         );
-        let mut files: Vec<(&str, &[u8])> = vec![("mod.wasm", &module)];
+        // Source that names no call at all: it never stands in for the list.
+        let mut files: Vec<(&str, &[u8])> = vec![
+            ("mod.wasm", &module),
+            ("Cargo.toml", b"[package]\nname = 'zoom'\n"),
+            ("src/lib.rs", b"fn other() {}"),
+        ];
         if let Some(uses) = uses {
             files.push((mod_surface::uses::USES_FILE, uses));
         }
@@ -1078,6 +1082,14 @@ fn wasm_metadata_is_inspected_and_filtered_from_index() {
         logging_only_facts.wasm.as_ref().unwrap().incompatible(),
         None
     );
+    // A package that doesn't say what it uses, or not readably, counts as using all it imports.
+    for uses in [None, Some(&b"{"[..])] {
+        let unlisted = write_wasm_hmod("zoom-3.0.7.hmod", "3.0.7", CLIPBOARD, uses);
+        assert!(Package::used_calls(&unlisted).is_none());
+        let facts = inspect(&Kind::Mod, &unlisted).unwrap().wasm.unwrap();
+        assert!(facts.incompatible_with(true).is_some());
+        assert!(facts.incompatible_with(false).is_some());
+    }
     let clean_facts = inspect(&Kind::Mod, &clean).unwrap();
     assert_eq!(clean_facts.wasm, Some(Wasm::default()));
 

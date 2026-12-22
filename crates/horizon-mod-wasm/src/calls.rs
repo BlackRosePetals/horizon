@@ -11,20 +11,52 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// of the mod's exports.
 pub(crate) type Table = mod_api::wire::CallsAnswer;
 
-type Calls = HashMap<&'static str, (u64, bool)>;
+/// The game's calls as the mods of one core hash them.
+pub(crate) struct Calls {
+    /// Each call's hash and whether it is an export.
+    now: HashMap<&'static str, (u64, bool)>,
+    /// The hashes an import had while its access was narrower: a mod built then makes it only
+    /// where it still may.
+    narrower: BTreeSet<(&'static str, u64)>,
+}
 
-fn calls(table: Vec<(&'static str, u64, bool)>) -> Calls {
-    (table.into_iter())
-        .map(|(key, hash, export)| (key, (hash, export)))
-        .collect()
+impl Calls {
+    fn new(table: Vec<(&'static str, u64, bool)>, codecs: bool) -> Self {
+        Self {
+            now: (table.into_iter())
+                .map(|(key, hash, export)| (key, (hash, export)))
+                .collect(),
+            narrower: mod_api::call_layouts_of_narrower_access()
+                .into_iter()
+                .map(|(key, hash, reached)| match reached {
+                    0 => (key, hash),
+                    _ if !codecs => (key, hash),
+                    reached => (key, mod_api::wire::layout_mix(hash, reached)),
+                })
+                .collect(),
+        }
+    }
+
+    /// Whether a mod that hashes `call` as `theirs` makes or answers it as this game does.
+    fn same(&self, call: &str, theirs: (u64, bool)) -> bool {
+        match self.now.get_key_value(call) {
+            Some((_, now)) if *now == theirs => true,
+            Some((key, (_, false))) => !theirs.1 && self.narrower.contains(&(*key, theirs.0)),
+            _ => false,
+        }
+    }
+
+    fn export(&self, call: &str) -> bool {
+        self.now.get(call).is_some_and(|(_, export)| *export)
+    }
 }
 
 static GAME: std::sync::LazyLock<Calls> =
-    std::sync::LazyLock::new(|| calls(mod_api::call_layouts()));
+    std::sync::LazyLock::new(|| Calls::new(mod_api::call_layouts(), true));
 
 /// The game's calls as a mod of one of `WASM_COMPATIBLE_CORES` hashes them.
 static BEFORE_CODECS: std::sync::LazyLock<Calls> =
-    std::sync::LazyLock::new(|| calls(mod_api::call_layouts_before_codecs()));
+    std::sync::LazyLock::new(|| Calls::new(mod_api::call_layouts_before_codecs(), false));
 
 /// A hand-written guest's `horizon_hook` body that answers the game's `CALLS` question as a mod
 /// built against this game whose imports are `keys` would, and runs `body` (leaving an `i64`)
@@ -35,7 +67,7 @@ pub fn answering<K: AsRef<str>>(keys: &[K], body: &str) -> String {
     let table: Table = keys
         .iter()
         .map(|key| {
-            let (hash, export) = GAME[key.as_ref()];
+            let (hash, export) = GAME.now[key.as_ref()];
             (key.as_ref().to_owned(), hash, export)
         })
         .collect();
@@ -183,7 +215,7 @@ pub(crate) fn check(
     }
     for call in imported {
         // Linking found the import under this name, so the game has it.
-        if mine.get(call.as_str()) != game.get(call.as_str()) {
+        if !(mine.get(call.as_str())).is_some_and(|mine| game.same(call, *mine)) {
             tolerate(call, true)?;
             older.stale.insert(call.clone());
         }
@@ -194,7 +226,8 @@ pub(crate) fn check(
         let has = table.iter().any(|(key, _, export)| {
             *export && key.split_once("::").is_some_and(|(of, _)| of == owner)
         });
-        if has && mine.get(query) != game.get(query) {
+        let answers = (mine.get(query)).is_some_and(|theirs| game.same(query, *theirs));
+        if has && !answers {
             return Err(Refusal::Call {
                 call: query.to_owned(),
                 changed: true,
@@ -204,16 +237,14 @@ pub(crate) fn check(
     // By the mod's own word for what it exports: one the game dropped, its trait's last
     // included, would never run.
     for (key, hash, _) in table.iter().filter(|(.., export)| *export) {
-        let changed = match game.get(key.as_str()) {
-            Some(&(same, true)) if same == *hash => continue,
-            Some(&(_, true)) => true,
-            _ => false,
-        };
-        tolerate(key, changed)?;
+        if game.same(key, (*hash, true)) {
+            continue;
+        }
+        tolerate(key, game.export(key))?;
         older.changed_keys.insert(key.clone());
     }
     for (id, name) in crate::boundary::EXPORT_NAMES {
-        if !game.get(name).is_some_and(|(_, export)| *export) {
+        if !game.export(name) {
             continue;
         }
         if older.changed_keys.contains(*name) {

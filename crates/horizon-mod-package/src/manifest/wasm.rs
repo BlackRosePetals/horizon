@@ -64,7 +64,8 @@ impl WasmImports {
             .map(|call| (call.key.as_str(), call))
             .collect();
         let same = |now: &mod_surface::boundary::Call, was: &mod_surface::boundary::Call| {
-            (&now.signature, now.export, &now.owned) == (&was.signature, was.export, &was.owned)
+            now.takes(&was.signature)
+                && (now.export, &now.owned) == (was.export, &was.owned)
                 && (listed || now.codecs == was.codecs)
         };
         // Asked whatever its source uses: without the answer every callback would be silently off.
@@ -480,6 +481,7 @@ mod fit_tests {
         .map(|(key, export)| Call {
             key: key.into(),
             signature: "1234".into(),
+            narrower: vec![],
             codecs: None,
             export,
             owned: vec![],

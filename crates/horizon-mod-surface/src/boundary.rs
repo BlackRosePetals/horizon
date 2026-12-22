@@ -121,6 +121,10 @@ pub struct Call {
     pub key: String,
     /// The generator's signature hash, an export's mixed with its id, as 16 hex digits.
     pub signature: String,
+    /// The signatures it had while fewer load phases could make it. The game loads their mods too:
+    /// they make it only where they still may.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub narrower: Vec<String>,
     /// The hash of the hand-written codecs it reaches, as 16 hex digits; `None` for none, and in
     /// the documents of the SDKs whose core fingerprint covered every codec.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -139,6 +143,13 @@ pub struct Owned {
     /// Its wire layout hash; `None` for a type that crosses by a hand-written codec, which
     /// [`Call::codecs`] or the core fingerprint covers.
     pub shape: Option<String>,
+}
+
+impl Call {
+    /// Whether the game loads mods built when this call was signed `signature`.
+    pub fn takes(&self, signature: &str) -> bool {
+        self.signature == signature || self.narrower.iter().any(|was| was == signature)
+    }
 }
 
 impl Boundary {
@@ -171,6 +182,9 @@ pub struct Compiled {
 pub struct CompiledCall {
     pub key: String,
     pub layout: String,
+    /// Its hashes in earlier builds whose mods the game loads as this one's ([`Call::narrower`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub older: Vec<String>,
     pub export: bool,
 }
 
@@ -321,7 +335,7 @@ pub fn apply(
                         if now.export { "an export" } else { "an import" }
                     ));
                 }
-                if now.signature != call.signature {
+                if !now.takes(&call.signature) {
                     said.push(format!(
                         "call `{}`: its signature hash changed (`{}` → `{}`), its arguments, answer or a borrowing record they reach: {USE_REFUSED}",
                         call.key, call.signature, now.signature
@@ -418,13 +432,18 @@ pub fn apply(
                     "call `{}` is gone from the compiled table: {REFUSED}",
                     call.key
                 ),
-                Some(n) if n.layout != call.layout || n.export != call.export => format!(
-                    "call `{}`: its compiled layout changed (`{}` → `{}`){}: {USE_REFUSED}",
-                    call.key,
-                    call.layout,
-                    n.layout,
-                    shown(Some(call.key.clone()))
-                ),
+                Some(n)
+                    if n.export != call.export
+                        || n.layout != call.layout && !n.older.contains(&call.layout) =>
+                {
+                    format!(
+                        "call `{}`: its compiled layout changed (`{}` → `{}`){}: {USE_REFUSED}",
+                        call.key,
+                        call.layout,
+                        n.layout,
+                        shown(Some(call.key.clone()))
+                    )
+                }
                 Some(_) => continue,
             };
             lines

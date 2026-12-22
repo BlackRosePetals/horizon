@@ -618,6 +618,46 @@ fn unresolved_namespaced_functions_are_not_stubbed() {
     })
 }
 
+/// The std member exports only some of core's panicking functions. A mod that imports another
+/// loads, and stops when it panics through it; a function with an answer is no panic.
+#[test]
+fn a_missing_panicking_function_stops_the_mod_that_calls_it() {
+    crate::test_stack::on_guest_stack(|| {
+        const UNWRAP: &str = "_RNvNtCs1SJTbsAhpUU_4core6option13unwrap_failed";
+        let link = |symbol: &str, result: &str| {
+            let bytes = wat::parse_str(format!(
+                r#"(module (@custom "dylink.0" "\01\04\00\00\00\00")
+                    (import "env" "{symbol}" (func $panic (param i32) {result}))
+                    (func (export "run") i32.const 0 call $panic unreachable))"#
+            ))
+            .unwrap();
+            Group::link(
+                &crate::runtime::test_engine(),
+                &[Member {
+                    name: "test",
+                    module: &bytes,
+                }],
+            )
+        };
+        let mut group = link(UNWRAP, "").unwrap();
+        let instance = group.members[0].1;
+        let error = instance
+            .get_typed_func::<(), ()>(&mut group.store, "run")
+            .unwrap()
+            .call(&mut group.store, ())
+            .unwrap_err();
+        assert!(format!("{error:#}").contains(UNWRAP), "{error:#}");
+        assert!(link("_RNvNtCslMj7PST8iHo_5alloc7raw_vec12handle_error", "").is_ok());
+        for (symbol, result) in [
+            (UNWRAP, "(result i32)"),
+            ("_RNvNtCs1SJTbsAhpUU_4core6option4take", ""),
+            ("_RNvNtCs1SJTbsAhpUU_5other6option13unwrap_failed", ""),
+        ] {
+            assert!(link(symbol, result).is_err(), "{symbol} {result}");
+        }
+    });
+}
+
 #[test]
 fn linker_heap_symbols_follow_all_members_static_data() {
     crate::test_stack::on_guest_stack(|| {

@@ -101,6 +101,7 @@ fn call(key: &str, signature: &str, export: bool, reached: &[(&str, &str)]) -> C
     Call {
         key: key.into(),
         signature: signature.into(),
+        narrower: vec![],
         codecs: None,
         export,
         owned: owned(reached),
@@ -134,6 +135,7 @@ fn built(core: &str, calls: &[(&str, &str)]) -> Compiled {
             .map(|(key, layout)| CompiledCall {
                 key: (*key).into(),
                 layout: (*layout).into(),
+                older: vec![],
                 export: true,
             })
             .collect(),
@@ -174,6 +176,25 @@ fn a_changed_signature_of_an_existing_call_breaks_under_its_method() {
             "call `Hooks::terrain_model`: its signature hash changed (`00000000000000aa` → `00000000000000bb`), its arguments, answer or a borrowing record they reach: every wasm mod built before it that uses it is refused at load"
         ]
     );
+}
+
+#[test]
+fn a_call_more_phases_may_make_breaks_nothing_and_fewer_does() {
+    let s = surface(&["tick"], vec![]);
+    let with = |signature: &str, narrower: &[&str]| {
+        let narrower: Vec<String> = narrower.iter().map(|was| (*was).into()).collect();
+        let mut now = call("Hooks::tick", signature, false, &[]);
+        now.narrower = narrower.clone();
+        let mut hashes = built("k0", &[("Hooks::tick", signature)]);
+        hashes.calls[0].export = false;
+        hashes.calls[0].older = narrower;
+        (boundary("c0", vec![now]), hashes)
+    };
+    let (narrow, wide) = (with("aa", &[]), with("bb", &["aa"]));
+    let d = compiled((&s, &narrow.0, &narrow.1), (&s, &wide.0, &wide.1));
+    assert_eq!(undeclared(&d), Vec::<&str>::new());
+    let d = compiled((&s, &wide.0, &wide.1), (&s, &narrow.0, &narrow.1));
+    assert_eq!(undeclared(&d), ["method:Hooks::tick"]);
 }
 
 #[test]

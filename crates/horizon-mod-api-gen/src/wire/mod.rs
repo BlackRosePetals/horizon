@@ -7,6 +7,7 @@ mod calls;
 mod codecs;
 mod host;
 mod names;
+pub use names::no_wider_than;
 mod prepared;
 #[cfg(test)]
 mod prepared_tests;
@@ -819,6 +820,9 @@ pub(crate) fn boundary(
         .map(|call| mod_surface::boundary::Call {
             key: call.key,
             signature: format!("{:016x}", call.signature),
+            narrower: (call.narrower.iter())
+                .map(|was| format!("{was:016x}"))
+                .collect(),
             codecs: (call.codecs != 0).then(|| format!("{:016x}", call.codecs)),
             export: call.export,
             owned: call

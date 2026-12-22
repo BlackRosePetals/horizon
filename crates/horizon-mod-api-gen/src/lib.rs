@@ -617,6 +617,7 @@ mod index;
 mod wire;
 pub use wire::generate as generate_wire;
 pub use wire::generate_coverage as generate_wire_coverage;
+pub use wire::no_wider_than;
 
 static GENERATED_ON_STDOUT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);

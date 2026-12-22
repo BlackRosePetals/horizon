@@ -101,9 +101,13 @@ Every mod imports and exports its whole SDK: the generated guest hands out `dyn`
 every method of its trait. So a call that changed or is gone does not refuse a mod by itself. The game looks at the
 package's `uses.json`:
 
-- the mod names the call, or has no `uses.json`: the game refuses it, naming the call;
+- the mod names the call, or has no `uses.json` the game can read: the game refuses it, naming the call;
 - the mod doesn't name it: the mod loads. If it makes the call anyway (through an API method that uses it inside, say),
   that stops the mod and the log names the call. The game never reads or sends the changed layout.
+
+A call that more load phases may make than before (`#[access(WorldOnly)]` → `#[access(ClientSetup)]`) counts as
+unchanged. A mod may also import a panicking function of core (`Option::unwrap`'s) that this game's std doesn't export:
+it loads, and stops if it panics through it.
 
 A mod that subscribes to a changed hook is refused, and one whose Part overrides a changed method stops when it
 registers.

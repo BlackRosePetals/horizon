@@ -185,10 +185,31 @@ pub(super) fn root_access<'a>(
         .unwrap_or("WorldOnly")
 }
 
+/// The access levels that allow no phase `level` doesn't (`mod_vocab`'s `access_allowed`; a test
+/// compares the two). A mod built when a call had one of them can make it wherever it could before.
+pub fn no_wider_than(level: &str) -> &'static [&'static str] {
+    match level {
+        "ClientSetup" => &["WorldOnly"],
+        "Metadata" => &["WorldOnly", "ClientSetup", "PublishedResources"],
+        "PublishedResources" => &["WorldOnly", "ClientSetup", "Metadata"],
+        _ => &[],
+    }
+}
+
 /// Every load-phase access check the generated host makes before serving `m`, in order: each
 /// file root's for `ConfigFiles`, the accessor's that hands its trait over, then its own. A
-/// mod built before one changed would call into a phase that now refuses it.
+/// mod built before one was narrowed would call into a phase that now refuses it.
 pub(super) fn access_checks(m: &Method, methods: &[Method], dropped: &[Method]) -> String {
+    checks_with(m, methods, dropped, |checked| checked.access.as_deref())
+}
+
+/// [`access_checks`] with the accessor's and `m`'s own level as `level` gives it.
+fn checks_with<'a>(
+    m: &'a Method,
+    methods: &[Method],
+    dropped: &'a [Method],
+    level: impl Fn(&'a Method) -> Option<&'a str>,
+) -> String {
     let mut text = String::new();
     if m.owner == "ConfigFiles" {
         for (root, source, accessor) in super::FILE_ROOTS {
@@ -197,7 +218,8 @@ pub(super) fn access_checks(m: &Method, methods: &[Method], dropped: &[Method]) 
         }
     }
     for checked in frame_accessor_of(m, dropped).into_iter().chain([m]) {
-        write!(text, "{}:{:?};", checked.name, checked.access).unwrap();
+        let level = level(checked);
+        write!(text, "{}:{level:?};", checked.name).unwrap();
     }
     text
 }
@@ -205,11 +227,41 @@ pub(super) fn access_checks(m: &Method, methods: &[Method], dropped: &[Method]) 
 /// `m`'s [`signature`] with its [`access_checks`]: its hash in [`layouts`] before the layouts of
 /// the types it reaches.
 fn checked_signature(types: &Types<'_>, m: &Method, methods: &[Method], dropped: &[Method]) -> u64 {
-    fnv(&format!(
-        "{:016x}:{}",
-        signature(types, m),
-        access_checks(m, methods, dropped)
-    ))
+    signature_with(types, m, &access_checks(m, methods, dropped))
+}
+
+fn signature_with(types: &Types<'_>, m: &Method, checks: &str) -> u64 {
+    fnv(&format!("{:016x}:{checks}", signature(types, m)))
+}
+
+/// [`checked_signature`] as it was while `m`, or the accessor that hands its trait over, had a
+/// narrower access: a mod built then loads.
+fn narrower_signatures(
+    types: &Types<'_>,
+    m: &Method,
+    methods: &[Method],
+    dropped: &[Method],
+) -> Vec<u64> {
+    let checked = frame_accessor_of(m, dropped).into_iter().chain([m]);
+    let mut found: Vec<u64> = checked
+        .flat_map(|wide| {
+            let level = wide.access.as_deref().unwrap_or_default();
+            no_wider_than(level).iter().map(move |was| (wide, *was))
+        })
+        .map(|(wide, was)| {
+            let checks = checks_with(m, methods, dropped, |checked| {
+                if std::ptr::eq(checked, wide) {
+                    Some(was)
+                } else {
+                    checked.access.as_deref()
+                }
+            });
+            signature_with(types, m, &checks)
+        })
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 /// The call's key in [`layouts`] and in its import name: `owner::name`, with `held-` before a
@@ -338,6 +390,8 @@ fn answer_crossing(m: &Method) -> Option<&'static str> {
 pub(super) struct Call {
     pub key: String,
     pub signature: u64,
+    /// Its signatures while its access was narrower ([`narrower_signatures`]).
+    pub narrower: Vec<u64>,
     /// The owned types it reaches, by name.
     pub owned: Vec<usize>,
     /// The hash of the hand-written codecs it reaches ([`Codecs::reached`]), 0 for none.
@@ -381,6 +435,8 @@ pub(super) fn calls(
             Call {
                 key: key(m, held),
                 signature,
+                // No export has an access.
+                narrower: narrower_signatures(types, m, methods, dropped),
                 owned: found,
                 codecs: codecs.reached(&carried(types, m)),
                 export,
@@ -416,8 +472,12 @@ pub(super) fn layouts(
     code.push_str(
         "]) {\nif codecs != 0 { call.1 = crate::wire::layout_mix(call.1, codecs); }\n}\ncalls\n}\n",
     );
-    code.push_str("/// [`call_layouts`] without the codecs, as the SDKs before them answer.\n#[doc(hidden)]\npub fn call_layouts_before_codecs() -> ::std::vec::Vec<(&'static str, u64, bool)> {\nlet d: [u64; ");
-    write!(code, "{}] = [", used.len()).unwrap();
+    write!(
+        code,
+        "/// The run-time layout of each owned type a call reaches.\nfn owned_layouts() -> [u64; {}] {{\n[",
+        used.len()
+    )
+    .unwrap();
     for def in &used {
         write!(
             code,
@@ -426,7 +486,8 @@ pub(super) fn layouts(
         )
         .unwrap();
     }
-    code.push_str("];\nlet m = crate::wire::layout_mix;\nvec![\n");
+    code.push_str("]\n}\n/// [`call_layouts`] without the codecs, as the SDKs before them answer.\n#[doc(hidden)]\npub fn call_layouts_before_codecs() -> ::std::vec::Vec<(&'static str, u64, bool)> {\nlet d = owned_layouts();\nlet m = crate::wire::layout_mix;\nvec![\n");
+    let mut narrower = String::new();
     let crossing: std::collections::HashMap<String, &str> = methods
         .iter()
         .filter_map(|m| Some((key(m, false), answer_crossing(m)?)))
@@ -436,7 +497,8 @@ pub(super) fn layouts(
         signature,
         owned,
         export,
-        ..
+        narrower: before,
+        codecs,
     } in &calls
     {
         let reached: String = owned
@@ -452,8 +514,19 @@ pub(super) fn layouts(
             "({key:?},[{reached}{answer}].into_iter().fold({signature:#x},m),{export}),"
         )
         .unwrap();
+        for signature in before {
+            writeln!(
+                narrower,
+                "({key:?},[{reached}].into_iter().fold({signature:#x},m),{codecs:#x}),"
+            )
+            .unwrap();
+        }
     }
-    code.push_str("]\n}\n");
+    writeln!(
+        code,
+        "]\n}}\n/// The hashes calls had while their access was narrower, one a line: the call's key, its hash\n/// without the codecs it reaches, and those codecs' (0 for none).\n#[doc(hidden)]\npub fn call_layouts_of_narrower_access() -> ::std::vec::Vec<(&'static str, u64, u64)> {{\nlet d = owned_layouts();\nlet m = crate::wire::layout_mix;\nvec![\n{narrower}]\n}}"
+    )
+    .unwrap();
     code
 }
 
@@ -612,7 +685,27 @@ mod tests {
         assert_ne!(before[0], own[0]);
         assert_eq!(before[1..], own[1..]);
         assert_eq!(names, own_names);
+        // A mod built while the access was narrower loads; one built while it was wider doesn't.
+        let narrower = |(methods, dropped): (Vec<Method>, Vec<Method>), key: &str| {
+            calls(&types, &methods, &dropped, &codecs)
+                .into_iter()
+                .find(|call| call.key == key)
+                .unwrap()
+                .narrower
+        };
+        let widened = narrower(
+            build("PublishedResources", "WorldOnly"),
+            "Host::data_map_value",
+        );
+        assert!(widened.contains(&own[0]) && !widened.contains(&before[0]));
+        let narrowed = narrower(build("WorldOnly", "WorldOnly"), "Host::data_map_value");
+        assert!(narrowed.is_empty());
         let (reached, _) = hashes(build("PublishedResources", "PublishedResources"));
+        let through = narrower(
+            build("PublishedResources", "PublishedResources"),
+            "Levels::level_time",
+        );
+        assert!(through.contains(&before[2]) && !through.contains(&reached[2]));
         assert_eq!(before[..2], reached[..2]);
         assert_ne!(before[2], reached[2]);
     }

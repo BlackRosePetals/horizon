@@ -374,6 +374,89 @@ fn a_call_whose_access_changed_is_refused_and_other_mods_load() {
     })
 }
 
+/// A call more phases may make than when the mod was built is the same call to it, whichever way
+/// its SDK hashes: with the codecs a call reaches or, a published one's, without.
+#[test]
+fn a_call_whose_access_widened_loads() {
+    crate::test_stack::on_guest_stack(|| {
+        let was = |name: &str| {
+            mod_api::call_layouts_of_narrower_access()
+                .into_iter()
+                .find(|(key, ..)| *key == crate::calls::key(name))
+                .unwrap()
+        };
+        let theirs = horizon_mod_package::manifest::WASM_COMPATIBLE_CORES[0].compiled;
+        let name = import(("ClientHost", "mod_screen_open"));
+        let (key, hash, codecs) = was(name);
+        assert_eq!(codecs, 0);
+        // What the published SDK 7ec3f5b4 answers for it, from before its access widened.
+        assert_eq!(hash, 0x68fc_0b9e_ba5a_300c);
+        let module = member_of(
+            theirs,
+            &[name],
+            &[(key.to_owned(), hash, false)],
+            "unreachable",
+        );
+        assert!(load(&[("test", &module)]).is_ok());
+
+        let name = import(("Backend", "data_map_value"));
+        let (key, hash, codecs) = was(name);
+        assert_ne!(codecs, 0, "`Identifier` crosses by a codec");
+        let now = mod_api::wire::layout_mix(hash, codecs);
+        for (core, hash, loads) in [
+            (*mod_api::wire::LAYOUT, now, true),
+            (*mod_api::wire::LAYOUT, hash, false),
+            (theirs, hash, true),
+            (theirs, now, false),
+        ] {
+            let module = member_of(
+                core,
+                &[name],
+                &[(key.to_owned(), hash, false)],
+                "unreachable",
+            );
+            assert_eq!(load(&[("test", &module)]).is_ok(), loads, "{core:x}");
+        }
+    })
+}
+
+/// The generator's order of the access levels is what the phases allow.
+#[test]
+fn a_narrower_access_allows_no_phase_the_wider_one_does_not() {
+    use mod_api::__private::{LoadAccess, ModPhase, PhaseOwner, access_allowed};
+    mod_api::__private::initialize().unwrap();
+    let levels = [
+        ("WorldOnly", LoadAccess::WorldOnly),
+        ("Metadata", LoadAccess::Metadata),
+        ("ClientSetup", LoadAccess::ClientSetup),
+        ("PublishedResources", LoadAccess::PublishedResources),
+    ];
+    let allowed = |access| {
+        [
+            ModPhase::Packages,
+            ModPhase::Registration,
+            ModPhase::Setup,
+            ModPhase::Config,
+            ModPhase::World,
+            ModPhase::Reloading,
+        ]
+        .map(|phase| {
+            let _phase = PhaseOwner::scope(phase);
+            access_allowed("data_map_value", access)
+        })
+    };
+    for (name, access) in levels {
+        let listed = horizon_mod_api_gen::no_wider_than(name);
+        for (other, narrower) in levels.iter().filter(|(other, _)| *other != name) {
+            let within = allowed(*narrower)
+                .iter()
+                .zip(allowed(access))
+                .all(|(narrow, wide)| !narrow || wide);
+            assert_eq!(listed.contains(other), within, "{other} within {name}");
+        }
+    }
+}
+
 #[test]
 fn an_export_whose_hash_changed_is_refused_before_it_is_called() {
     crate::test_stack::on_guest_stack(|| {
