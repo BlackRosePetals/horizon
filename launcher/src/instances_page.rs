@@ -1182,6 +1182,7 @@ impl Launcher {
                 self.reload_instances();
                 self.select_instance(&back);
                 self.go(Page::Play);
+                self.check_held();
                 crate::glass_toast::say(trf("{name} is back", &[("name", &back.name)]));
             }
             Err(e) => {

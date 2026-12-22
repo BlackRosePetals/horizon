@@ -245,7 +245,7 @@ fn a_mod_that_fits_again_is_asked_about_when_it_breaks_later() {
     let Some(State::Ask(check)) = settle_with(|_, _| broken()).pop().map(|w| w.state) else {
         panic!("not asked");
     };
-    update_with("modded", &check, |_, _, _| Ok(())).unwrap();
+    update_with("modded", &check, |_, mods, before| before(mods)).unwrap();
     publish(NOV_23);
     assert_eq!(settle_with(|_, _| Ok(Mods::default())), []);
     assert_eq!(plays("modded"), NOV_23);
@@ -309,9 +309,8 @@ fn list_maps(home: &Path, version: &str) {
 }
 
 #[test]
-fn an_update_cut_short_after_its_mod_files_is_finished_at_the_next_start() {
-    let Some(root) =
-        own_home("an_update_cut_short_after_its_mod_files_is_finished_at_the_next_start")
+fn an_update_cut_short_is_finished_or_taken_back_at_the_next_start() {
+    let Some(root) = own_home("an_update_cut_short_is_finished_or_taken_back_at_the_next_start")
     else {
         return;
     };
@@ -322,37 +321,32 @@ fn an_update_cut_short_after_its_mod_files_is_finished_at_the_next_start() {
     let Some(State::Ask(check)) = settle_with(found).pop().map(|w| w.state) else {
         panic!("not asked");
     };
-    // Cut short before the files change: nothing moved, and nothing is left behind.
     let record = modded.join("mod-browser/update.json");
-    let cut = update_with("modded", &check, |_, mods, before| {
-        before(mods).unwrap();
-        Err(NotInstalled::Stopped("cut short".into()))
-    });
-    assert_eq!(cut, Err("cut short".into()));
-    assert!(record.is_file());
-    finish_started();
-    assert!(!record.exists());
+    let cut = |placed: bool| {
+        let update = || {
+            update_with("modded", &check, |home, mods, before| {
+                before(mods).unwrap();
+                if placed {
+                    list_maps(home, "1.1");
+                }
+                panic!("cut short")
+            })
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(update)).unwrap_err();
+        assert!(record.is_file());
+        finish_started();
+        assert!(!record.exists());
+    };
+    let held = instances::find("modded").unwrap().held;
+    // Before the files change: the instance is held as it was.
+    cut(false);
     assert_eq!(plays("modded"), NOV_21);
-
-    // The files changed, and the instance couldn't be saved.
-    let store = root.join("launcher/instances.json");
-    let saved = fs::read(&store).unwrap();
-    let cut = update_with("modded", &check, |home, mods, before| {
-        before(mods).unwrap();
-        list_maps(home, "1.1");
-        fs::write(&store, "damaged").unwrap();
-        Ok(())
-    });
-    assert!(cut.is_err(), "{cut:?}");
-    fs::write(&store, saved).unwrap();
-    assert_eq!(plays("modded"), NOV_21);
-    finish_started();
+    assert_eq!(instances::find("modded").unwrap().held, held);
+    // After: it is on the new build with them.
+    cut(true);
     assert_eq!(plays("modded"), NOV_22);
-    assert_eq!(
-        instances::find("modded").unwrap().held.without,
-        ["ores 1.0"]
-    );
-    assert!(!record.exists());
+    let without = instances::find("modded").unwrap().held.without;
+    assert_eq!(without, ["ores 1.0"]);
 }
 
 /// Saves `folder` in `home` as the world `name`, last played with the mod `ores`.
@@ -461,4 +455,144 @@ fn trying_again_keeps_the_plan_that_was_shown() {
     let again = Again::of("modded", &tried, Outcome::Changed(left.clone())).unwrap();
     assert_eq!((&again.check, again.shown()), (&left, &left));
     assert_eq!(Again::of("modded", &tried, Outcome::Done), None);
+}
+
+/// The player picks a build for the instance while the update's mods are downloaded: nothing is
+/// installed for the build it was going to.
+#[test]
+fn a_version_picked_during_the_download_stops_the_update() {
+    let Some(root) = own_home("a_version_picked_during_the_download_stops_the_update") else {
+        return;
+    };
+    let modded = two_instances(&root);
+    list_maps(&modded, "1.0");
+    publish(NOV_22);
+    let found = |_: &Path, _: &str| Ok(mods(vec![fitting("maps")], vec![]));
+    let Some(State::Ask(check)) = settle_with(found).pop().map(|w| w.state) else {
+        panic!("not asked");
+    };
+    let list = fs::read(modded.join("mod-browser.json")).unwrap();
+    let done = update_with("modded", &check, |home, mods, before| {
+        instances::use_version_for("modded", NOV_21).unwrap();
+        before(mods)?;
+        list_maps(home, "1.1");
+        Ok(())
+    });
+    assert!(done.is_err(), "{done:?}");
+    assert_eq!(fs::read(modded.join("mod-browser.json")).unwrap(), list);
+    assert_eq!(plays("modded"), NOV_21);
+    assert!(!modded.join("mod-browser/update.json").exists());
+}
+
+/// The new mods and the new build come together, whichever of the two can't be saved.
+#[test]
+fn mods_and_build_never_disagree_after_a_failed_update() {
+    let Some(root) = own_home("mods_and_build_never_disagree_after_a_failed_update") else {
+        return;
+    };
+    let modded = two_instances(&root);
+    list_maps(&modded, "1.0");
+    publish(NOV_22);
+    let found = |_: &Path, _: &str| Ok(mods(vec![fitting("maps")], vec![unfit("ores")]));
+    let Some(State::Ask(check)) = settle_with(found).pop().map(|w| w.state) else {
+        panic!("not asked");
+    };
+    let held = instances::find("modded").unwrap().held;
+    let list = fs::read(modded.join("mod-browser.json")).unwrap();
+    let as_before = || {
+        assert_eq!(fs::read(modded.join("mod-browser.json")).unwrap(), list);
+        assert_eq!(plays("modded"), NOV_21);
+        assert_eq!(instances::find("modded").unwrap().held, held);
+        assert!(!modded.join("mod-browser/update.json").exists());
+    };
+    // The build can't be saved.
+    let store = root.join("launcher/instances.json");
+    let saved = fs::read(&store).unwrap();
+    let done = update_with("modded", &check, |home, mods, before| {
+        fs::write(&store, "damaged").unwrap();
+        before(mods)?;
+        list_maps(home, "1.1");
+        Ok(())
+    });
+    assert!(done.is_err(), "{done:?}");
+    fs::write(&store, saved).unwrap();
+    as_before();
+    // The mod files can't be put in place.
+    let done = update_with("modded", &check, |_, mods, before| {
+        before(mods)?;
+        Err(NotInstalled::Stopped("no space".into()))
+    });
+    assert_eq!(done, Err("no space".into()));
+    as_before();
+}
+
+/// An instance gets its first mod while a new build downloads: it is asked about like any other.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_mod_turned_on_during_a_build_download_holds_the_instance() {
+    let Some(root) = own_home("a_mod_turned_on_during_a_build_download_holds_the_instance") else {
+        return;
+    };
+    two_instances(&root);
+    let plain = root.join("game/instances/plain");
+    before_install(NOV_22).unwrap();
+    crate::native_mods::tests::on_step(move |step| {
+        if step == "downloaded" {
+            fs::create_dir_all(plain.join("horizon-mods")).unwrap();
+            fs::write(plain.join("horizon-mods/maps.hmod"), "maps").unwrap();
+            crate::browser::java::set_enabled(&plain, "maps", true).unwrap();
+        }
+        Ok(())
+    });
+    crate::native_mods::tests::install_release(NOV_22, "new").unwrap();
+    assert_eq!(plays("plain"), NOV_21);
+}
+
+/// The removed default instance gets no new build unasked either: it is held back when it returns.
+#[test]
+fn the_removed_default_is_held_back_when_it_returns() {
+    let Some(root) = own_home("the_removed_default_is_held_back_when_it_returns") else {
+        return;
+    };
+    let modded = two_instances(&root);
+    fs::remove_file(modded.join("horizon-mods.txt")).unwrap();
+    let home = root.join("game");
+    fs::create_dir_all(home.join("horizon-mods")).unwrap();
+    fs::write(home.join("horizon-mods/maps.hmod"), "maps").unwrap();
+    fs::write(home.join("horizon-mods.txt"), "mod.maps:true\n").unwrap();
+    assert_eq!(plays("horizon"), NOV_21);
+    instances::delete("horizon").unwrap();
+    publish(NOV_22);
+    assert!(instances::removed_default().is_some());
+    // The build it was played in is spared until then.
+    let kept = instances::protected_versions(&backend::installed(), &backend::Settings::load());
+    assert!(kept.unwrap().contains(&NOV_21.to_owned()));
+    instances::restore_default().unwrap();
+    assert_eq!(plays("horizon"), NOV_21);
+    let broken = |_: &Path, _: &str| Ok(mods(vec![], vec![unfit("maps")]));
+    let waiting = settle_with(broken);
+    let asked = waiting.iter().find(|w| w.id == "horizon").unwrap();
+    assert!(matches!(asked.state, State::Ask(_)));
+}
+
+/// A build that arrives while an instance moves to the one before it wasn't checked with its mods.
+#[test]
+fn a_build_installed_while_an_instance_moves_is_asked_about() {
+    let Some(root) = own_home("a_build_installed_while_an_instance_moves_is_asked_about") else {
+        return;
+    };
+    two_instances(&root);
+    publish(NOV_22);
+    // The next build's last look at the instances comes before the move is saved, and the build
+    // itself after it.
+    before_install(NOV_23).unwrap();
+    assert_eq!(settle_with(|_, _| Ok(Mods::default())), []);
+    assert_eq!(plays("modded"), NOV_22);
+    let dir = backend::version_dir(NOV_23);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(backend::COMPLETE), "").unwrap();
+    assert_eq!(plays("plain"), NOV_23);
+    assert_eq!(plays("modded"), NOV_22);
+    let waiting = settle_with(|_, _| Ok(mods(vec![], vec![unfit("ores")])));
+    assert!(matches!(waiting[0].state, State::Ask(_)));
 }

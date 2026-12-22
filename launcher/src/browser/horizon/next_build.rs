@@ -686,15 +686,13 @@ fn add_fitting<'a>(
     Ok(true)
 }
 
-/// An update whose mod files may be in place while its instance isn't on the new build yet. The
-/// files change in one step and the instance in another: this is written before the first and
-/// removed after the second, so a crash in between is finished at the next start.
+/// An update whose instance may be on the new build while its mod files aren't in place yet. The
+/// instance changes in one step and the files in another: this is written before the first and
+/// removed after the second, so a crash in between is taken back at the next start.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Started {
-    pub on: String,
-    pub to: String,
-    /// The mods the player goes on without, as `instances::Held` keeps them.
-    pub without: Vec<String>,
+    /// The hold the instance had.
+    pub held: crate::instances::Held,
     /// The mods that are replaced, and with which version.
     pub mods: Vec<(String, String)>,
 }

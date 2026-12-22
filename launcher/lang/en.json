@@ -482,6 +482,7 @@
   "To check again and update: horizon-launcher instance version \"{instance}\" latest": "To check again and update: horizon-launcher instance version \"{instance}\" latest",
   "Updating mods": "Updating mods",
   "Your mods or their versions changed since they were checked, so nothing was updated. Look at the list again.": "Your mods or their versions changed since they were checked, so nothing was updated. Look at the list again.",
+  "The version of {instance} was changed meanwhile, so nothing was updated.": "The version of {instance} was changed meanwhile, so nothing was updated.",
   "{world} couldn't be backed up, so nothing was updated: {error}": "{world} couldn't be backed up, so nothing was updated: {error}",
   "it can't be compared with this build": "it can't be compared with this build",
   "{version} is added, as another mod needs it": "{version} is added, as another mod needs it",

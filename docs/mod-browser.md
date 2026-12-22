@@ -176,7 +176,7 @@ same name the player put there is never overwritten.
   those versions need. It is checked once more when you confirm: if a mod, a version or an affected world changed
   since, nothing is installed and the question is shown again. Worlds saved with a mod
   that is left out are backed up first; when one can't be, nothing changes either. An update cut short by a crash is
-  finished at the next start. The instance also
+  finished or taken back at the next start. Changing the instance's version during the download stops the update. The instance also
   stays when its mods can't be checked, offline for example, and the check is made again later. Without a window
   (`horizon-launcher update`, `play`) nothing is asked: the instance stays and the command says why.
   `horizon-launcher instance version NAME latest` updates it anyway once its mods can be checked, and with `--without-failed` also without a mod

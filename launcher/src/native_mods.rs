@@ -3624,7 +3624,7 @@ fn carried_over(name: &std::ffi::OsStr, target: Target) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
 
     use super::*;
 
@@ -3828,7 +3828,7 @@ mod tests {
         (archive, sha256)
     }
     /// `tag` installed by the launcher's own install, from a local server.
-    fn install_release(tag: &str, install: &str) -> Result<(), String> {
+    pub(crate) fn install_release(tag: &str, install: &str) -> Result<(), String> {
         use std::io::Write;
         let (body, sha256) = archive(install);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3859,7 +3859,7 @@ mod tests {
     }
 
     /// Sets this thread's [`backend::installation::STEP`] hook.
-    fn on_step(hook: impl FnMut(&str) -> Result<(), String> + 'static) {
+    pub(crate) fn on_step(hook: impl FnMut(&str) -> Result<(), String> + 'static) {
         backend::installation::STEP.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
     }
 

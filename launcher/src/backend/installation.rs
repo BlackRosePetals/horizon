@@ -183,6 +183,8 @@ pub(crate) fn install_as(
     // never the version.
     crate::launcher_log::info("Install: publishing the game build");
     let replacing = version_lock(tag, true)?;
+    // Again: an instance can have got its first mod during the download.
+    crate::held_update::before_install(tag)?;
     let aside = partial.join(REPLACED);
     let had = match fs::rename(&target, &aside) {
         Ok(()) => true,

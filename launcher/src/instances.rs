@@ -2085,7 +2085,10 @@ pub(crate) fn hold_followers(tag: &str, keep: impl Fn(&Instance) -> bool) -> Res
     let settings = backend::Settings::load_checked()?;
     let installed = backend::installed_checked()?;
     let mut store = Store::load(&data)?;
+    // A removed default counts too: it would come back on the new build.
+    let hidden = std::mem::take(&mut store.default_hidden);
     let all = list_checked_with_store(&backend::game_home(), &mut store)?;
+    store.default_hidden = hidden;
     let selected = settings.selected.as_deref();
     let held: Vec<(String, String)> = all
         .iter()

@@ -2194,6 +2194,7 @@
   "To check again and update: horizon-launcher instance version \"{instance}\" latest": "重新检查并更新：horizon-launcher instance version \"{instance}\" latest",
   "Updating mods": "正在更新模组",
   "Your mods or their versions changed since they were checked, so nothing was updated. Look at the list again.": "自检查以来，你的模组或其版本已发生变化，因此未更新任何内容。请重新查看列表。",
+  "The version of {instance} was changed meanwhile, so nothing was updated.": "{instance} 的版本在此期间已更改，因此未更新任何内容。",
   "{world} couldn't be backed up, so nothing was updated: {error}": "无法备份 {world}，因此未更新任何内容：{error}",
   "it can't be compared with this build": "它无法与此构建进行比较",
   "{version} is added, as another mod needs it": "将添加 {version}，因为另一个模组需要它",

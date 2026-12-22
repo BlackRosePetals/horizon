@@ -56,8 +56,9 @@ pub struct Waiting {
     pub state: State,
 }
 
-/// Holds the followers with mods on the builds they play, before build `tag` is installed. When
-/// that can't be saved, the build must not be installed: they would move to it unasked.
+/// Holds the followers with mods on the builds they play, before build `tag` is downloaded and
+/// again right before it is there. When that can't be saved, the build must not be installed: they
+/// would move to it unasked.
 pub(crate) fn before_install(tag: &str) -> Result<(), String> {
     let has_mods = |i: &Instance| {
         let on = crate::browser::java::mods_list(&i.home);
@@ -98,7 +99,7 @@ fn settle_with(check: impl Fn(&Path, &str) -> Result<Mods, String>) -> Vec<Waiti
                 Err(why) => State::Unknown(why),
                 Ok(check) if nothing_new(i, &check.mods) => {
                     return match let_go(&i.id, &on, &to, None) {
-                        Ok(()) => None,
+                        Ok(_) => None,
                         Err(why) => Some(waiting(i, on, to, State::Unknown(why))),
                     };
                 }
@@ -184,25 +185,34 @@ fn nothing_new(i: &Instance, mods: &Mods) -> bool {
     mods.fitting.is_empty() && mods.unfit.iter().all(|m| i.held.without.contains(&left(m)))
 }
 
-/// Ends the hold for a move from `on` to `to`, `without` these mods. A build installed since the
-/// check wasn't checked: the instance is then held on `to`.
-fn let_go(id: &str, on: &str, to: &str, without: Option<Vec<String>>) -> Result<(), String> {
-    let selected = backend::Settings::load().selected;
-    let installed = backend::installed_checked()?;
-    if !installed.iter().any(|t| t == to) {
+/// Moves the hold from `on` to `to`, `without` these mods. The instance stays held on `to`: a newer
+/// build, even one being installed right now, wasn't checked. False, and nothing changes, when the
+/// player chose another version or channel meanwhile.
+fn let_go(id: &str, on: &str, to: &str, without: Option<Vec<String>>) -> Result<bool, String> {
+    if !backend::installed_checked()?.iter().any(|t| t == to) {
         return Err(backend::version_gone(to));
     }
-    let channel = instances::find(id)?.channel;
-    let newest = nightly::latest_for(channel, &installed, selected.as_deref());
+    let mut moved = false;
     instances::edit(id, |meta| {
-        // Changed meanwhile: the player's own choice stands.
+        // Any such choice ends the hold.
         if meta.held.on.as_deref() != Some(on) {
             return;
         }
-        meta.held.on = newest.filter(|n| n != to).map(|_| to.to_owned());
+        moved = true;
+        meta.held.on = Some(to.to_owned());
         meta.held.stayed = None;
         if let Some(without) = without {
             meta.held.without = without;
+        }
+    })
+    .map(|_| moved)
+}
+
+/// Takes back [`let_go`]: the instance is held as it was, unless the player chose a version since.
+fn go_back(id: &str, held: &instances::Held) -> Result<(), String> {
+    instances::edit(id, |meta| {
+        if meta.version.is_none() && meta.held.on != held.on {
+            meta.held = held.clone();
         }
     })
     .map(|_| ())
@@ -307,10 +317,11 @@ pub fn changed() -> &'static str {
 }
 
 /// Updates anyway, once the player agreed to `check`: plans it once more, and when nothing differs
-/// does exactly that. The versions that fit are installed, with the worlds at stake backed up right
-/// before, then the instance is let go. A mod with none stays installed, and the game or the build
-/// leaves it out. Err when a world can't be backed up, the mods can't be checked or a change can't
-/// be saved. Workers only.
+/// does exactly that. The worlds at stake are backed up and the instance is let go right before the
+/// versions that fit are put in place; when they can't be, it is held again. A mod with none stays
+/// installed, and the game or the build leaves it out. Err when a world can't be backed up, the
+/// mods can't be checked, the instance's version was changed meanwhile or a change can't be saved.
+/// Workers only.
 pub fn update(id: &str, check: &Check, progress: &dyn Fn(&str, f32)) -> Result<Outcome, String> {
     update_with(id, check, |home, mods, before| {
         next_build::install_fitting(home, &check.to, mods, before, progress)
@@ -322,16 +333,27 @@ fn update_with(
     check: &Check,
     install: impl Fn(&Path, &Mods, Before<'_>) -> Result<(), NotInstalled>,
 ) -> Result<Outcome, String> {
-    let home = &instances::find(id)?.home;
+    let instance = instances::find(id)?;
+    let home = &instance.home;
     let started = Started {
-        on: check.on.clone(),
-        to: check.to.clone(),
-        without: check.mods.unfit.iter().map(left).collect(),
+        held: instance.held.clone(),
         mods: (check.mods.fitting.iter())
             .map(|m| (m.id.clone(), m.to.clone()))
             .collect(),
     };
+    let other_version = || {
+        NotInstalled::Stopped(trf(
+            "The version of {instance} was changed meanwhile, so nothing was updated.",
+            &[("instance", &instance.name)],
+        ))
+    };
+    let moved = std::cell::Cell::new(false);
+    // Under the folder's lock, right before the first file changes.
     let before = |mods: &Mods| {
+        let now = instances::find(id).map_err(NotInstalled::Stopped)?;
+        if now.held.on.as_deref() != Some(check.on.as_str()) {
+            return Err(other_version());
+        }
         // As they are now: one can have been made, or saved with such a mod, since the check.
         let worlds = at_stake(home, mods).map_err(NotInstalled::Stopped)?;
         let folders = |worlds: &[World]| -> std::collections::BTreeSet<_> {
@@ -348,29 +370,33 @@ fn update_with(
                 ))
             })?;
         }
-        match mods.fitting.is_empty() {
-            true => Ok(()),
-            false => started.save(home).map_err(NotInstalled::Stopped),
+        if !mods.fitting.is_empty() {
+            started.save(home).map_err(NotInstalled::Stopped)?;
         }
+        let without = mods.unfit.iter().map(left).collect();
+        moved.set(let_go(id, &check.on, &check.to, Some(without)).map_err(NotInstalled::Stopped)?);
+        moved.get().then_some(()).ok_or_else(other_version)
     };
-    match install(home, &check.mods, &before) {
-        Ok(()) => {}
-        Err(NotInstalled::Stopped(why)) => return Err(why),
-        Err(NotInstalled::Changed(mods)) => return check.with(home, mods).map(Outcome::Changed),
-        Err(NotInstalled::Failed(failed)) => {
-            return Failed::of(home, check, &failed).map(Outcome::Failed)
-        }
-    }
-    let_go(id, &check.on, &check.to, Some(started.without.clone()))?;
-    if let Err(e) = started.forget(home) {
+    let done = install(home, &check.mods, &before);
+    let back = match moved.get() && done.is_err() {
+        true => go_back(id, &started.held),
+        false => Ok(()),
+    };
+    // What couldn't be taken back is tried again at the next check or start.
+    if let Err(e) = back.and_then(|()| started.forget(home)) {
         eprintln!("{e}");
     }
-    Ok(Outcome::Done)
+    match done {
+        Ok(()) => Ok(Outcome::Done),
+        Err(NotInstalled::Stopped(why)) => Err(why),
+        Err(NotInstalled::Changed(mods)) => check.with(home, mods).map(Outcome::Changed),
+        Err(NotInstalled::Failed(failed)) => Failed::of(home, check, &failed).map(Outcome::Failed),
+    }
 }
 
-/// Ends the updates a crash or a failed write left between their mod files and their instance:
-/// with the new files in place the instance follows, otherwise nothing had changed. At every
-/// start, before anything can play an instance.
+/// Ends the updates a crash or a failed write left between their instance and their mod files:
+/// without the new files in place the instance is held as before. At every start, before anything
+/// can play an instance.
 pub fn finish_started() {
     for i in instances::list() {
         if let Err(e) = finish(&i) {
@@ -383,10 +409,8 @@ fn finish(i: &Instance) -> Result<(), String> {
     let Some((started, in_place)) = Started::left_in(&i.home)? else {
         return Ok(());
     };
-    // A build that is gone can't be played: the next check decides about the mods.
-    if in_place && backend::installed_checked()?.contains(&started.to) {
-        let without = Some(started.without.clone());
-        let_go(&i.id, &started.on, &started.to, without)?;
+    if !in_place {
+        go_back(&i.id, &started.held)?;
     }
     started.forget(&i.home)
 }
