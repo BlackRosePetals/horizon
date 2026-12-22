@@ -1,0 +1,6 @@
+# Reads inside a damage hook: the hurt entity's health, maximum health and absorption through the hit's
+# level host, and a hit scaled by them in the same tick (boots Game with prepared resources).
+horizon-client game::native_damage_tests::incoming_reads_the_hurt_entity_health_fraction_in_the_same_tick lib daily resources
+horizon-client game::native_damage_tests::incoming_reads_each_mobs_own_snapshot_through_one_held_level lib daily resources
+horizon-client game::native_damage_tests::incoming_reads_a_dirty_max_health_without_withholding_the_snapshot lib daily resources
+horizon-client game::native_damage_tests::incoming_reads_a_starving_players_snapshot lib daily resources

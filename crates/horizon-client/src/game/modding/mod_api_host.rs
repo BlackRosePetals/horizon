@@ -800,6 +800,9 @@ impl mod_api::LevelHost for super::native_hooks::HitLevel<'_> {
     fn height(&self) -> i32 {
         self.0.shape().height
     }
+    fn hit_entity(&self) -> Option<mod_api::HitEntity> {
+        self.0.hit_entity()
+    }
     fn state_with_property(
         &self,
         state: mod_api::BlockState,

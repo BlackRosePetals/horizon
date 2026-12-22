@@ -4603,6 +4603,19 @@ impl Mob {
     pub fn alive(&self) -> bool {
         self.health > 0.0
     }
+    /// The hurt entity's read-only snapshot for a damage hook's level host
+    /// (`LevelHost::hit_entity`): its id, position, health, maximum health, absorption
+    /// and whether it is alive, as it stands in the middle of its own tick.
+    pub fn hit_entity(&self) -> mod_api::HitEntity {
+        mod_api::HitEntity::new(
+            self.id as i32,
+            self.position,
+            self.health,
+            self.attrs.max_health,
+            self.absorption,
+            self.alive(),
+        )
+    }
     /// `Entity.isInvulnerable` (arismoko/horizon#916): the permanent `Invulnerable` flag or
     /// the temporary window `invulnerableTime > 0` — what damage refusal
     /// (`isInvulnerableToBase`) and enemy targeting (`canBeSeenAsEnemy`)

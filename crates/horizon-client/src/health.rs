@@ -147,6 +147,12 @@ pub struct DamageLevel<'a> {
     causing_body: Option<LivingBody<'a>>,
     /// Extra player fields (effects, hands, UUID, attachments) lent during a player hit.
     player_extra: Option<PlayerHitExtra<'a>>,
+    /// The hurt entity's read-only snapshot (`LevelHost::hit_entity`), only ever for one
+    /// `living_incoming_damage` call: set on the level [`Self::incoming_canceled`] lends that
+    /// hook, or by a player's or the dragon's site ([`Self::set_hit_entity`]) just before that
+    /// call takes it. No reborrow copies it, so no other hook, block callback or later hit on
+    /// a long-lived level (the mob tick's) reads it.
+    hit_entity: Option<mod_api::HitEntity>,
 }
 impl<'a> DamageLevel<'a> {
     /// The level of `world`, whose blocks `registry` names.
@@ -186,6 +192,7 @@ impl<'a> DamageLevel<'a> {
             victim_body: None,
             causing_body: None,
             player_extra: None,
+            hit_entity: None,
         }
     }
     /// The level of `world`, with the random and attachments `lent` took out of it.
@@ -217,6 +224,7 @@ impl<'a> DamageLevel<'a> {
             victim_body: None,
             causing_body: None,
             player_extra: None,
+            hit_entity: None,
         }
     }
     /// A hookless level over `world` using `random`, for parallel mob lanes that run only while
@@ -251,9 +259,11 @@ impl<'a> DamageLevel<'a> {
             victim_body: None,
             causing_body: None,
             player_extra: None,
+            hit_entity: None,
         }
     }
-    /// The same level, for a shorter borrow.
+    /// The same level, for a shorter borrow. It carries no hurt-entity snapshot: that is
+    /// only the incoming hook's, for its one call ([`Self::incoming_canceled`]).
     pub fn reborrow(&mut self) -> DamageLevel<'_> {
         DamageLevel {
             shape: self.shape,
@@ -275,9 +285,11 @@ impl<'a> DamageLevel<'a> {
             victim_body: self.victim_body,
             causing_body: self.causing_body,
             player_extra: self.player_extra,
+            hit_entity: None,
         }
     }
-    /// The same level with a task-local random, retaining its typed hook and attachment context.
+    /// The same level with a task-local random, retaining its typed hook and attachment context
+    /// but, as [`Self::reborrow`], no hurt-entity snapshot.
     pub fn reborrow_with_random<'b>(
         &'b mut self,
         random: &'b mut horizon_core::random::LevelRandom,
@@ -302,6 +314,7 @@ impl<'a> DamageLevel<'a> {
             victim_body: self.victim_body,
             causing_body: self.causing_body,
             player_extra: self.player_extra,
+            hit_entity: None,
         }
     }
     /// Runs `push` as the short entry of `LivingEntity.knockback` (power and direction), which
@@ -464,8 +477,43 @@ impl<'a> DamageLevel<'a> {
         victim: Victim,
         container: &mut DamageContainer,
     ) -> bool {
-        let hook = self.hooks.incoming;
-        hook.is_some_and(|hook| hook(self.reborrow(), hurting, victim, container))
+        // A snapshot a site supplied is this hit's alone: taken here, hook or none, so it
+        // never outlives the hit on this level (the mob tick holds one for all its mobs).
+        let supplied = self.hit_entity.take();
+        let Some(hook) = self.hooks.incoming else {
+            return false;
+        };
+        // A mob's hit carries its own entity; a player's or the dragon's snapshot was
+        // supplied by its site. Only the level lent to the hook, for this call, holds it.
+        let snapshot = match &hurting {
+            Hurting::Mob(mob, _) => Some(mob.hit_entity()),
+            _ => supplied,
+        };
+        let mut level = self.reborrow();
+        level.hit_entity = snapshot;
+        hook(level, hurting, victim, container)
+    }
+    /// The hurt entity's read-only snapshot (`LevelHost::hit_entity`): on the level lent to
+    /// `living_incoming_damage` for its one call, and on a site's level between
+    /// [`Self::set_hit_entity`] and the [`Self::incoming_canceled`] that takes it. None on
+    /// every other level, so every other hook reads none.
+    pub fn hit_entity(&self) -> Option<mod_api::HitEntity> {
+        self.hit_entity
+    }
+    /// Hand the next [`Self::incoming_canceled`] on this level the hurt entity's snapshot,
+    /// for the hits whose entity the level does not own (a player's, the dragon's). That
+    /// call takes it, so it reaches only that one `living_incoming_damage` call; a mob's
+    /// hit uses the mob's own instead.
+    pub fn set_hit_entity(&mut self, hit: mod_api::HitEntity) {
+        self.hit_entity = Some(hit);
+    }
+    /// Whether this level's hook table has a `living_incoming_damage` entry. Every level the
+    /// game builds lends the game's whole table, which has one whether or not a mod listens
+    /// (the entry checks for a listener itself), so this is false only on a hookless level
+    /// (vanilla tests, the parallel mob lanes, a client predicting its mount): there a site
+    /// skips building a snapshot no hook would read.
+    pub fn hears_incoming_damage(&self) -> bool {
+        self.hooks.incoming.is_some()
     }
     /// `LivingDamageEvent.Pre` of the hit on `hurting` ([`DamageHooks::pre`]; nothing without it).
     pub fn damage_pre(&mut self, hurting: Hurting<'_>, container: &mut DamageContainer) {
@@ -1121,6 +1169,25 @@ impl PlayerMotion {
             view: [view.x, view.y, view.z],
         }
     }
+    /// The hurt entity's read-only snapshot for a damage hook's level host
+    /// (`LevelHost::hit_entity`): the player's id, position, health, maximum health,
+    /// absorption and whether it is alive. None only when the player has no
+    /// maximum-health attribute. The maximum health is computed even when its instance
+    /// is dirty, without clearing the dirty flag or updating its cache.
+    pub(crate) fn hit_entity(&self) -> Option<mod_api::HitEntity> {
+        let max_health = self
+            .attributes
+            .computed_value_of("minecraft:max_health")
+            .ok()? as f32;
+        Some(mod_api::HitEntity::new(
+            self.entity_id,
+            self.position,
+            self.health.health(),
+            max_health,
+            self.health.absorption(),
+            !self.health.dead_or_dying(),
+        ))
+    }
     /// `hurtServer` of `amount` from `source` in `level`.
     pub fn hurt(
         &mut self,
@@ -1416,6 +1483,13 @@ impl PlayerMotion {
             .source::<()>(hit.source, None, None, None)
             .ok_or("unknown resident damage source")?;
         let victim = self.victim();
+        // The level does not own a player's entity, so its hit hands the incoming hook
+        // the hurt entity's snapshot itself, taken by the incoming check.
+        let hit_entity = if level.hears_incoming_damage() {
+            self.hit_entity()
+        } else {
+            None
+        };
         let h = &mut self.health;
         let mut environment = Environment {
             level: level.reborrow(),
@@ -1423,6 +1497,7 @@ impl PlayerMotion {
             can_harm_player: hit.can_harm_player,
             entity: self.entity_id,
             victim,
+            hit_entity,
             causing: hit.causing,
             invulnerable: hit.invulnerable,
             permanently_invulnerable: hit.permanently_invulnerable,
@@ -1542,6 +1617,8 @@ pub(crate) struct Environment<'a> {
     pub(crate) entity: i32,
     /// Where the player stands and looks, for the incoming-damage hook.
     pub(crate) victim: Victim,
+    /// The hurt entity's snapshot for the incoming-damage hook, taken when the hook runs.
+    pub(crate) hit_entity: Option<mod_api::HitEntity>,
     pub(crate) causing: i32,
     /// `Abilities.invulnerable`, the game mode (`Player.hurtServer`'s own
     /// gate answers it, which no creative hit passes).
@@ -1986,7 +2063,11 @@ impl CombatEnvironment<Attributes> for Environment<'_> {
             off_hand: self.level.player_extra().and_then(|e| e.off_hand),
             attachments: self.level.player_extra().and_then(|e| e.attachments),
         });
-        let canceled = self.level.reborrow().with_victim(body).incoming_canceled(
+        let mut hit_level = self.level.reborrow().with_victim(body);
+        if let Some(hit) = self.hit_entity.take() {
+            hit_level.set_hit_entity(hit);
+        }
+        let canceled = hit_level.incoming_canceled(
             Hurting::Player(self.entity, source),
             self.victim,
             container,
@@ -2105,7 +2186,11 @@ impl HurtWorld for Environment<'_> {
             .level
             .attack()
             .player_source(&self.source.definition().name, self.causing);
-        let canceled = self.level.incoming_canceled(
+        let mut hit_level = self.level.reborrow();
+        if let Some(hit) = self.hit_entity.take() {
+            hit_level.set_hit_entity(hit);
+        }
+        let canceled = hit_level.incoming_canceled(
             Hurting::Player(self.entity, source),
             self.victim,
             container,

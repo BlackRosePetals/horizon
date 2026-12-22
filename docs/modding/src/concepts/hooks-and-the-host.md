@@ -223,6 +223,17 @@ In a native `BlockPart::tick_block` callback, call `level.game_time()` on the
 since the world started, using the same clock as the scheduler. It returns
 `None` if a host has no level clock. This callback host read is native-only.
 
+The level host of `living_incoming_damage` also answers `hit_entity()` for the entity the hit is about: a read-only
+`HitEntity` snapshot of its id, position (`Entity.position`), health and maximum health
+(`LivingEntity.getHealth`/`getMaxHealth`), absorption hearts and whether it is alive. The hurt entity
+is in the middle of its own tick and the level does not own it, so the hook cannot take an entity or
+victim handle for it. The snapshot is read in the same tick, where `living_incoming_damage` runs, so a
+listener can decide the hit on the victim's own state without queueing it to a later tick: to scale
+the damage by its health fraction, read `hit_entity()`, then change `event.container` as usual.
+Only that hook reads it, and only for its call in progress: `hit_entity()` is `None` in every other hook,
+the other damage hooks (`living_damage_pre`, `living_damage_post`, `living_knockback` and the rest)
+and block callbacks included.
+
 Outside a write, a `LevelRef` plays level events, and their global form for every player on the server
 ([Playing level events](../how-to/world/level-events.md)).
 `set_block(pos, state, flags)` is `Level.setBlock` on a whole state, as `LevelRef::set_block` takes it: it

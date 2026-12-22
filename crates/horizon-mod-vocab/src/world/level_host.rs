@@ -156,6 +156,20 @@ pub trait LevelHost {
     fn enabled_features(&self) -> FeatureFlags {
         unimplemented!("LevelHost::enabled_features")
     }
+    /// The entity `living_incoming_damage` is about (the hurt entity), as a read-only
+    /// snapshot of [`HitEntity`]. Only that hook's level host answers it, and only for the
+    /// call in progress. `living_incoming_damage` is the hit's, not the
+    /// entity's, so it cannot hand out an entity or living handle: the entity is in the
+    /// middle of its own tick and lives in code the level does not own. This reads the
+    /// values it had when the hit reached the hook, without borrowing it: its id,
+    /// position, health and maximum health, absorption and whether it is alive. Read it
+    /// to decide a hit from the victim's own state in the same tick, for example to scale
+    /// damage by its health fraction. `None` in every other hook, the other damage hooks
+    /// (`living_damage_pre`, `living_damage_post`, `living_knockback` and the rest) and
+    /// block callbacks included.
+    fn hit_entity(&self) -> Option<HitEntity> {
+        None
+    }
     /// Whether the resident block at `pos` offers the item capability (`ITEMS`) on `side`,
     /// without constructing a handler, inspecting slots, opening loot, or loading chunks.
     /// `None` for `side` is an unsided query, not a search through faces.

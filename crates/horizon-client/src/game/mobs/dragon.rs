@@ -1183,11 +1183,20 @@ impl Dragon {
         let max_health = level
             .attributes()
             .map_or(MAX_HEALTH, |catalog| self.max_health(catalog));
-        if level
-            .reborrow()
-            .with_victim(self.living_body(max_health))
-            .incoming_canceled(hurting, victim, &mut container)
-        {
+        // The level does not own the dragon, so its hit hands the incoming hook the hurt
+        // entity's snapshot itself.
+        let mut hit_level = level.reborrow().with_victim(self.living_body(max_health));
+        if hit_level.hears_incoming_damage() {
+            hit_level.set_hit_entity(mod_api::HitEntity::new(
+                self.id as i32,
+                self.position,
+                self.health,
+                max_health,
+                0.0,
+                self.alive(),
+            ));
+        }
+        if hit_level.incoming_canceled(hurting, victim, &mut container) {
             return Hurt::Landed { full: false };
         }
         damage = container.new_damage();

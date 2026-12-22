@@ -2003,17 +2003,20 @@ pub(super) fn incoming_damage(
         return false;
     };
     let mut snapshot = (*container).try_into_api().expect("scalar damage snapshot");
-    HitLevel::for_hit(level.reborrow(), mob, source.causing).native_living_incoming_damage(
-        mod_api::__private::LivingIncomingDamageCall {
-            entity,
-            kind,
-            source: &source,
-            victim: &victim,
-            weapon: weapon.as_ref(),
-            container: &mut snapshot,
-            canceled: &mut canceled,
-        },
-    );
+    let snapshot_hit = level.hit_entity();
+    let mut hit_level = HitLevel::for_hit(level.reborrow(), mob, source.causing);
+    if let Some(hit) = snapshot_hit {
+        hit_level.0.set_hit_entity(hit);
+    }
+    hit_level.native_living_incoming_damage(mod_api::__private::LivingIncomingDamageCall {
+        entity,
+        kind,
+        source: &source,
+        victim: &victim,
+        weapon: weapon.as_ref(),
+        container: &mut snapshot,
+        canceled: &mut canceled,
+    });
     *container = snapshot
         .try_into_engine(&())
         .expect("scalar damage snapshot");

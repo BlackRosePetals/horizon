@@ -231,6 +231,31 @@ struct TickWorld<'a> {
     /// A starvation hurt reached `removeEntitiesOnShoulder` (offset 48).
     shoulders_to_remove: bool,
 }
+impl TickWorld<'_> {
+    /// The hurt entity's read-only snapshot for a starvation hurt's incoming hook
+    /// (`LevelHost::hit_entity`), read from the current player state as an ordinary
+    /// player hit takes it.
+    fn hit_entity(&self) -> Option<mod_api::HitEntity> {
+        let max_health = self
+            .attributes
+            .computed_value_of("minecraft:max_health")
+            .ok()? as f32;
+        let health = self.data.get(self.ids.health).ok()?;
+        let absorption = self.data.get(self.ids.absorption).ok()?;
+        Some(mod_api::HitEntity::new(
+            self.entity,
+            horizon_core::geometry::Vec3::new(
+                self.victim.position[0],
+                self.victim.position[1],
+                self.victim.position[2],
+            ),
+            health,
+            max_health,
+            absorption,
+            !(health <= 0.0 || *self.dead),
+        ))
+    }
+}
 impl FoodWorld for TickWorld<'_> {
     type Error = Box<dyn std::error::Error>;
     type Level = ();
@@ -314,12 +339,20 @@ impl FoodWorld for TickWorld<'_> {
             .damage
             .id("minecraft:starve")
             .expect("validated starvation source");
+        // The level does not own a player's entity, so its starvation hit hands the
+        // incoming hook the hurt entity's snapshot itself, taken only when one listens.
+        let hit_entity = if self.level.hears_incoming_damage() {
+            self.hit_entity()
+        } else {
+            None
+        };
         let mut environment = Environment {
             level: self.level.reborrow(),
             invulnerability_checked: None,
             can_harm_player: true,
             entity: self.entity,
             victim: self.victim,
+            hit_entity,
             causing: 0,
             invulnerable: self.invulnerable,
             permanently_invulnerable: false,

@@ -19,7 +19,12 @@ pub trait Hooks {
     /// criteria); a canceled hit on the ender dragon still counts as landed (`EnderDragon.hurt`
     /// returns true whatever `reallyHurt` did). It fires on every damage route, for players,
     /// mobs and the ender dragon. The level is the hit's: its blocks, random and own
-    /// attachments; the hurt entity is in the middle of its hit.
+    /// attachments; the hurt entity is in the middle of its hit. `level.hit_entity()` reads
+    /// the hurt entity's state in the same tick — its id, position, health and maximum
+    /// health, absorption and whether it is alive — so a listener can decide the hit from
+    /// the victim's own state (for example, scale it by its health fraction) without
+    /// queueing the hit to a later tick. Only this hook's level answers it, for this call;
+    /// every other hook's, the other damage hooks' included, reads `None`.
     #[hook(
         side = "server",
         contract = "cancel",
