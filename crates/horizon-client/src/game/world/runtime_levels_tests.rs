@@ -269,10 +269,7 @@ fn delete_as(
     game.runtime_level_delete(id)
 }
 
-/// Generate the chunk (0, 0) of the open level `id`, put `block` at (1, -50, 1) and leave the
-/// level again.
-fn place_block(game: &mut super::Game<'_>, id: &str, block: &str) {
-    let state = game.pack.assets.registry.default_state(block).unwrap();
+fn enter_origin(game: &mut super::Game<'_>, id: &str) {
     let dim = super::Dim::extra(id).unwrap();
     game.enter_level(dim).unwrap();
     game.streaming.forced.insert((0, 0));
@@ -283,6 +280,13 @@ fn place_block(game: &mut super::Game<'_>, id: &str, block: &str) {
         }
         game.streaming.wait(std::time::Duration::from_millis(5));
     }
+}
+
+/// Generate the chunk (0, 0) of the open level `id`, put `block` at (1, -50, 1) and leave the
+/// level again.
+fn place_block(game: &mut super::Game<'_>, id: &str, block: &str) {
+    let state = game.pack.assets.registry.default_state(block).unwrap();
+    enter_origin(game, id);
     assert!(
         game.world.chunks.contains_key(&(0, 0)),
         "the chunk generated"
@@ -293,16 +297,7 @@ fn place_block(game: &mut super::Game<'_>, id: &str, block: &str) {
 
 /// The block at (1, -50, 1) of the open level `id`, loading it as `place_block` does.
 fn block_at(game: &mut super::Game<'_>, id: &str) -> horizon_world::registry::BlockStateId {
-    let dim = super::Dim::extra(id).unwrap();
-    game.enter_level(dim).unwrap();
-    game.streaming.forced.insert((0, 0));
-    for _ in 0..2000 {
-        game.update_world();
-        if game.world.chunks.contains_key(&(0, 0)) {
-            break;
-        }
-        game.streaming.wait(std::time::Duration::from_millis(5));
-    }
+    enter_origin(game, id);
     assert!(game.world.chunks.contains_key(&(0, 0)), "the chunk loaded");
     let block = game.world.block(1, -50, 1);
     game.enter_level(super::Dim::Overworld).unwrap();
@@ -508,16 +503,7 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
             .unwrap();
         tick_post(game);
         game.apply_runtime_levels();
-        let dim = super::Dim::extra("keep:a").unwrap();
-        game.enter_level(dim).unwrap();
-        game.streaming.forced.insert((0, 0));
-        for _ in 0..2000 {
-            game.update_world();
-            if game.world.chunks.contains_key(&(0, 0)) {
-                break;
-            }
-            game.streaming.wait(std::time::Duration::from_millis(5));
-        }
+        enter_origin(game, "keep:a");
         assert!(
             game.world.chunks.contains_key(&(0, 0)),
             "the chunk generated"
@@ -534,16 +520,7 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
         seen.answers.lock().unwrap().clear();
         tick_post(game);
         game.apply_runtime_levels();
-        let dim = super::Dim::extra("keep:a").unwrap();
-        game.enter_level(dim).unwrap();
-        game.streaming.forced.insert((0, 0));
-        for _ in 0..2000 {
-            game.update_world();
-            if game.world.chunks.contains_key(&(0, 0)) {
-                break;
-            }
-            game.streaming.wait(std::time::Duration::from_millis(5));
-        }
+        enter_origin(game, "keep:a");
         assert_eq!(game.world.block(1, -50, 1), stone);
         game.enter_level(super::Dim::Overworld).unwrap();
         unload_as(game, "keep", "keep:a").unwrap();
