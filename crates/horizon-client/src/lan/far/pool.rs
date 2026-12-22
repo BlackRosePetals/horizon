@@ -687,6 +687,25 @@ mod tests {
     use crate::lan::brake::CALM_SECONDS;
 
     #[test]
+    fn players_alternate_in_list_order() {
+        use super::super::tests::{ask, far};
+
+        let mut far = far(Default::default());
+        // Park the readers so this test sees each selection under the pool lock.
+        far.pool.allowed.store(0, Ordering::Relaxed);
+        for player in [1, 2] {
+            far.serve(player);
+            ask(&mut far, player as i32 * 10, 3);
+        }
+        let mut state = far.pool.lock();
+        for x in [10, 20, 11, 21, 12, 22] {
+            let Job(want) = state.next().unwrap();
+            assert_eq!(want.column.1, x);
+        }
+        assert!(state.next().is_none());
+    }
+
+    #[test]
     fn a_second_that_takes_readers_away_leaves_nothing_to_spare() {
         assert!(has_spare(8, 8));
         assert!(!has_spare(8, 4));
