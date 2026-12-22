@@ -78,7 +78,7 @@ pub(crate) fn lock_world(path: &Path) -> Result<WorldLock, String> {
     Ok(WorldLock(lock))
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
     /// Its folder's name under `saves/`, the id commands take.
     pub folder: String,

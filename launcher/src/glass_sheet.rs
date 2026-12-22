@@ -988,6 +988,7 @@ mod tests {
             group: None,
             version: None,
             channel: Channel::Stable,
+            held: Default::default(),
             native_profile: Default::default(),
             played: Default::default(),
             last_played: None,

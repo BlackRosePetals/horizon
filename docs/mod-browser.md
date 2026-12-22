@@ -167,6 +167,20 @@ same name the player put there is never overwritten.
   version fits, its row offers **Install (version) for this Horizon version**, which asks first: going back can lose
   what the newer version added to worlds. A version that can't be checked (offline, say) isn't installed. A file
   changed by hand or a modpack's own mod is left alone.
+- **A new game build** can leave installed mods behind. Before an instance that follows the newest build moves to a new
+  one, its mods are checked against it (the checks an install goes by). When all load, it moves. When some don't, the
+  window asks: it lists the mods with a newer version that fits, which are updated along with the game, and those that are left
+  out. **Stay** keeps the build the instance plays, and Home then shows a line with **Update to …** for later; a newer
+  build asks again. **Update anyway** leaves mods without a fitting version installed but not loaded. When a listed version can't be
+  installed, nothing changes, and the window offers to try again or to go on without that mod. The list includes the libraries
+  those versions need. It is checked once more when you confirm: if a mod, a version or an affected world changed
+  since, nothing is installed and the question is shown again. Worlds saved with a mod
+  that is left out are backed up first; when one can't be, nothing changes either. An update cut short by a crash is
+  finished at the next start. The instance also
+  stays when its mods can't be checked, offline for example, and the check is made again later. Without a window
+  (`horizon-launcher update`, `play`) nothing is asked: the instance stays and the command says why.
+  `horizon-launcher instance version NAME latest` updates it anyway once its mods can be checked, and with `--without-failed` also without a mod
+  whose fitting version can't be installed.
 - **Update all**, `horizon-launcher mods update` and automatic updates only go forward, never to an older version.
   `horizon-launcher mods install` stops there too and prints the command that goes back, with `--go-back`.
 - **Remove** deletes the file and its entry. Packs installed as dependencies stay.

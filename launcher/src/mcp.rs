@@ -185,8 +185,13 @@ impl Session {
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 self.client = Some(client);
+                let held = arg_str(args, "version")
+                    .is_none()
+                    .then(|| horizon_launcher::held_update::start_line(&instance))
+                    .flatten()
+                    .map_or_else(String::new, |line| format!("\n{line}"));
                 Ok(format!(
-                    "Started the {tag} client. The game_* tools play it; game_wait_ready waits until the world is ready."
+                    "Started the {tag} client. The game_* tools play it; game_wait_ready waits until the world is ready.{held}"
                 ))
             }
             "server" => {

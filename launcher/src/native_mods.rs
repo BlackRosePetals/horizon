@@ -43,6 +43,7 @@ mod prebuilt;
 pub mod prepare_first;
 pub mod sdk_cache;
 
+pub(crate) use isolate::needing;
 pub use isolate::{LeftOut, Why};
 pub use picker::{Route, Routes};
 pub use prebuilt::{compiling as compiling_mod, Refusal};

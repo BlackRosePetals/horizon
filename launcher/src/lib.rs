@@ -22,6 +22,7 @@ pub mod game_log;
 pub mod game_shader_api;
 pub mod github_mods;
 pub mod heads;
+pub mod held_update;
 pub mod i18n;
 pub mod import;
 #[cfg(windows)]

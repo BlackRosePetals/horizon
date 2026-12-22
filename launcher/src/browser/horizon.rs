@@ -1398,6 +1398,9 @@ struct InstallPlanner<'a> {
     selected: HashMap<&'a str, (&'a str, &'a str)>,
     steps: Vec<InstallStep<'a>>,
     downloads: Option<Downloads<'a>>,
+    /// Takes no Wasm build the game can't be compared with ([`wasm::unverified`]), not even the
+    /// newest one.
+    only_compared: bool,
 }
 
 /// Apply the same manifest checks while choosing a version and when installing or
@@ -1429,6 +1432,8 @@ struct Downloads<'a> {
     folder: &'a Path,
     progress: &'a dyn Fn(&str, f32),
     paths: HashMap<String, PathBuf>,
+    /// Why a file couldn't be had, when nobody answered for it ([`download::unanswered`]).
+    unanswered: std::cell::RefCell<Option<String>>,
 }
 
 impl Downloads<'_> {
@@ -1443,7 +1448,11 @@ impl Downloads<'_> {
             .keep();
         let line = format!("{} {}", p.name, v.version);
         let file = &version_of(index, p, v).files[0];
-        fetch(file, &folder, self.files, &|f| (self.progress)(&line, f))
+        fetch(file, &folder, self.files, &|f| (self.progress)(&line, f)).inspect_err(|why| {
+            if download::unanswered(why) {
+                self.unanswered.replace(Some(why.clone()));
+            }
+        })
     }
 }
 
@@ -1456,6 +1465,7 @@ impl<'a> InstallPlanner<'a> {
             selected: HashMap::new(),
             steps: Vec::new(),
             downloads: None,
+            only_compared: false,
         }
     }
 
@@ -1607,10 +1617,12 @@ impl<'a> InstallPlanner<'a> {
         index::check_file(self.index, p, v, &path)?;
         let package = horizon_platform::mod_package::Package::read(&path)?;
         let mut why = package_refusal(p, v, &package, &path)?;
-        if let (None, Some(newer)) = (&why, refused) {
-            if wasm::unverified(&package, &path)? {
-                why = Some(newer.to_owned());
-            }
+        if why.is_none()
+            && (refused.is_some() || self.only_compared)
+            && wasm::unverified(&package, &path)?
+        {
+            let not_compared = || format!("{}: {}", p.name, wasm::not_comparable());
+            why = Some(refused.map_or_else(not_compared, str::to_owned));
         }
         if installed.is_none() {
             if why.is_none() {
@@ -2151,6 +2163,7 @@ fn update_from(
         folder: staging.path(),
         progress: &|_, _| {},
         paths: HashMap::new(),
+        unanswered: Default::default(),
     });
     let v = match planner.choose(p, None, false) {
         // Not checked (offline, say): a newer version stays on offer, and installing it says why.
@@ -2199,6 +2212,7 @@ fn install_planned<G>(
             folder: staging.path(),
             progress,
             paths: HashMap::new(),
+            unanswered: Default::default(),
         });
     }
     let choose = matches!(p.kind, index::Kind::Mod | index::Kind::NativeMod);
@@ -3064,6 +3078,7 @@ pub mod fit;
 #[cfg(test)]
 mod jar_tests;
 pub(super) mod list;
+pub(crate) mod next_build;
 pub mod pack;
 #[cfg(test)]
 mod tests;

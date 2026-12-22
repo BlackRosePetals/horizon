@@ -1758,6 +1758,7 @@ fn a_pinned_version_that_is_gone_stays_unresolved() {
         group: None,
         version: version.map(String::from),
         channel: Channel::default(),
+        held: Default::default(),
         native_profile: crate::native_mods::Profile::Optimized,
         played: Duration::ZERO,
         last_played: None,

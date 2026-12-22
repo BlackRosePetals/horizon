@@ -615,6 +615,11 @@ fn short(verdict: &Verdict) -> String {
     }
 }
 
+/// Why a build leaves out a mod with this verdict, in a few words; None when it doesn't.
+pub(crate) fn left_out_why(verdict: &Verdict) -> Option<String> {
+    (!verdict.usable()).then(|| short(verdict))
+}
+
 /// Why an offered update would switch a mod off.
 pub(super) fn update_why(verdict: &Verdict) -> Why {
     let why = short(verdict);

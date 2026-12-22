@@ -108,6 +108,7 @@ mod tests {
             group: None,
             version: version.map(str::to_owned),
             channel,
+            held: Default::default(),
             native_profile: Default::default(),
             played: std::time::Duration::from_secs(if last_played.is_some() { 3600 } else { 0 }),
             last_played,

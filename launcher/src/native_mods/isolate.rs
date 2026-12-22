@@ -101,18 +101,40 @@ impl LeftOut {
 /// `left` and, after them, every mod of `mods` that needs one of them (not optionally),
 /// transitively, each once.
 pub(super) fn with_dependents(left: &[LeftOut], mods: &[(&Bundle, &[Dependency])]) -> Vec<LeftOut> {
-    let mut out = left.to_vec();
-    let mut gone: BTreeSet<String> = left.iter().map(|l| l.id.clone()).collect();
+    let gone: Vec<String> = left.iter().map(|l| l.id.clone()).collect();
+    let needs: Vec<_> = mods
+        .iter()
+        .map(|(bundle, deps)| {
+            let needed = deps.iter().filter(|d| !d.optional);
+            (
+                bundle.manifest.id.as_str(),
+                needed.map(|d| d.id.as_str()).collect(),
+            )
+        })
+        .collect();
+    let more = needing(&gone, &needs)
+        .into_iter()
+        .filter_map(|(id, needed)| {
+            let (bundle, _) = mods.iter().find(|(bundle, _)| bundle.manifest.id == id)?;
+            Some(LeftOut::new(bundle, Why::Needs(needed)))
+        });
+    left.iter().cloned().chain(more).collect()
+}
+
+/// Every mod of `mods` (its id and the ids it needs) that needs one of `gone`, transitively, each
+/// once and with the one it needs.
+pub(crate) fn needing(gone: &[String], mods: &[(&str, Vec<&str>)]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut gone: BTreeSet<String> = gone.iter().cloned().collect();
     loop {
-        let next = mods.iter().find_map(|(bundle, deps)| {
-            let needed = deps.iter().find(|d| !d.optional && gone.contains(&d.id))?;
-            (!gone.contains(&bundle.manifest.id))
-                .then(|| LeftOut::new(bundle, Why::Needs(needed.id.clone())))
+        let next = mods.iter().find_map(|(id, deps)| {
+            let needed = deps.iter().find(|d| gone.contains(**d))?;
+            (!gone.contains(*id)).then(|| ((*id).to_owned(), (*needed).to_owned()))
         });
         let Some(next) = next else {
             return out;
         };
-        gone.insert(next.id.clone());
+        gone.insert(next.0.clone());
         out.push(next);
     }
 }

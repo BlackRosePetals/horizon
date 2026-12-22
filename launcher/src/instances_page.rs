@@ -133,6 +133,18 @@ impl Launcher {
 
     /// Use an installed build for the instance Play starts and refresh its displayed pin.
     pub(super) fn use_version_for(&mut self, id: &str, tag: &str) -> Result<(), String> {
+        // The newest build, for an instance held back from it: its question, not a silent move.
+        let to = self
+            .instances
+            .list
+            .iter()
+            .find(|i| i.id == id)
+            .and_then(|i| i.held_back(&self.installed, self.settings.selected.as_deref()))
+            .map(|(_, to)| to);
+        if to.as_deref() == Some(tag) {
+            self.ask_held(id.to_owned());
+            return Ok(());
+        }
         instances::use_version_for(id, tag)?;
         self.reload_instances();
         Ok(())

@@ -141,6 +141,7 @@ impl Launcher {
                 actions,
             ))
             .children(self.prepare_notice(cx).map(|notice| notice.mt(px(12.))))
+            .children(self.held_notice(cx).map(|notice| notice.mt(px(12.))))
             .children(
                 self.client_error
                     .clone()
@@ -1724,6 +1725,7 @@ mod tests {
             group: None,
             version: None,
             channel: Default::default(),
+            held: Default::default(),
             played: Duration::ZERO,
             last_played: last,
             launch: Default::default(),

@@ -1,0 +1,383 @@
+use super::super::wasm::tests::{on_build, registry, registry_of, NEW, OLD};
+use super::super::{install_version, Files};
+use super::*;
+use std::fs;
+
+/// Writes content mod `id`, which needs `versions` of `on`, and turns it on.
+fn needs(home: &Path, id: &str, on: &str, versions: &str) {
+    let manifest = format!(
+        "id = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n[dependencies]\n{on} = \"{versions}\"\n"
+    );
+    let bytes = Package::write_files(&manifest, &[]).unwrap();
+    fs::write(home.join(format!("horizon-mods/{id}.hmod")), bytes).unwrap();
+    crate::browser::java::set_enabled(home, id, true).unwrap();
+}
+
+#[test]
+fn a_build_that_refuses_an_installed_mod_names_the_version_that_fits_or_leaves_it_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = registry(dir.path());
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    let loaded = |index: &index::Index| {
+        let index = index.clone();
+        move || {
+            Ok(Loaded {
+                index: std::sync::Arc::new(index.clone()),
+                files: Files::LOCAL,
+                at: std::time::Instant::now(),
+            })
+        }
+    };
+    let check = |index: &index::Index| check_from(&home, true, loaded(index)).unwrap();
+    on_build(dir.path(), OLD, || {
+        let p = &index.projects[0];
+        install_version(&index, &Files::LOCAL, p, &p.versions[1], &home, &|_, _| {}).unwrap();
+        needs(&home, "addon", "coords_hud", "*");
+        let mods = check(&index);
+        assert_eq!((mods.total, mods.fitting, mods.unfit), (2, vec![], vec![]));
+    });
+    let file = home.join("horizon-mods/coords_hud.hmod");
+    let ours = fs::read(&file).unwrap();
+    on_build(dir.path(), NEW, || {
+        let mods = check(&index);
+        assert_eq!(mods.unfit, []);
+        let fitting = &mods.fitting[0];
+        assert_eq!(
+            (fitting.from.as_str(), fitting.to.as_str(), fitting.drops),
+            ("1.0.0", "2.0.0", false)
+        );
+    });
+    // Without a version that fits, the mod is left out, and with it the one that needs it.
+    index.projects[0].versions.remove(0);
+    on_build(dir.path(), NEW, || {
+        let mods = check(&index);
+        assert_eq!(mods.fitting, []);
+        let ids: Vec<_> = mods.unfit.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["coords_hud", "addon"]);
+        assert!(mods.unfit[1].why.contains("doesn't fit"));
+        // One that is turned off isn't asked about.
+        crate::browser::java::set_enabled(&home, "coords_hud", false).unwrap();
+        assert_eq!(check(&index).unfit, []);
+    });
+    assert_eq!(fs::read(&file).unwrap(), ours);
+}
+
+#[test]
+fn an_older_version_is_never_taken_along_with_the_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let index = registry(dir.path());
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    let p = &index.projects[0];
+    on_build(dir.path(), NEW, || {
+        install_version(&index, &Files::LOCAL, p, &p.versions[0], &home, &|_, _| {}).unwrap();
+    });
+    on_build(dir.path(), OLD, || {
+        let mods = check_from(&home, true, || {
+            Ok(Loaded {
+                index: std::sync::Arc::new(index.clone()),
+                files: Files::LOCAL,
+                at: std::time::Instant::now(),
+            })
+        })
+        .unwrap();
+        assert_eq!(mods.fitting, []);
+        assert_eq!(mods.unfit[0].id, "coords_hud");
+    });
+}
+
+/// An outage leaves open whether a mod that doesn't load has a version that does: that is no
+/// "left out", and the registry's next answer decides.
+#[test]
+fn a_registry_outage_is_not_a_mod_without_a_version_that_fits() {
+    use horizon_release_sign::dist;
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = registry(dir.path());
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    on_build(dir.path(), OLD, || {
+        let p = &index.projects[0];
+        install_version(&index, &Files::LOCAL, p, &p.versions[1], &home, &|_, _| {}).unwrap();
+    });
+    let check = |index: &index::Index, files: Files| {
+        check_from(&home, true, || {
+            Ok(Loaded {
+                index: std::sync::Arc::new(index.clone()),
+                files: files.clone(),
+                at: std::time::Instant::now(),
+            })
+        })
+    };
+    on_build(dir.path(), NEW, || {
+        let refused = check_from(&home, true, || Err("no connection".into())).unwrap_err();
+        assert!(refused.contains("no connection"), "{refused}");
+        assert_eq!(check(&index, Files::LOCAL).unwrap().fitting.len(), 1);
+        // The registry answers, but nothing answers for the version's file.
+        index.projects[0].versions[0].file.url = "https://127.0.0.1:1/coords_hud.hmod".into();
+        let list = dist::List {
+            epoch: 1,
+            seq: 1,
+            digest: String::new(),
+            issued_at: None,
+            body: dist::Body::Registry(dist::Registry {
+                index: dist::Pin {
+                    sha256: String::new(),
+                    size: 0,
+                },
+                bases: vec!["https://127.0.0.1:1/{file}".into()],
+            }),
+            bytes: Vec::new(),
+        };
+        let files = Files {
+            local: false,
+            list: Some(super::super::list::Verified::of(&list).unwrap()),
+        };
+        let refused = check(&index, files).unwrap_err();
+        assert!(refused.contains("No connection"), "{refused}");
+        // An answer without such a version decides: it is left out.
+        index.projects[0].versions.remove(0);
+        let mods = check(&index, Files::LOCAL).unwrap();
+        assert_eq!(mods.unfit[0].id, "coords_hud");
+        assert_eq!(mods.fitting, []);
+    });
+}
+
+/// The versions that come along with a game update are installed all together or not at all, and a
+/// mod that needs one that failed is left out with it.
+#[test]
+fn a_failed_version_leaves_every_file_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = registry(dir.path());
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    on_build(dir.path(), OLD, || {
+        let p = &index.projects[0];
+        install_version(&index, &Files::LOCAL, p, &p.versions[1], &home, &|_, _| {}).unwrap();
+        needs(&home, "addon", "coords_hud", "*");
+    });
+    let file = home.join("horizon-mods/coords_hud.hmod");
+    let ours = fs::read(&file).unwrap();
+    let load = |index: &index::Index| {
+        Ok(Loaded {
+            index: std::sync::Arc::new(index.clone()),
+            files: Files::LOCAL,
+            at: std::time::Instant::now(),
+        })
+    };
+    on_build(dir.path(), NEW, || {
+        let mods = check_from(&home, true, || load(&index)).unwrap();
+        let install = |index: &index::Index, shown: &Mods, before: Before<'_>| {
+            install_all(&home, true, shown, &|| load(index), before, &|_, _| {})
+        };
+        let never = |_: &Mods| panic!("nothing to install");
+        // The worlds' backup fails, after the download and before any change.
+        let full = || NotInstalled::Stopped("no space".into());
+        assert_eq!(install(&index, &mods, &|_| Err(full())), Err(full()));
+        assert_eq!(fs::read(&file).unwrap(), ours);
+        // The file is gone: no backup is made for nothing.
+        let url = index.projects[0].versions[0].file.url.clone();
+        index.projects[0].versions[0].file.url = "file:///nowhere/coords_hud.hmod".into();
+        let Err(NotInstalled::Failed(failed)) = install(&index, &mods, &never) else {
+            panic!("didn't fail");
+        };
+        assert_eq!(failed[0].0, "coords_hud");
+        assert_eq!(fs::read(&file).unwrap(), ours);
+        let left = without(&home, &mods, &failed);
+        assert_eq!(left.fitting, []);
+        let ids: Vec<_> = left.unfit.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["coords_hud", "addon"]);
+        // Going on without it is a plan of its own, also once the version could be had again.
+        index.projects[0].versions[0].file.url = url;
+        assert_eq!(install(&index, &left, &|_| Ok(())), Ok(()));
+        assert_eq!(fs::read(&file).unwrap(), ours);
+
+        // Only what the player was shown is installed, over what it was shown for.
+        for change in [
+            |m: &mut Fitting| m.to = "1.9.0".into(),
+            |m: &mut Fitting| m.from = "0.9.0".into(),
+            |m: &mut Fitting| m.sha256 = "0".repeat(64),
+        ] {
+            let mut other = mods.clone();
+            change(&mut other.fitting[0]);
+            let done = install(&index, &other, &never);
+            assert_eq!(done, Err(NotInstalled::Changed(mods.clone())));
+        }
+        assert_eq!(fs::read(&file).unwrap(), ours);
+        install(&index, &mods, &|_| Ok(())).unwrap();
+        assert_ne!(fs::read(&file).unwrap(), ours);
+    });
+}
+
+type Before<'a> = &'a dyn Fn(&Mods) -> Result<(), NotInstalled>;
+
+/// Adds content mod `library` to the registry, which loads on both builds, and makes `coords_hud`
+/// 2.0.0 need its 2.0.0. Both are installed in `home` as 1.0.0.
+fn with_library(dir: &Path, index: &mut index::Index, home: &Path) {
+    let mut library = index.projects[0].clone();
+    library.id = "library".into();
+    library.name = "Library".into();
+    for v in library.versions.iter_mut() {
+        let manifest = format!(
+            "id = \"library\"\nname = \"Library\"\nversion = \"{}\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+            v.version
+        );
+        let bytes = Package::write_files(&manifest, &[]).unwrap();
+        v.file.name = format!("library-{}.hmod", v.version);
+        let path = dir.join(&v.file.name);
+        fs::write(&path, &bytes).unwrap();
+        v.file.url = format!("file://{}", path.display());
+        v.file.size = bytes.len() as u64;
+        v.file.sha256 = index::sha256(&bytes);
+    }
+    index.projects[0].versions[0].requires = vec![index::Requirement {
+        id: "library".into(),
+        version: "2.0.0".into(),
+        sha256: library.versions[0].file.sha256.clone(),
+    }];
+    index.projects.push(library);
+    on_build(dir, OLD, || {
+        for p in &index.projects[..] {
+            if ["coords_hud", "library"].contains(&p.id.as_str()) {
+                let old = &p.versions[1];
+                install_version(index, &Files::LOCAL, p, old, home, &|_, _| {}).unwrap();
+            }
+        }
+    });
+}
+
+/// A library that a fitting version replaces is part of what the player is asked, and goes with
+/// the mod that needs it.
+#[test]
+fn a_library_that_is_replaced_too_is_part_of_the_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = registry(dir.path());
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    with_library(dir.path(), &mut index, &home);
+    on_build(dir.path(), NEW, || {
+        let load = || {
+            Ok(Loaded {
+                index: std::sync::Arc::new(index.clone()),
+                files: Files::LOCAL,
+                at: std::time::Instant::now(),
+            })
+        };
+        let mods = check_from(&home, true, load).unwrap();
+        let mut planned: Vec<_> = (mods.fitting.iter())
+            .map(|m| (m.id.as_str(), m.from.as_str(), m.to.as_str(), m.wanted))
+            .collect();
+        planned.sort();
+        let both = [
+            ("coords_hud", "1.0.0", "2.0.0", true),
+            ("library", "1.0.0", "2.0.0", false),
+        ];
+        assert_eq!(planned, both);
+        let failed = [("coords_hud".to_owned(), "no space".to_owned())];
+        assert_eq!(without(&home, &mods, &failed).fitting, []);
+        // A plan that didn't say so isn't what the player agreed to.
+        let mut untold = mods.clone();
+        untold.fitting.retain(|m| m.wanted);
+        let done = install_all(&home, true, &untold, &load, &|_| panic!(), &|_, _| {});
+        assert_eq!(done, Err(NotInstalled::Changed(mods)));
+    });
+}
+
+/// The build's SDK is here, but not what tells whether the game code the mod changes is the same:
+/// that isn't known, and no reason to move on.
+#[test]
+fn a_mod_that_cannot_be_compared_now_is_not_taken_to_load() {
+    use super::super::fit::tests::{game_data, native_table, PIN, PLAYED};
+    use crate::native_mods::sdk_cache::LocalFit;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("profile");
+    let mods = home.join(crate::native_mods::INSTALLED);
+    fs::create_dir_all(&mods).unwrap();
+    let uses = serde_json::json!({
+        "schema": horizon_platform::mod_package::mod_surface::uses::USES_SCHEMA,
+        "made_for": PIN,
+        "entries": [{"id": "game:fn:game::tick", "hash": "right"}],
+    });
+    native_table(dir.path(), "1.0.0", Some(uses.to_string()));
+    fs::copy(dir.path().join("1.0.0.hmod"), mods.join("coords_hud.hmod")).unwrap();
+    crate::browser::java::set_enabled(&home, "coords_hud", true).unwrap();
+    let check = |archive: Option<&[u8]>| {
+        let mut found = None;
+        crate::game_shader_api::tests::with_game(&[], || {
+            let sdk = dir.path().join(format!("sdk-{}", archive.is_some()));
+            let build = LocalFit::registry_sdk(&sdk, PLAYED, "same", archive);
+            if archive.is_some() {
+                let data = horizon_platform::mod_package::build_data::ARCHIVE;
+                fs::remove_file(sdk.join("kept").join(PLAYED).join(data)).unwrap();
+            }
+            let target = crate::game_shader_api::wasm_target().unwrap();
+            target.plays_native(build);
+            found = Some(check_from(&home, true, || Err("no connection".into())));
+        });
+        found.unwrap()
+    };
+    assert!(check(Some(&game_data())).is_err());
+    // A build published without it never can tell: that is asked.
+    assert_eq!(check(None).unwrap().unfit[0].id, "coords_hud");
+}
+
+/// Nothing tells whether a Wasm mod fits when its SDK was never published: that is asked, and
+/// another version like it is no way out.
+#[test]
+fn a_wasm_mod_from_an_unpublished_sdk_is_left_out() {
+    let unpublished = "3333333333333333333333333333333333333333";
+    let dir = tempfile::tempdir().unwrap();
+    let versions = [("2.0.0", unpublished), ("1.0.0", unpublished)];
+    let index = registry_of(dir.path(), false, versions);
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    on_build(dir.path(), NEW, || {
+        let p = &index.projects[0];
+        install_version(&index, &Files::LOCAL, p, &p.versions[1], &home, &|_, _| {}).unwrap();
+        let load = || {
+            Ok(Loaded {
+                index: std::sync::Arc::new(index.clone()),
+                files: Files::LOCAL,
+                at: std::time::Instant::now(),
+            })
+        };
+        let mods = check_from(&home, true, load).unwrap();
+        assert_eq!(mods.fitting, []);
+        assert_eq!(mods.unfit[0].id, "coords_hud");
+        assert!(mods.unfit[0].why.contains("can't be compared"));
+    });
+}
+
+/// The game doesn't start with a requirement broken: a version that would break one of another mod
+/// isn't taken.
+#[test]
+fn a_version_another_mod_cannot_be_used_with_is_not_planned() {
+    // What `addon` needs, and what is left out for it.
+    let cases: [(&str, &str, &[&str]); 3] = [
+        ("library", ">=1", &[]),
+        ("library", "^1", &["coords_hud"]),
+        ("coords_hud", "^1", &["coords_hud", "addon"]),
+    ];
+    for (on, versions, left) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let mut index = registry(dir.path());
+        let home = dir.path().join("profile");
+        fs::create_dir_all(&home).unwrap();
+        with_library(dir.path(), &mut index, &home);
+        needs(&home, "addon", on, versions);
+        on_build(dir.path(), NEW, || {
+            let load = || {
+                Ok(Loaded {
+                    index: std::sync::Arc::new(index.clone()),
+                    files: Files::LOCAL,
+                    at: std::time::Instant::now(),
+                })
+            };
+            let mods = check_from(&home, true, load).unwrap();
+            let unfit: Vec<_> = mods.unfit.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(unfit, left, "{on} {versions}");
+            let replaced = if left.is_empty() { 2 } else { 0 };
+            assert_eq!(mods.fitting.len(), replaced, "{on} {versions}");
+        });
+    }
+}

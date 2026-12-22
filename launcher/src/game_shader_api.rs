@@ -95,6 +95,18 @@ pub fn for_home(home: &Path) -> Operation {
     ))
 }
 
+/// [`for_home`], going by installed build `tag` instead of the one the folder's instance plays:
+/// what its mods will meet once it moves there.
+pub(crate) fn for_build(home: &Path, tag: &str) -> Operation {
+    let (lines, unsaid) = of_game(Some(tag.to_owned()), true);
+    begin((
+        Some(home.to_owned()),
+        lines,
+        Rc::new(Target::new(Some(tag.to_owned()))),
+        unsaid,
+    ))
+}
+
 fn begin(operation: Current) -> Operation {
     let outer = OPERATION.with(|current| current.borrow_mut().replace(operation));
     Operation { outer: Some(outer) }

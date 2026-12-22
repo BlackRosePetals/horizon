@@ -193,23 +193,32 @@ impl LocalFit {
     /// normal project reader and uses-table judge need go into a private, disposable folder.
     /// None when it can't be checked now, which says nothing about the mod.
     pub(crate) fn judge(&self, package: native::Bundle) -> Option<fit::Verdict> {
-        if !self.ready() {
-            return None;
-        }
-        let sdk = self.sdk.borrow().clone()?;
-        let dir = tempfile::tempdir().ok()?;
+        self.compare(package).ok().flatten()
+    }
+
+    /// [`judge`](Self::judge), telling a mod that can never be compared with this build (`None`)
+    /// from one that can't be now, because a file of the build isn't here (`Err`).
+    pub(crate) fn compare(&self, package: native::Bundle) -> Result<Option<fit::Verdict>, String> {
+        let unread = |e: std::io::Error| e.to_string();
+        let sdk = self.sdk.borrow().clone().filter(|_| self.ready());
+        let sdk = sdk.ok_or_else(|| {
+            tr("The build's mod tools couldn't be read. Check your internet connection.").to_owned()
+        })?;
+        let dir = tempfile::tempdir().map_err(unread)?;
         for name in ["Cargo.toml", uses::USES_FILE] {
             if let Some(bytes) = package.files.get(name) {
-                fs::write(dir.path().join(name), bytes).ok()?;
+                fs::write(dir.path().join(name), bytes).map_err(unread)?;
             }
         }
         let bundle = native_mods::Bundle {
             manifest: package.manifest,
             dir: dir.path().to_owned(),
         };
-        let project = api::Project::read(&bundle).ok()?;
+        let Ok(project) = api::Project::read(&bundle) else {
+            return Ok(None);
+        };
         let missing = || Refusal::NoSdk { build: sdk.shown() };
-        fit::judge_with_game_loader(
+        let verdict = fit::judge_with_game_loader(
             &project,
             &self.commit,
             &sdk.index.build.game,
@@ -245,8 +254,13 @@ impl LocalFit {
                     .clone()
                     .ok_or_else(missing)
             },
-        )
-        .ok()
+        );
+        match verdict {
+            Ok(verdict) => Ok(Some(verdict)),
+            // The build was published without what the mod has to be compared with.
+            Err(_) if sdk.index.asset(build_data::ARCHIVE).is_err() => Ok(None),
+            Err(why) => Err(why.to_string()),
+        }
     }
 }
 

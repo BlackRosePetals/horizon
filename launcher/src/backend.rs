@@ -1181,6 +1181,16 @@ fn installed_checked_in(versions: &Path) -> Result<Vec<String>, String> {
     Ok(tags)
 }
 
+/// `installed` with `tag` too, in the order [`installed`] will list them, and whether that order is
+/// certain ([`newest_first`]).
+pub(crate) fn installed_with(mut installed: Vec<String>, tag: &str) -> (Vec<String>, bool) {
+    if !installed.iter().any(|t| t == tag) {
+        installed.push(tag.to_owned());
+    }
+    let certain = newest_first(&mut installed, crate::nightly::published_at);
+    (installed, certain)
+}
+
 /// Sorts `tags` newest first: by [`release_order`], then Nightlies of one day by when they came
 /// out (`published`, `YYYY-MM-DD HH:MM` UTC), then by the tag, so the order never depends on the
 /// folder listing. False when two Nightlies of one day had no time to tell them apart.
@@ -1329,7 +1339,8 @@ fn pinned_file(
 /// it by the current release keys), checks it and unpacks it; `progress` gets the fraction done.
 pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
     crate::launcher_log::info("Install: resolving the game build");
-    let result = install_release(release, progress);
+    let result = crate::held_update::before_install(&release.tag)
+        .and_then(|()| install_release(release, progress));
     crate::launcher_log::outcome("Install game build", result.is_ok());
     result
 }
