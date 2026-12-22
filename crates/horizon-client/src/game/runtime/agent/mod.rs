@@ -748,6 +748,7 @@ impl Game<'_> {
             Mode::Optimize { world } => {
                 json!({ "mode": "optimize-world", "folder": world.folder, "name": world.name })
             }
+            Mode::GraphicsApi(_) => json!({ "mode": "graphics-api" }),
             Mode::LowDiskSpace { world } => {
                 json!({ "mode": "low-disk-space", "folder": world.folder, "name": world.name })
             }

@@ -187,6 +187,7 @@ impl StartupMenu {
             }
             None => game.title = None,
         }
+        game.show_graphics_api_notice();
         game.pending_entry = self.pending.take();
         game.perf = std::mem::take(&mut self.perf);
         game.mod_jobs = std::mem::take(&mut self.mod_jobs);

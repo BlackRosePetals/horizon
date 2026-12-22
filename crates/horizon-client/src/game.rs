@@ -8697,7 +8697,7 @@ impl Game<'_> {
             }
             return Ok(false);
         }
-        if self.pending_entry.is_some() {
+        if self.pending_entry.is_some() && !self.graphics_api_shown() {
             if let (Some(renderer), Some(loader)) = (&mut self.renderer, &self.rest_loader) {
                 horizon_client::widgets::begin_screen(|| {
                     screen_info::level_loading(Some(loader.progress.fraction()), &screen_info::tr)
@@ -10118,7 +10118,8 @@ impl Game<'_> {
                 return;
             }
         }
-        if self.pending_entry.is_some()
+        let entering = self.pending_entry.is_some() && !self.graphics_api_shown();
+        if entering
             && matches!(&event, WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed
                     && event.physical_key == PhysicalKey::Code(KeyCode::Escape))
@@ -10128,7 +10129,7 @@ impl Game<'_> {
             self.perf.cancel_world_opening();
             return;
         }
-        if (self.pending_entry.is_some() || self.integrated_starting.is_some())
+        if (entering || self.integrated_starting.is_some())
             && !matches!(
                 &event,
                 WindowEvent::CloseRequested
@@ -12633,6 +12634,9 @@ pub(crate) fn run_with(
     if let Some(api) = watchdog_api {
         early_settings.horizon.watchdog_api = Some(api);
         early_settings.horizon.watchdog_driver = None;
+    }
+    if let Some(dir) = &marker_dir {
+        graphics_api::try_chosen(dir, &mut early_settings);
     }
     let disabled = early_settings.mods.effective_disabled(&options.mods.native);
     options.mods.capture_code_switches(&disabled);

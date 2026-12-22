@@ -362,6 +362,11 @@ impl Game<'_> {
         if std::mem::take(&mut self.pending_pack_reload) {
             self.reload_packs();
         }
+        // Before the entry takes the title, and the answer on it, away.
+        self.answer_graphics_api();
+        if self.graphics_api_shown() {
+            return Ok(());
+        }
         match self.pending_entry.take() {
             Some(PendingWorldEntry::Local {
                 folder,

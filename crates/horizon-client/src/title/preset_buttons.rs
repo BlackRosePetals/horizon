@@ -436,6 +436,7 @@ impl Title {
                     ),
                 ]
             }
+            Mode::GraphicsApi(prompt) => self.graphics_api_buttons(w, h, prompt),
             Mode::LowDiskSpace { .. } => {
                 let y = confirm_top(h, self.message_lines.get())
                     + 41.0

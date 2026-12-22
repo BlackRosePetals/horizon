@@ -1,4 +1,11 @@
 {
+  "horizon.graphics_api.ask_message": "If the picture looks right, keep it. Without an answer, Horizon goes back to %s the next time it starts.",
+  "horizon.graphics_api.ask_title": "Keep %s?",
+  "horizon.graphics_api.closes_in": "Closes in %s seconds.",
+  "horizon.graphics_api.go_back": "Go Back to %s",
+  "horizon.graphics_api.keep": "Keep %s",
+  "horizon.graphics_api.reverted_message": "The last start with %s was not confirmed, so Horizon now uses %s. You can choose %s again in Video Settings.",
+  "horizon.graphics_api.reverted_title": "Back to %s",
   "horizon.storage.failed": "Native chunk storage failed",
   "horizon.storage.reopen": "Reopen the world to resume saving. Player files still save on individual disconnects, but not on autosave or shutdown.",
   "horizon.no_resources.title": "No prepared game files",
