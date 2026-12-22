@@ -121,6 +121,23 @@ pub(super) fn with_dependents(left: &[LeftOut], mods: &[(&Bundle, &[Dependency])
     left.iter().cloned().chain(more).collect()
 }
 
+/// [`with_dependents`] for an update that takes a new version of the mods `replaced`: what those
+/// need is up to their new version.
+pub(super) fn with_dependents_kept(
+    left: &[LeftOut],
+    mods: &[(&Bundle, &[Dependency])],
+    replaced: impl Fn(&str) -> bool,
+) -> Vec<LeftOut> {
+    let mods: Vec<(&Bundle, &[Dependency])> = mods
+        .iter()
+        .map(|&(bundle, deps)| match replaced(&bundle.manifest.id) {
+            true => (bundle, &[][..]),
+            false => (bundle, deps),
+        })
+        .collect();
+    with_dependents(left, &mods)
+}
+
 /// Every mod of `mods` (its id and the ids it needs) that needs one of `gone`, transitively, each
 /// once and with the one it needs.
 pub(crate) fn needing(gone: &[String], mods: &[(&str, Vec<&str>)]) -> Vec<(String, String)> {
@@ -226,6 +243,10 @@ mod tests {
             left[2].label(),
             "extra was left out: it needs addon, which was left out"
         );
+        // A new version of the addon may not need the library any more: its own plan says.
+        let unfit = [LeftOut::new(&lib, Why::Unfit("why".into()))];
+        let kept = with_dependents_kept(&unfit, &mods, |id| id == "addon");
+        assert_eq!(kept, unfit);
         // What a build's record keeps reads back the same.
         let did_not_build = LeftOut::new(&other, Why::DidNotBuild);
         for l in left.iter().chain([&did_not_build]) {

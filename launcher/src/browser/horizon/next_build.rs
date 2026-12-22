@@ -644,6 +644,86 @@ fn install_all(
     })
 }
 
+/// Puts the native mods of `home` into the empty folder `out` as they are once `shown` is done, laid
+/// out like a game folder, for a build of `tag` to be made and allowed before `home` changes.
+/// Returns those turned on, as the build has to have them.
+pub(crate) fn native_after(
+    home: &Path,
+    tag: &str,
+    shown: &Mods,
+    out: &Path,
+) -> Result<Vec<crate::native_status::Mod>, NotInstalled> {
+    let _game = crate::game_shader_api::for_build(home, tag);
+    let published = crate::nightly::date_of(tag).is_some();
+    native_after_from(home, published, shown, &loaded, out)
+}
+
+fn native_after_from(
+    home: &Path,
+    published: bool,
+    shown: &Mods,
+    registry: &dyn Fn() -> Result<Loaded, String>,
+    out: &Path,
+) -> Result<Vec<crate::native_status::Mod>, NotInstalled> {
+    use NotInstalled::Stopped;
+    let _lock = crate::browser::lock_home(home).map_err(|e| Stopped(e.to_string()))?;
+    let staging = tempfile::tempdir().map_err(|e| Stopped(e.to_string()))?;
+    let place = Place {
+        home,
+        published,
+        folder: staging.path(),
+        progress: &|_, _| {},
+    };
+    plan(&place, registry, shown, |mods, made| {
+        if !mods.same_plan(shown) {
+            return Err(NotInstalled::Changed(mods));
+        }
+        let mut new = Vec::new();
+        if let Some((_, planner)) = made {
+            let paths = &planner.downloads.as_ref().expect("set by plan").paths;
+            for step in &planner.steps {
+                if step.project.kind == index::Kind::NativeMod {
+                    // One without a download is installed already, but turned off.
+                    let ours = planner.installed.find(SourceId::Horizon, &step.project.id);
+                    let path = (paths.get(&step.version.file.sha256).cloned())
+                        .or_else(|| ours.map(|entry| home.join(&entry.file)))
+                        .ok_or_else(|| Stopped(format!("{} has no file", step.project.id)))?;
+                    let bundle = index::native::Bundle::read(&path).map_err(Stopped)?;
+                    new.push((bundle.manifest.id, path));
+                }
+            }
+        }
+        copy_native(home, &new, out).map_err(Stopped)?;
+        Ok(crate::native_status::enabled_now(out))
+    })
+}
+
+/// Copies the native mods of `home` to `out`, with the files `new` (by mod id) in place of theirs.
+fn copy_native(home: &Path, new: &[(String, PathBuf)], out: &Path) -> Result<(), String> {
+    let folder = out.join(crate::native_mods::INSTALLED);
+    let copy = |from: &Path, name: &std::ffi::OsStr| {
+        std::fs::copy(from, folder.join(name))
+            .map(|_| ())
+            .map_err(|e| format!("{}: {e}", from.display()))
+    };
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    for path in crate::native_status::hmods(home) {
+        // One that can't be read is the build's to report.
+        let id = index::native::Bundle::read(&path).map(|b| b.manifest.id);
+        if !id.is_ok_and(|id| new.iter().any(|(new, _)| *new == id)) {
+            copy(&path, path.file_name().unwrap_or_default())?;
+        }
+    }
+    for (id, path) in new {
+        copy(path, format!("{id}.hmod").as_ref())?;
+    }
+    let list = out.join(horizon_platform::mod_package::mod_list::FILE);
+    std::fs::write(&list, crate::browser::java::mods_list(home))
+        .map_err(|e| format!("{}: {e}", list.display()))?;
+    let ids: Vec<&str> = new.iter().map(|(id, _)| id.as_str()).collect();
+    crate::browser::java::set_all_enabled(out, &ids, true)
+}
+
 /// Plans the version of `m` an install for this operation's build picks and what it needs, with
 /// their files downloaded. False, and nothing is planned, when there is no newer one.
 fn add_fitting<'a>(
@@ -695,6 +775,12 @@ pub(crate) struct Started {
     pub held: crate::instances::Held,
     /// The mods that are replaced, and with which version.
     pub mods: Vec<(String, String)>,
+    /// The version the instance had and the native build it moves to, when it moves to one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<(Option<String>, String)>,
+    /// The hold it has once it moved, when it follows its channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<crate::instances::Held>,
 }
 
 /// In the game folder, under its lock, as the files it is about.

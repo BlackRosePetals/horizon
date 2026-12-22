@@ -385,10 +385,13 @@ impl Store {
         let write = || -> std::io::Result<()> {
             let mut pending = tempfile::NamedTempFile::new_in(data)?;
             pending.write_all(&serde_json::to_vec_pretty(self).unwrap())?;
+            // On disk before what follows it, such as the mods of the build an instance moves to.
+            pending.as_file().sync_all()?;
             pending.persist(data.join(FILE))?;
             Ok(())
         };
-        write().map_err(|e| format!("{FILE}: {e}"))
+        write().map_err(|e| format!("{FILE}: {e}"))?;
+        crate::data_location::sync_dir(data).map_err(|e| format!("{FILE}: {e}"))
     }
 }
 
@@ -2170,9 +2173,12 @@ fn edit_checked_in(
     let removed = removed_name(&store).map(String::from);
     let meta = store.instances.entry(instance.id.clone()).or_default();
     let before = (meta.version.clone(), meta.channel.unwrap_or_default());
+    let held = meta.held.on.clone();
     change(meta)?;
-    // Choosing what it plays ends a hold on what it played.
-    if (&meta.version, meta.channel.unwrap_or_default()) != (&before.0, before.1) {
+    // Choosing what it plays ends a hold on what it played, unless the change sets its own.
+    if (&meta.version, meta.channel.unwrap_or_default()) != (&before.0, before.1)
+        && meta.held.on == held
+    {
         meta.held.on = None;
     }
     meta.name = meta.name.take().map(|n| n.trim().to_string());

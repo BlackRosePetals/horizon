@@ -250,7 +250,8 @@ impl Launcher {
         let mine = self.native_for.as_deref() == Some(instance.id.as_str());
         let building = self.native_step.as_ref().filter(|_| mine);
         let error = self.native_error.as_ref().filter(|_| mine);
-        let update = (building.is_none() && error.is_none() && state != State::NoMods)
+        let asks_again = error.is_none() || self.update_refused(instance);
+        let update = (building.is_none() && asks_again && state != State::NoMods)
             .then(|| self.update_card(instance, pal, cx))
             .flatten();
         let mut card = div().flex().flex_col().gap(px(12.)).child(self.mode_head(
@@ -266,6 +267,20 @@ impl Launcher {
             None => card.child(self.mode_status(error, mine, pal, cx)),
         };
         Some(card.children(update))
+    }
+
+    /// Whether the error shown is an update's: its card stays under it, as the way to look at the
+    /// mods and try again. A build of the version played has its own Build button instead, and
+    /// worlds at stake their own choice.
+    fn update_refused(&self, instance: &instances::Instance) -> bool {
+        let to = (self.version_of(instance))
+            .and_then(|plays| native_mods::update_for(plays, &self.installed));
+        self.worlds_stop(true).is_none()
+            && failed_update(
+                self.native_failed_request.as_ref(),
+                &instance.id,
+                to.as_deref(),
+            )
     }
 
     /// Before an update of an instance with native mods (design-fit §10.1): when a newer release
@@ -309,9 +324,9 @@ impl Launcher {
             result: None,
         });
         drop(memo);
-        let work = cx
-            .background_executor()
-            .spawn(async move { native_mods::update_check(&home, &to).map_err(String::from) });
+        let work = cx.background_executor().spawn(async move {
+            native_mods::update_check(&home, &plays, &to).map_err(String::from)
+        });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
@@ -357,6 +372,9 @@ impl Launcher {
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             *this.mods.update_stayed.borrow_mut() = Some(key.clone());
+            // Staying ends an update that was refused, and what it said.
+            this.native_error = None;
+            this.native_failed_mods.clear();
             // Kept for the next start too; in this window the answer holds even unsaved.
             let id = this.selected_instance().map(|i| i.id.clone());
             if let Some(Err(e)) = id.map(|id| held_update::stay(&id, &stayed)) {
@@ -367,7 +385,7 @@ impl Launcher {
         }));
         let to = check.to.clone();
         let back_up = !check.worlds.is_empty();
-        let agreed = check.agreed.clone();
+        let (agreed, along) = (check.agreed.clone(), check.along.clone());
         let take = button(
             "native-update-take",
             if back_up {
@@ -383,14 +401,20 @@ impl Launcher {
             &t,
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.build_native_on(Some(to.clone()), agreed.clone());
+            this.update_native(to.clone(), agreed.clone(), along.clone(), cx);
             cx.notify();
         }));
         let mut body = div()
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(text_in(13., pal.ink).child(check.summary.clone()));
+            .child(text_in(13., pal.ink).child(check.summary.clone()))
+            .children(
+                (check.along.iter().flat_map(|along| &along.mods.fitting))
+                    .map(held_update::replaced)
+                    .chain(check.notes.iter().cloned())
+                    .map(|line| text_in(13., pal.ink).child(line)),
+            );
         if back_up {
             body = body.child(
                 text_in(13., pal.warn).child(native_mods::fit::update_worlds(&check.worlds)),
@@ -592,7 +616,8 @@ impl Launcher {
             // While worlds are at stake the choice row below is the only decision.
             && self.worlds_stop(mine).is_none()
             && !retry_in_card
-            && (error.is_some() || needs.is_some());
+            // The update card holds the retry of a refused update.
+            && ((error.is_some() && !asking) || needs.is_some());
         let mut right = div().flex().items_center().gap(px(8.));
         if self.native_step.is_none() {
             // A failed build says so; its card below holds the way on.
@@ -1498,6 +1523,16 @@ fn text_in(size: f32, color: Hsla) -> Div {
         .text_color(color)
 }
 
+/// Whether `failed`, the last build asked for, was instance `id`'s update `to`.
+fn failed_update(
+    failed: Option<&(String, Option<String>, native_mods::BackUp)>,
+    id: &str,
+    to: Option<&str>,
+) -> bool {
+    failed
+        .is_some_and(|(instance, base, _)| instance == id && to.is_some() && base.as_deref() == to)
+}
+
 #[cfg(test)]
 mod native_state_tests {
     use super::*;
@@ -1583,5 +1618,20 @@ mod native_state_tests {
         assert_eq!(snap.mod_unbuilt("scripted"), Some(false));
         assert!(!snap.route_is_invalid("fast-ore"));
         assert!(snap.route_is_invalid("scripted"));
+    }
+
+    /// A refused update says to look at its mods again, so its card stays there to look at.
+    #[test]
+    fn only_an_updates_own_failure_keeps_its_card() {
+        let failed = |base: Option<&str>| {
+            let base = base.map(str::to_owned);
+            Some(("horizon".to_owned(), base, native_mods::BackUp::Ask))
+        };
+        let new = Some("nightly-2026-12-20-c666da0");
+        assert!(failed_update(failed(new).as_ref(), "horizon", new));
+        let old = Some("nightly-2026-12-13-7ec3f5b");
+        assert!(!failed_update(failed(old).as_ref(), "horizon", new));
+        assert!(!failed_update(failed(new).as_ref(), "other", new));
+        assert!(!failed_update(failed(None).as_ref(), "horizon", None));
     }
 }

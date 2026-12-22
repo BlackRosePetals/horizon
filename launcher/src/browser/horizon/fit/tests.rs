@@ -28,8 +28,13 @@ fn uses(id: &str, hash: &str) -> Option<String> {
 }
 
 /// A mod that changes the game's own code, which must be the code of hash `hash`.
-fn native(dir: &Path, version: &str, hash: &str) -> Index {
+pub(in super::super) fn native(dir: &Path, version: &str, hash: &str) -> Index {
     native_table(dir, version, uses(LocalFit::TEST_GAME_CODE, hash))
+}
+
+/// [`native`] as mod `id`.
+pub(in super::super) fn native_of(id: &str, dir: &Path, version: &str, hash: &str) -> Index {
+    package_of(id, dir, version, uses(LocalFit::TEST_GAME_CODE, hash), "")
 }
 
 /// A mod that only uses the mod API, of hash `hash`: when that changed, only a compile can tell.
@@ -545,7 +550,7 @@ fn an_untested_mod_installs_and_stays_until_a_newer_or_a_fitting_version_comes()
 }
 
 /// Runs `run` as an operation on a game of build [`PLAYED`] whose API is `hash`.
-fn on_build(dir: &Path, hash: &str, run: impl FnOnce()) {
+pub(in super::super) fn on_build(dir: &Path, hash: &str, run: impl FnOnce()) {
     crate::game_shader_api::tests::with_game(&[], || {
         let target = crate::game_shader_api::wasm_target().unwrap();
         target.plays_native(LocalFit::for_registry_test(&dir.join(hash), PLAYED, hash));

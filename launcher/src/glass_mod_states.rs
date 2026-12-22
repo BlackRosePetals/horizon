@@ -4,6 +4,7 @@
 //! Nothing here runs in a release build, and nothing is written to the player's data.
 use super::*;
 use build_mode::ModKind;
+use horizon_launcher::held_update;
 use horizon_launcher::native_mods::{
     self as nm,
     fit::{self, Age, Verdict},
@@ -321,7 +322,28 @@ impl Launcher {
                     version: "1.2.0".into(),
                     why: nm::Why::Unfit("it changes the game's own code".into()),
                 }];
+                let mod_file = |id: &str, name: &str, from: &str, to: &str| held_update::Fitting {
+                    id: id.into(),
+                    name: name.into(),
+                    from: from.into(),
+                    to: to.into(),
+                    ..Default::default()
+                };
+                let along = (key == "along").then(|| held_update::Check {
+                    on: "nightly-2026-11-10".into(),
+                    to: to.clone(),
+                    mods: held_update::Mods {
+                        total: 3,
+                        fitting: vec![
+                            mod_file("greeter", "Greeter", "1.4.0", "1.5.0"),
+                            mod_file("greeter-lib", "Greeter Library", "", "0.3.1"),
+                        ],
+                        ..Default::default()
+                    },
+                    worlds: Vec::new(),
+                });
                 let (summary, worlds) = match key {
+                    "along" => (fit::update_summary(BUILD, 3, &off, &[]), Vec::new()),
                     "some" => (fit::update_summary(BUILD, 3, &off, &[]), Vec::new()),
                     "world" => (
                         fit::update_summary(BUILD, 3, &off, &[]),
@@ -338,6 +360,8 @@ impl Launcher {
                     summary,
                     worlds,
                     agreed: nm::BackUp::Ask,
+                    along,
+                    notes: Vec::new(),
                 });
                 self.mod_preview.state = Some(native_status::State::UpToDate);
             }
@@ -447,11 +471,11 @@ impl Launcher {
                 let _ = self.tx.send(Msg::NativeRegistryConsent(inventory, reply));
             }
             ("trust", "generic") => {
-                self.pending_consent = Some(PendingConsent::Build(Vec::new(), self.mods.home()));
+                self.pending_consent = Some(PendingConsent::build(Vec::new(), self.mods.home()));
             }
             ("trust", _) => {
                 // Every switched-on native mod, as the real request names them.
-                self.pending_consent = Some(PendingConsent::Build(
+                self.pending_consent = Some(PendingConsent::build(
                     vec![
                         native_consent::NamedMod::new("fast-ore", "fast-ore"),
                         native_consent::NamedMod::new("greeter", "greeter"),

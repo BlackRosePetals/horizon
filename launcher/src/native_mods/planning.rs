@@ -152,11 +152,15 @@ pub struct UpdateCheck {
     pub worlds: Vec<String>,
     /// What backing them up agrees to: those worlds, for the mods named.
     pub agreed: super::BackUp,
+    /// The mods that change with the update, when any does or a mod that isn't native is left out.
+    pub along: Option<crate::held_update::Check>,
+    /// What else the player should know: a line each.
+    pub notes: Vec<String>,
 }
 
 /// [`UpdateCheck`] for the native mods turned on in game folder `home`, on the installed release
-/// or Nightly `to`. Worker-only: it reads releases.
-pub fn update_check(home: &Path, to: &str) -> Result<UpdateCheck, Failed> {
+/// or Nightly `to`, `on` being what it plays. Worker-only: it reads releases.
+pub fn update_check(home: &Path, on: &str, to: &str) -> Result<UpdateCheck, Failed> {
     require_consent()?;
     let _lists = Operation::start();
     let _turn = check_turn()?;
@@ -177,9 +181,18 @@ pub fn update_check(home: &Path, to: &str) -> Result<UpdateCheck, Failed> {
     let sdk = sdk_cache::index(&sdk_base, &revision).map_err(|r| r.to_string())?;
     let verdicts = judge_all(&projects, &sdk, &sdk_base).map_err(|r| r.to_string())?;
     let shown = sdk.shown();
+    // Without the registry's answer the update is offered as it is, and that is said.
+    let (plan, mut notes) = match crate::held_update::Check::of(home, on, to) {
+        Ok(plan) => (Some(plan), Vec::new()),
+        Err(why) => (None, vec![crate::held_update::unknown(&shown, &why)]),
+    };
+    let replaced = |id: &str| {
+        let plan = plan.as_ref();
+        plan.is_some_and(|plan| plan.mods.fitting.iter().any(|m| m.id == id))
+    };
     let unfit: Vec<LeftOut> = verdicts
         .iter()
-        .filter(|(_, verdict)| !verdict.usable())
+        .filter(|(id, verdict)| !verdict.usable() && !replaced(id))
         .filter_map(|(id, verdict)| {
             let bundle = found.iter().find(|b| &b.manifest.id == id)?;
             Some(LeftOut::new(bundle, fit::update_why(verdict)))
@@ -199,8 +212,15 @@ pub fn update_check(home: &Path, to: &str) -> Result<UpdateCheck, Failed> {
         .zip(&declared)
         .map(|(b, d)| (b, d.as_slice()))
         .collect();
-    let left = isolate::with_dependents(&unfit, &pairs);
-    let ids: Vec<String> = left.iter().map(|l| l.id.clone()).collect();
+    let left = isolate::with_dependents_kept(&unfit, &pairs, replaced);
+    let mut ids: Vec<String> = left.iter().map(|l| l.id.clone()).collect();
+    // The other mods it leaves out, and those only a new version's needs leave out.
+    let others: Vec<_> = (plan.iter().flat_map(|plan| &plan.mods.unfit))
+        .filter(|m| !ids.contains(&m.id))
+        .collect();
+    notes.extend(others.iter().map(|m| crate::held_update::left_out(m)));
+    let others: Vec<String> = others.iter().map(|m| m.id.clone()).collect();
+    ids.extend(others.iter().cloned());
     let untested: Vec<String> = verdicts
         .iter()
         .filter(|(id, v)| matches!(v, fit::Verdict::Untested { .. }) && !ids.contains(id))
@@ -208,10 +228,11 @@ pub fn update_check(home: &Path, to: &str) -> Result<UpdateCheck, Failed> {
         .collect();
     let all = crate::worlds::list(home);
     let at_stake = crate::worlds::saved_with(&all, &ids);
-    let worlds = at_stake
-        .iter()
-        .map(|(world, _)| world.name.clone())
-        .collect();
+    let along = plan.filter(|plan| !plan.mods.fitting.is_empty() || !others.is_empty());
+    let worlds = match &along {
+        Some(along) => crate::held_update::world_names(&along.worlds),
+        None => at_stake.iter().map(|(w, _)| w.name.clone()).collect(),
+    };
     Ok(UpdateCheck {
         to: to.to_owned(),
         summary: fit::update_summary(&shown, found.len(), &left, &untested),
@@ -220,5 +241,7 @@ pub fn update_check(home: &Path, to: &str) -> Result<UpdateCheck, Failed> {
             false => super::BackUp::shown(&at_stake),
         },
         worlds,
+        along,
+        notes,
     })
 }

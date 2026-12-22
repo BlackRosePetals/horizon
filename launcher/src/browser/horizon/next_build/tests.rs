@@ -381,3 +381,106 @@ fn a_version_another_mod_cannot_be_used_with_is_not_planned() {
         });
     }
 }
+
+/// A native build is made from a copy that already has the new versions: until it is there, what is
+/// installed stays, and then the same files are installed.
+#[test]
+fn a_native_build_gets_the_new_versions_before_the_game_folder_does() {
+    use super::super::fit::tests::{native, on_build};
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = native(dir.path(), "2.0.0", "new");
+    let mut older = native(dir.path(), "1.0.0", "old").projects.remove(0);
+    index.projects[0].versions.push(older.versions.remove(0));
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    on_build(dir.path(), "old", || {
+        let p = &index.projects[0];
+        install_version(&index, &Files::LOCAL, p, &p.versions[1], &home, &|_, _| {}).unwrap();
+    });
+    let folder = home.join(crate::native_mods::INSTALLED);
+    fs::write(folder.join("broken.hmod"), "broken").unwrap();
+    let file = folder.join("coords_hud.hmod");
+    let ours = fs::read(&file).unwrap();
+    let load = || {
+        Ok(Loaded {
+            index: std::sync::Arc::new(index.clone()),
+            files: Files::LOCAL,
+            at: std::time::Instant::now(),
+        })
+    };
+    on_build(dir.path(), "new", || {
+        let mods = check_from(&home, true, load).unwrap();
+        assert_eq!(mods.fitting[0].to, "2.0.0");
+        let out = tempfile::tempdir().unwrap();
+        native_after_from(&home, true, &mods, &load, out.path()).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), ours);
+        let copies = out.path().join(crate::native_mods::INSTALLED);
+        assert_eq!(fs::read(copies.join("broken.hmod")).unwrap(), b"broken");
+        let new = fs::read(copies.join("coords_hud.hmod")).unwrap();
+        assert_ne!(new, ours);
+        assert!(crate::browser::java::is_enabled(out.path(), "coords_hud"));
+        // Turning the copies off, as a refused permission does, leaves the installed ones on.
+        crate::browser::java::set_enabled(out.path(), "coords_hud", false).unwrap();
+        assert!(crate::browser::java::is_enabled(&home, "coords_hud"));
+
+        install_all(&home, true, &mods, &load, &|_| Ok(()), &|_, _| {}).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), new);
+    });
+}
+
+/// A library a new version needs can be installed already and only be turned off: the build takes
+/// that file, turned on.
+#[test]
+fn a_native_build_gets_a_library_that_was_turned_off() {
+    use super::super::fit::tests::{native, native_of, on_build};
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = native(dir.path(), "2.0.0", "new");
+    let older = native(dir.path(), "1.0.0", "old").projects.remove(0);
+    index.projects[0].versions.extend(older.versions);
+    let library = native_of("library", dir.path(), "3.0.0", "new")
+        .projects
+        .remove(0);
+    index.projects[0].versions[0].requires = vec![index::Requirement {
+        id: "library".into(),
+        version: "3.0.0".into(),
+        sha256: library.versions[0].file.sha256.clone(),
+    }];
+    index.projects.push(library);
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    let install = |at: usize, version: usize| {
+        let p = &index.projects[at];
+        install_version(
+            &index,
+            &Files::LOCAL,
+            p,
+            &p.versions[version],
+            &home,
+            &|_, _| {},
+        )
+        .unwrap();
+    };
+    let last = index.projects.len() - 1;
+    on_build(dir.path(), "old", || install(0, 1));
+    on_build(dir.path(), "new", || install(last, 0));
+    crate::browser::java::set_enabled(&home, "library", false).unwrap();
+    let load = || {
+        Ok(Loaded {
+            index: std::sync::Arc::new(index.clone()),
+            files: Files::LOCAL,
+            at: std::time::Instant::now(),
+        })
+    };
+    on_build(dir.path(), "new", || {
+        let mods = check_from(&home, true, load).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let after = native_after_from(&home, true, &mods, &load, out.path()).unwrap();
+        let mut ids: Vec<_> = after
+            .iter()
+            .map(|(id, version, _)| (&**id, &**version))
+            .collect();
+        ids.sort();
+        assert_eq!(ids, [("coords_hud", "2.0.0"), ("library", "3.0.0")]);
+        assert!(!crate::browser::java::is_enabled(&home, "library"));
+    });
+}

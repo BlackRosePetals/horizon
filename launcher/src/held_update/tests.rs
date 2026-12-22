@@ -342,6 +342,22 @@ fn an_update_cut_short_is_finished_or_taken_back_at_the_next_start() {
     cut(false);
     assert_eq!(plays("modded"), NOV_21);
     assert_eq!(instances::find("modded").unwrap().held, held);
+    // After, but the power went before the move was on disk: it is made up for.
+    let store = root.join("launcher/instances.json");
+    let before_move = fs::read(&store).unwrap();
+    let lost = || {
+        update_with("modded", &check, |home, mods, before| {
+            before(mods).unwrap();
+            list_maps(home, "1.1");
+            panic!("cut short")
+        })
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(lost)).unwrap_err();
+    fs::write(&store, &before_move).unwrap();
+    finish_started();
+    assert_eq!(plays("modded"), NOV_22);
+    fs::write(&store, before_move).unwrap();
+    list_maps(&modded, "1.0");
     // After: it is on the new build with them.
     cut(true);
     assert_eq!(plays("modded"), NOV_22);
@@ -595,4 +611,235 @@ fn a_build_installed_while_an_instance_moves_is_asked_about() {
     assert_eq!(plays("modded"), NOV_22);
     let waiting = settle_with(|_, _| Ok(mods(vec![], vec![unfit("ores")])));
     assert!(matches!(waiting[0].state, State::Ask(_)));
+}
+
+/// A native build and the mods that change with it come together, with the worlds backed up, or
+/// the instance keeps both what it played and its mods.
+#[test]
+fn a_native_build_and_its_mods_come_together_or_not_at_all() {
+    let Some(root) = own_home("a_native_build_and_its_mods_come_together_or_not_at_all") else {
+        return;
+    };
+    let modded = two_instances(&root);
+    list_maps(&modded, "1.0");
+    publish(NOV_22);
+    world(&modded, "hills", "Hollow Hills");
+    let lakes = world(&modded, "lakes", "Lakes");
+    let built = "native-new";
+    // What `built` was made of, by its record.
+    let made_of = |mods: serde_json::Value| {
+        let dir = backend::version_dir(built);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(backend::COMPLETE), "").unwrap();
+        let record = serde_json::json!({"mods": mods, "left_out": []});
+        fs::write(dir.join("native-mods.json"), record.to_string()).unwrap();
+    };
+    made_of(serde_json::json!([]));
+    let after = NativeAfter {
+        home: tempfile::tempdir().unwrap(),
+        mods: Vec::new(),
+    };
+    let check = Check {
+        on: NOV_21.into(),
+        to: NOV_22.into(),
+        mods: mods(vec![fitting("maps")], vec![unfit("ores")]),
+        worlds: worlds::list(&modded),
+    };
+    let list = || fs::read_to_string(modded.join("mod-browser.json")).unwrap();
+    let (as_listed, record) = (list(), modded.join("mod-browser/update.json"));
+    // Held back from the newer build, or on an older native build.
+    for version in [None, Some("native-old".to_owned())] {
+        instances::edit("modded", |meta| meta.version = version.clone()).unwrap();
+        if version.is_none() {
+            instances::edit("modded", |meta| meta.held.on = Some(NOV_21.into())).unwrap();
+        }
+        let was = instances::find("modded").unwrap();
+        let same = || {
+            let now = instances::find("modded").unwrap();
+            assert_eq!(
+                (now.version, now.held),
+                (was.version.clone(), was.held.clone())
+            );
+            assert_eq!(list(), as_listed);
+            assert!(!record.exists());
+        };
+        let switch = |install: &dyn Fn(&Path, &Mods, Before<'_>) -> Result<(), NotInstalled>| {
+            switch_native_with(&was, &check, &after, &BackUp::Ask, built, install)
+        };
+        // The mod files can't be put in place.
+        let failed = switch(&|_, mods, before| {
+            before(mods)?;
+            assert_eq!(
+                instances::find("modded").unwrap().version.as_deref(),
+                Some(built)
+            );
+            Err(NotInstalled::Stopped("no space".into()))
+        });
+        assert_eq!(failed, Err("no space".into()));
+        same();
+        // The player chose Latest in between: neither the version nor the hold comes back.
+        let chose = switch(&|_, mods, before| {
+            before(mods)?;
+            instances::edit("modded", |meta| meta.version = None).unwrap();
+            Err(NotInstalled::Stopped("no space".into()))
+        });
+        assert_eq!(chose, Err("no space".into()));
+        let now = instances::find("modded").unwrap();
+        assert_eq!((now.version, now.held.on), (None, None));
+        instances::edit("modded", |meta| meta.version = was.version.clone()).unwrap();
+        instances::edit("modded", |meta| meta.held = was.held.clone()).unwrap();
+        // The launcher ends in between.
+        let cut = std::panic::AssertUnwindSafe(|| {
+            switch(&|_, mods, before| {
+                before(mods).unwrap();
+                panic!("cut short")
+            })
+        });
+        std::panic::catch_unwind(cut).unwrap_err();
+        assert!(record.is_file());
+        finish_started();
+        same();
+        // The mods are in place, but the power went before the instance's move was on disk.
+        let store = root.join("launcher/instances.json");
+        let before_move = fs::read(&store).unwrap();
+        let cut = std::panic::AssertUnwindSafe(|| {
+            switch(&|home, mods, before| {
+                before(mods).unwrap();
+                list_maps(home, "1.1");
+                panic!("cut short")
+            })
+        });
+        std::panic::catch_unwind(cut).unwrap_err();
+        fs::write(&store, &before_move).unwrap();
+        finish_started();
+        let now = instances::find("modded").unwrap();
+        assert_eq!(now.version.as_deref(), Some(built));
+        assert!(!record.exists());
+        fs::write(&store, before_move).unwrap();
+        list_maps(&modded, "1.0");
+    }
+    let place = |home: &Path, mods: &Mods, before: Before<'_>| {
+        before(mods)?;
+        list_maps(home, "1.1");
+        Ok(())
+    };
+    let done = |after: &NativeAfter| {
+        let was = instances::find("modded").unwrap();
+        switch_native_with(&was, &check, after, &BackUp::Ask, built, place)
+    };
+    // Another native mod was turned on while it was built, or it was made of another file.
+    let native = modded.join(crate::native_mods::INSTALLED);
+    fs::create_dir_all(&native).unwrap();
+    fs::write(native.join("gems.hmod"), "gems").unwrap();
+    assert_eq!(done(&after), Err(changed().into()));
+    fs::remove_file(native.join("gems.hmod")).unwrap();
+    made_of(serde_json::json!([{"id": "maps", "version": "1.1", "sha256": "other"}]));
+    let maps = NativeAfter {
+        home: tempfile::tempdir().unwrap(),
+        mods: vec![("maps".into(), "1.1".into(), Some("asked".into()))],
+    };
+    assert_eq!(done(&maps), Err(changed().into()));
+    assert_eq!(list(), as_listed);
+    made_of(serde_json::json!([]));
+
+    // The player picked another version meanwhile.
+    let was = instances::find("modded").unwrap();
+    instances::use_version_for("modded", NOV_21).unwrap();
+    assert!(switch_native_with(&was, &check, &after, &BackUp::Ask, built, place).is_err());
+    assert_eq!(plays("modded"), NOV_21);
+    assert_eq!(list(), as_listed);
+
+    fs::remove_dir_all(modded.join("backups")).unwrap();
+    let was = instances::find("modded").unwrap();
+    // One the build stopped on, for a mod that didn't compile, was agreed to as well.
+    let worlds = check.worlds.clone();
+    let hills = worlds.iter().filter(|w| w.path != lakes).cloned().collect();
+    let plan = Check {
+        worlds: hills,
+        ..check.clone()
+    };
+    let agreed = |worlds: &[World]| {
+        let pairs: Vec<_> = worlds
+            .iter()
+            .map(|w| (w, vec!["ores".to_owned()]))
+            .collect();
+        BackUp::shown(&pairs)
+    };
+    let refused = switch_native_with(&was, &plan, &after, &agreed(&worlds), built, place);
+    assert_eq!(
+        refused,
+        Err(changed().into()),
+        "a world the plan didn't name"
+    );
+    // Saved without such a mod, it is only backed up because that was agreed to.
+    let mods = mods(vec![fitting("maps")], vec![]);
+    let plan = Check {
+        mods,
+        worlds: Vec::new(),
+        ..check
+    };
+    switch_native_with(&was, &plan, &after, &agreed(&worlds), built, place).unwrap();
+    let now = instances::find("modded").unwrap();
+    assert_eq!(now.version.as_deref(), Some(built));
+    assert!(list().contains("1.1"));
+    assert!(!record.exists());
+    assert_eq!(fs::read_dir(modded.join("backups")).unwrap().count(), 2);
+}
+
+/// A rollback is one write, so a crash can't leave an instance on Latest without its hold.
+#[test]
+fn one_edit_brings_back_the_version_and_its_hold() {
+    let Some(root) = own_home("one_edit_brings_back_the_version_and_its_hold") else {
+        return;
+    };
+    two_instances(&root);
+    let hold = instances::Held {
+        on: Some(NOV_21.into()),
+        stayed: Some(NOV_22.into()),
+        without: vec!["ores 1.0".into()],
+    };
+    let started = Started {
+        held: hold.clone(),
+        mods: Vec::new(),
+        build: Some((None, "native-new".into())),
+        then: None,
+    };
+    instances::edit("modded", |meta| meta.version = Some("native-new".into())).unwrap();
+    // As the one edit of a rollback does it, whatever comes after.
+    let now = instances::edit("modded", |meta| take_back(meta, &started)).unwrap();
+    assert_eq!((now.version, now.held), (None, hold));
+    // A choice of the player's still ends the hold.
+    let now = instances::edit("modded", |meta| meta.version = Some(NOV_21.into())).unwrap();
+    assert_eq!(now.held.on, None);
+}
+
+/// While the permission question is open, the instance can be moved, put on another channel or
+/// deleted: the update it was asked for is then refused.
+#[test]
+fn an_update_is_only_for_the_instance_as_it_was() {
+    let Some(root) = own_home("an_update_is_only_for_the_instance_as_it_was") else {
+        return;
+    };
+    two_instances(&root);
+    instances::edit("modded", |meta| meta.version = Some("native-old".into())).unwrap();
+    let was = instances::find("modded").unwrap();
+    assert_eq!(unchanged(&was), Ok(()));
+    instances::edit("modded", |meta| meta.name = Some("Renamed".into())).unwrap();
+    assert_eq!(
+        unchanged(&was),
+        Ok(()),
+        "a new name changes nothing it plays"
+    );
+
+    instances::edit("modded", |meta| meta.version = Some(NOV_21.into())).unwrap();
+    assert!(unchanged(&was).is_err());
+    instances::edit("modded", |meta| meta.version = was.version.clone()).unwrap();
+    assert_eq!(was.channel, instances::Channel::Nightly);
+    let other = instances::Channel::Stable;
+    instances::edit("modded", |meta| meta.channel = Some(other)).unwrap();
+    assert!(unchanged(&was).is_err());
+    instances::edit("modded", |meta| meta.channel = Some(was.channel)).unwrap();
+    assert_eq!(unchanged(&was), Ok(()));
+    fs::remove_dir_all(&was.home).unwrap();
+    assert!(unchanged(&was).is_err());
 }

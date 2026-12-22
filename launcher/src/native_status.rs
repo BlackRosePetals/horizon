@@ -356,6 +356,12 @@ fn read_enabled(home: &Path, list: &str) -> (Vec<(Mod, String)>, bool) {
     (out, opened)
 }
 
+/// [`enabled`], read from the files again whatever is known of them.
+pub(crate) fn enabled_now(home: &Path) -> Vec<Mod> {
+    let (entries, _) = read_enabled(home, &java::mods_list(home));
+    entries.into_iter().map(|(entry, _)| entry).collect()
+}
+
 /// [`enabled`]'s mods without their names: see [`enabled_entries`].
 pub fn enabled(home: &Path) -> Vec<Mod> {
     enabled_entries(home)

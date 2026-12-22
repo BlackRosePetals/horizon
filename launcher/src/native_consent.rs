@@ -76,8 +76,9 @@ impl NamedMod {
 pub(super) enum PendingConsent {
     /// Consent to build the named mods in `home`: the instance the build was asked for,
     /// carried with the request so allowing or cancelling can never land on the instance
-    /// selected by the time the prompt is answered.
-    Build(Vec<NamedMod>, PathBuf),
+    /// selected by the time the prompt is answered. With the digest of each as it was asked
+    /// about: only those files can be allowed.
+    Build(Vec<NamedMod>, PathBuf, Vec<(String, Option<String>)>),
     Toggle(Entry),
     Install(crate::mods_page::InstallRequest),
     Github(Resolved, Option<String>),
@@ -85,9 +86,15 @@ pub(super) enum PendingConsent {
 }
 
 impl PendingConsent {
+    /// Asks about `mods` as they stand in `home` now.
+    pub(super) fn build(mods: Vec<NamedMod>, home: PathBuf) -> Self {
+        let asked = asked_about(&mods, &home);
+        Self::Build(mods, home, asked)
+    }
+
     pub(super) fn name(&self) -> String {
         match self {
-            Self::Build(mods, _) => mods
+            Self::Build(mods, ..) => mods
                 .iter()
                 .map(NamedMod::display_name)
                 .collect::<Vec<_>>()
@@ -100,7 +107,15 @@ impl PendingConsent {
     }
 }
 
+/// The mods of `mods` turned on in `home`, each with its digest.
+fn asked_about(mods: &[NamedMod], home: &Path) -> Vec<(String, Option<String>)> {
+    let mut on = horizon_launcher::native_status::enabled_consents(home);
+    on.retain(|(id, _)| mods.iter().any(|m| m.id == *id));
+    on
+}
+
 /// Consume exactly one request. Permission is persisted before returning an action to execute.
+/// A build's mods that aren't the ones asked about any more are refused, and the request ends.
 /// Cancel and Escape both use `allow = false`, and cannot return an executable action.
 pub(super) fn resolve(
     pending: &mut Option<PendingConsent>,
@@ -116,20 +131,27 @@ pub(super) fn resolve(
         if !supported {
             return Err(crate::i18n::tr("Unavailable on this platform").into());
         }
+        let changed = pending.as_ref().is_some_and(|action| match action {
+            PendingConsent::Build(mods, home, asked) => asked_about(mods, home) != *asked,
+            _ => false,
+        });
+        if changed {
+            *pending = None;
+            return Err(crate::i18n::tr(
+                "The mods changed while you were asked, so nothing was allowed. Build again to see what is there now.",
+            )
+            .into());
+        }
         // Consent binds to the named mods as they now stand, where their files can be read
         // here: a build's mods, a turned-on mod. An install being consented to is recorded
         // when its build is asked about, once it is on disk.
         let consented = pending
             .as_ref()
             .map_or_else(Vec::new, |action| match action {
-                PendingConsent::Build(mods, build_home) => {
-                    let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
-                    horizon_launcher::native_status::enabled_consents(build_home)
-                        .into_iter()
-                        .filter(|(id, digest)| ids.contains(&id.as_str()) && digest.is_some())
-                        .map(|(id, digest)| (id, digest.expect("filtered above")))
-                        .collect()
-                }
+                PendingConsent::Build(_, _, asked) => asked
+                    .iter()
+                    .filter_map(|(id, digest)| Some((id.clone(), digest.clone()?)))
+                    .collect(),
                 PendingConsent::Toggle(entry) => horizon_launcher::browser::horizon::mod_id(entry)
                     .and_then(|id| {
                         horizon_launcher::native_status::digest_of_archive(&home.join(&entry.file))
@@ -154,7 +176,7 @@ pub(super) fn resolve(
     }
     if let Some(action) = pending.take() {
         match action {
-            PendingConsent::Build(mods, build_home) => {
+            PendingConsent::Build(mods, build_home, _) => {
                 // One rewrite, in the build's own instance: a failure can never leave some
                 // declined mods on, and none in another instance is turned off.
                 let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
@@ -239,7 +261,7 @@ mod tests {
         let local_fallback = PendingConsent::Local(NamedMod::new("fast_ore", ""));
         assert_eq!(local_fallback.name(), "fast_ore");
 
-        let build = PendingConsent::Build(
+        let build = PendingConsent::build(
             vec![
                 NamedMod::new("fast_ore", "Fast Ore"),
                 NamedMod::new("greeter", "   "),
@@ -293,7 +315,7 @@ mod tests {
         java::set_enabled(home.path(), "sample", true).unwrap();
         java::set_enabled(home.path(), "second", true).unwrap();
         java::set_enabled(home.path(), "unrelated", true).unwrap();
-        let mut pending = Some(PendingConsent::Build(
+        let mut pending = Some(PendingConsent::build(
             vec![
                 NamedMod::new("sample", "Sample Mod"),
                 NamedMod::new("second", "Second Mod"),
@@ -327,6 +349,63 @@ mod tests {
                     .is_none(),
                 "the action cannot execute twice"
             );
+        }
+    }
+
+    /// A file put in place of the one that was asked about isn't allowed, even as the same mod.
+    #[test]
+    fn a_mod_swapped_while_the_question_is_open_is_not_allowed() {
+        use std::io::Write;
+        if std::env::var_os("HORIZON_CONSENT_TEST_CHILD").is_none() {
+            let home = tempfile::tempdir().unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--include-ignored", "--exact", "native_consent::tests::a_mod_swapped_while_the_question_is_open_is_not_allowed"])
+                .env("HORIZON_CONSENT_TEST_CHILD", "1")
+                .env("HORIZON_LAUNCHER_HOME", home.path())
+                .env("HORIZON_HOME", home.path())
+                .status().unwrap();
+            assert!(status.success());
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(horizon_launcher::native_mods::INSTALLED);
+        std::fs::create_dir_all(&folder).unwrap();
+        let write = |code: &str| {
+            let file = std::fs::File::create(folder.join("gems.hmod")).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let pin = "a".repeat(40);
+            for (name, text) in [
+                ("Cargo.toml", "[package]\nname='gems'\nversion='1.0.0'\n[dependencies]\nhorizon-mod-api={ path = '.horizon/sdk/api/crates/horizon-mod-api' }\n".to_owned()),
+                ("src/lib.rs", code.to_owned()),
+                ("horizon-mod.toml", format!("id='gems'\nname='Gems'\nversion='1.0.0'\napi='0.2'\ncapabilities=['registries']\n[native]\ngame='26.3'\nhorizon='{pin}'\nmixins='{pin}'\n")),
+            ] {
+                zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(text.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        };
+        java::set_enabled(home.path(), "gems", true).unwrap();
+        let ask = || {
+            let mods = vec![NamedMod::new("gems", "Gems")];
+            Some(PendingConsent::build(mods, home.path().into()))
+        };
+        let digest = || {
+            horizon_launcher::native_status::digest_of_mod(home.path(), "gems").expect("readable")
+        };
+        let mut settings = Settings::default();
+        write("// asked about");
+        let mut pending = ask();
+        write("// put there meanwhile");
+        assert!(resolve(&mut pending, true, true, &mut settings, home.path()).is_err());
+        assert!(pending.is_none());
+        assert!(!Settings::load().native_mod_consented("gems", &digest()));
+        assert!(java::is_enabled(home.path(), "gems"));
+
+        if horizon_launcher::rust_toolchain::host().is_some() {
+            let mut pending = ask();
+            let allowed = resolve(&mut pending, true, true, &mut settings, home.path());
+            assert!(allowed.unwrap().is_some());
+            assert!(Settings::load().native_mod_consented("gems", &digest()));
         }
     }
 }
