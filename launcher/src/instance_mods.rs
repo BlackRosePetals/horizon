@@ -172,6 +172,8 @@ pub(super) struct InstanceMods {
     settle_wake: Option<gpui::Task<()>>,
     /// The WebAssembly mods the instance's game refuses to load, by file, with why.
     pub(super) refused: HashMap<String, String>,
+    /// Those that can't be compared with it: whether they load, only the game can tell.
+    pub(super) unchecked: HashSet<String>,
     /// The files and the version [`refused`](Self::refused) is about, or is being found out for.
     refused_for: Option<(String, String)>,
     refused_check: Option<gpui::Task<()>>,
@@ -737,6 +739,7 @@ impl Launcher {
         m.refused_for = Some(about);
         // What was found out is about other files or another game.
         m.refused.clear();
+        m.unchecked.clear();
         let files: Vec<String> = m
             .list
             .iter()
@@ -757,6 +760,7 @@ impl Launcher {
                     .await;
                 let shown = this.update(cx, |this, cx| {
                     this.instance_mods.refused = found.files;
+                    this.instance_mods.unchecked = found.unchecked;
                     cx.notify();
                 });
                 if shown.is_err() || !found.open {

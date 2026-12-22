@@ -482,6 +482,9 @@ impl Launcher {
             _ if !row.missing_deps.is_empty() => (tr("Missing dependency"), ui::warn()),
             // The game refuses to load it.
             None if refused.is_some() => (tr("Does not fit"), ui::warn()),
+            None if self.instance_mods.unchecked.contains(&row.file) => {
+                (tr("Unchecked"), white(ink::QUIET))
+            }
             None => (tr("Ready"), ui::live()),
             // The last build left it out: the card above says why, with Switch off.
             Some(_) if left.is_some() => (tr("Left out"), ui::warn()),
@@ -527,6 +530,10 @@ impl Launcher {
             None if word == tr("Does not fit") && id.is_none() => {
                 self.with_reason(shown, refused.map_or("", String::as_str))
             }
+            None if word == tr("Unchecked") => self.with_reason(
+                shown,
+                horizon_launcher::browser::horizon::wasm::not_comparable(),
+            ),
             None if word == tr("Needs permission") => self.with_reason(
                 shown,
                 tr("Native mods need your permission before they build. Build asks you first."),

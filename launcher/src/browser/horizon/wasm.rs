@@ -5,7 +5,7 @@ use crate::native_mods::sdk_cache::LocalFit;
 use horizon_platform::mod_package::{manifest, mod_surface::boundary::Boundary, Package};
 use horizon_release_sign::dist::{File, Releases};
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -293,6 +293,8 @@ fn inspect_on(
 pub struct Refused {
     /// The files the game refuses to load, with why: what an install of them would say.
     pub files: HashMap<String, String>,
+    /// The files that can't be compared with it: only the game can tell whether it loads them.
+    pub unchecked: HashSet<String>,
     /// Something couldn't be compared now (offline, say): asking again later may tell more.
     pub open: bool,
 }
@@ -318,7 +320,11 @@ fn refused_on(target: &Target, home: &Path, files: &[String]) -> Refused {
             Ok(Some(why)) => {
                 found.files.insert(file.clone(), why);
             }
-            Ok(None) => {}
+            Ok(None) => {
+                if unverified_on(Some(target), &package, &path) == Ok(true) {
+                    found.unchecked.insert(file.clone());
+                }
+            }
             Err(_) => found.open = true,
         }
     }
@@ -328,8 +334,17 @@ fn refused_on(target: &Target, home: &Path, files: &[String]) -> Refused {
 /// Whether the game's SDK description is published and the package's is not, so nothing shows
 /// they fit. The game decides about such a build; it is no fallback for a refused newer one.
 pub(super) fn unverified(package: &Package, path: &Path) -> Result<bool, String> {
+    unverified_on(
+        crate::game_shader_api::wasm_target().as_deref(),
+        package,
+        path,
+    )
+}
+
+/// As [`unverified`], for the game `target` instead of the one the running operation picks for.
+fn unverified_on(target: Option<&Target>, package: &Package, path: &Path) -> Result<bool, String> {
     let sdk = index::Wasm::inspect(package, path)?.map(|wasm| wasm.sdk);
-    let (Some(sdk), Some(target)) = (sdk, crate::game_shader_api::wasm_target()) else {
+    let (Some(sdk), Some(target)) = (sdk, target) else {
         return Ok(false);
     };
     Ok(target
@@ -338,7 +353,7 @@ pub(super) fn unverified(package: &Package, path: &Path) -> Result<bool, String>
 }
 
 /// Why a mod is left out that can never be compared with the game's build.
-pub(super) fn not_comparable() -> &'static str {
+pub fn not_comparable() -> &'static str {
     tr("it can't be compared with this build")
 }
 
@@ -560,6 +575,61 @@ built_with = "test"
         // Without a release to compare with, nothing is known yet.
         let unknown = refused_on(&Target::default(), dir.path(), &files);
         assert!(unknown.open && unknown.files.is_empty());
+    }
+
+    /// Built with an SDK nobody published: only the game can tell.
+    const UNPUBLISHED: &str = "3333333333333333333333333333333333333333";
+
+    fn judged(dir: &Path, build: &str, files: &[String]) -> (Vec<String>, Vec<String>) {
+        let target = Target::default();
+        assert!(target.game.set(Some(game(dir, build))).is_ok());
+        let found = refused_on(&target, dir, files);
+        let sorted = |mut names: Vec<String>| {
+            names.sort();
+            names
+        };
+        (
+            sorted(found.files.into_keys().collect()),
+            sorted(found.unchecked.into_iter().collect()),
+        )
+    }
+
+    /// An instance that falls back to another build is judged by that one.
+    #[test]
+    fn what_cannot_be_compared_is_unchecked_and_another_build_is_judged_anew() {
+        let dir = tempfile::tempdir().unwrap();
+        registry_of(
+            dir.path(),
+            false,
+            [("3.0.0", UNPUBLISHED), ("2.0.0", NEW), ("1.0.0", OLD)],
+        );
+        let [unknown, new, old] =
+            ["3.0.0", "2.0.0", "1.0.0"].map(|v| format!("coords_hud-{v}.hmod"));
+        let files = [unknown.clone(), new.clone(), old.clone()];
+        let judged = |build| judged(dir.path(), build, &files);
+        assert_eq!(judged(OLD), (vec![new], vec![unknown.clone()]));
+        assert_eq!(judged(NEW), (vec![old], vec![unknown]));
+    }
+
+    /// A library's file says nothing about the mods that need it, and its fitting version clears it.
+    #[test]
+    fn a_library_that_fits_again_leaves_no_mod_marked() {
+        let dir = tempfile::tempdir().unwrap();
+        registry_of(
+            dir.path(),
+            false,
+            [("3.0.0", UNPUBLISHED), ("2.0.0", OLD), ("1.0.0", NEW)],
+        );
+        let file = |v: &str| dir.path().join(format!("coords_hud-{v}.hmod"));
+        let files = ["library.hmod".to_owned(), "dependent.hmod".to_owned()];
+        fs::copy(file("2.0.0"), dir.path().join(&files[1])).unwrap();
+        fs::copy(file("3.0.0"), dir.path().join(&files[0])).unwrap();
+        let judged = || judged(dir.path(), OLD, &files);
+        assert_eq!(judged(), (vec![], vec![files[0].clone()]));
+        fs::copy(file("1.0.0"), dir.path().join(&files[0])).unwrap();
+        assert_eq!(judged(), (vec![files[0].clone()], vec![]));
+        fs::copy(file("2.0.0"), dir.path().join(&files[0])).unwrap();
+        assert_eq!(judged(), (vec![], vec![]));
     }
 
     #[test]
