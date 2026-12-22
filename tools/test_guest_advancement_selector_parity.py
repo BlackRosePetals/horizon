@@ -356,6 +356,7 @@ def side(args,name,label,reference,java,native,client,build,world,ops,packet,mod
         differences=[{'label':k,'expected':reference[k],'actual':actual[k]} for k in reference if reference[k]!=actual[k]]
         report={'records':len(reference),'passed':len(reference)-len(differences),'differences':differences,'qualified_h264':model and clock_file,'scope':'authoritative model / saved-clock gate; absolute clocks retained engine-specific, only explicit relative invariants compare' if model and clock_file else 'non-authoritative prerequisite diagnostic'}
         (build/f'{label}-report.json').write_text(json.dumps(report,indent=2)+'\n');print(label,report['passed'],'/',len(reference))
+        for difference in differences[:10]:print('DIFF',json.dumps(difference)[:2000])
         if differences:raise SystemExit(1)
     else:print(label,len(actual),'canonical records captured')
 
