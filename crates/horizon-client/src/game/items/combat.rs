@@ -1744,9 +1744,8 @@ mod held_item_tests {
         sword.data_mut().custom_name = Some(Tag::String("Peacemaker".into()));
         assert!(has_custom_name(&sword));
         // An empty stack never does, even with the component.
-        let mut gone = sword.clone();
-        gone.count = 0;
-        assert!(!has_custom_name(&gone));
+        sword.count = 0;
+        assert!(!has_custom_name(&sword));
     }
 }
 #[cfg(test)]
