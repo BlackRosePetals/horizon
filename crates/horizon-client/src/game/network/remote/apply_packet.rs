@@ -1668,6 +1668,7 @@ impl Game<'_> {
                 // screen, whatever health was last sent, or `respawn()` at
                 // once when it is hidden.
                 if me && self.screen != Screen::Dead && self.player.is_some() {
+                    self.agent_player_died();
                     if self.remote.as_ref().is_none_or(|r| r.show_death_screen) {
                         self.close_dialogs();
                         self.set_screen(Screen::Dead);

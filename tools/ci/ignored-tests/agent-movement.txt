@@ -1,0 +1,1 @@
+horizon-client game::agent::tests::death_or_world_close_interrupts_a_jump_even_at_the_deadline lib daily resources
