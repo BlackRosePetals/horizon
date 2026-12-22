@@ -272,10 +272,6 @@ fn collections_group_recipes_of_a_category() {
             entry("minecraft:c", 2, None, Category::CraftingBuilding),
             entry("minecraft:d", 3, Some("planks"), Category::CraftingMisc),
         ],
-        placements: HashMap::new(),
-        order: HashMap::new(),
-        server_requirements: HashMap::new(),
-        server_groups: HashMap::new(),
         ..Default::default()
     };
     let mut client = ClientBook::default();
@@ -316,10 +312,6 @@ fn search_reads_tooltip_lines_and_ids() {
             variants: Vec::new(),
             stacks: Vec::new(),
         }],
-        placements: HashMap::new(),
-        order: HashMap::new(),
-        server_requirements: HashMap::new(),
-        server_groups: HashMap::new(),
         ..Default::default()
     };
     let lines = |s: &ItemStack| vec![format!("Item {}", s.item), "Stick".to_owned()];
@@ -524,10 +516,6 @@ fn local_book() -> Book {
             entry("minecraft:piston", 11, Category::CraftingRedstone),
             entry("minecraft:stick", 12, Category::CraftingMisc),
         ],
-        placements: HashMap::new(),
-        order: HashMap::new(),
-        server_requirements: HashMap::new(),
-        server_groups: HashMap::new(),
         ..Book::default()
     }
 }
