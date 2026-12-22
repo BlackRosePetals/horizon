@@ -86,6 +86,7 @@ impl Game<'_> {
                 Vec::new()
             };
             let contents = self.dropped[index].hurt(0).unwrap_or_default();
+            self.note_leave(id, mod_api::LeaveReason::Discarded, None);
             self.dropped.remove(index);
             self.spawn_destroyed_contents_observed(
                 contents.into_iter().map(|stack| (stack, at)).collect(),

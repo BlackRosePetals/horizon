@@ -268,6 +268,13 @@ pub struct EntityMemory {
     /// lookup from the call on, taken out of their lists at the next sweep of
     /// departed entities. Mobs go at once and never wait here.
     pub(super) removals: Vec<super::commands::Target>,
+    /// Why each announced entity left the level, for `entity_leave_level`,
+    /// until it is told. A removal the game's own list sweep notices without
+    /// an entry left some other way and is told `Discarded`.
+    pub(super) leave_reasons: HashMap<u32, mod_api::LeaveReason>,
+    /// The stack each item entity carried when it left, for
+    /// `entity_leave_level`, until it is told.
+    pub(super) leave_items: HashMap<u32, horizon_client::items::ItemStack>,
 }
 
 impl EntityMemory {
@@ -1708,7 +1715,14 @@ impl Game<'_> {
     /// `PlayerList.remove`: the root vehicle and its passengers leave the
     /// world with the player (`setRemoved(UNLOADED_WITH_PLAYER)`).
     pub(super) fn remove_vehicle_tree(&mut self, root: u32) {
+        self.remove_vehicle_tree_for(root, mod_api::LeaveReason::UnloadedWithPlayer);
+    }
+    /// The vehicle tree at `root` leaves the level for `reason`.
+    pub(super) fn remove_vehicle_tree_for(&mut self, root: u32, reason: mod_api::LeaveReason) {
         let gone = self.vehicle_tree_ids(root);
+        for &id in &gone {
+            self.note_leave(id, reason, None);
+        }
         self.mobs.retain(|m| !gone.contains(&m.id));
         self.persist.off_level.retain(|id, _| !gone.contains(id));
         for &id in &gone {
@@ -1853,7 +1867,7 @@ impl Game<'_> {
                     for id in self.vehicle_tree_ids(root_id) {
                         self.score_destroyed_vehicle_once(id);
                     }
-                    self.remove_vehicle_tree(root_id);
+                    self.remove_vehicle_tree_for(root_id, mod_api::LeaveReason::Discarded);
                     SavedVehicle::Discarded
                 }
                 None => SavedVehicle::Retry,

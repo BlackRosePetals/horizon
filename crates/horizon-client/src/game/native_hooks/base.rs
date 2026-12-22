@@ -4057,17 +4057,23 @@ impl Game<'_> {
     /// a level closing with nobody in it included. Not for the entities still
     /// loaded when the server stops, as in vanilla. `entity` is its ID and
     /// `kind` its type (`minecraft:item`); it is no longer in the level's lists.
-    /// It only hears. 53 told item entities, experience orbs and mobs; it now
-    /// tells every kind `native_entity_join_level` does (`kind` is the type), each
-    /// once, when the game next notices it gone (the tick or action that removed
-    /// it). Check `kind`. Server-side.
+    /// `reason` is why it left (vanilla's `Entity.RemovalReason`): `Killed` or
+    /// `Discarded` for a removal that ends it, `UnloadedToChunk` when its chunk
+    /// unloaded and it was saved, `UnloadedWithPlayer` for one that went with a
+    /// leaving player, and `ChangedDimension` for one that moved to another
+    /// level. `stack` is the stack an item entity was carrying, when it was
+    /// not empty. It only hears. It tells every kind `native_entity_join_level`
+    /// does (`kind` is the type), each once, when the game next notices it gone
+    /// (the tick or action that removed it). Check `kind`. Server-side.
     pub(in crate::game) fn native_entity_leave_level(
         &mut self,
         dimension: &str,
         entity: u32,
         kind: &str,
+        reason: mod_api::LeaveReason,
+        stack: Option<&ItemStack>,
     ) {
-        self.fire_entity_leave_level(dimension, entity, kind);
+        self.fire_entity_leave_level(dimension, entity, kind, reason, stack);
     }
     /// An entity joins the server level `dimension` (NeoForge's
     /// `EntityJoinLevelEvent`): vanilla's `PersistentEntitySectionManager.addEntity`.

@@ -707,6 +707,13 @@ impl Game<'_> {
         for pos in bubble_tops {
             self.bubble_column_particles(pos);
         }
+        // `ItemEntity.tick` ends an item with `discard()`: its stack and that
+        // reason are what `entity_leave_level` hears for it.
+        for (item, gone) in items.iter().zip(&removed) {
+            if *gone {
+                self.note_leave(item.id, mod_api::LeaveReason::Discarded, Some(&item.stack));
+            }
+        }
         let mut removed = removed.into_iter();
         items.retain(|_| !removed.next().unwrap_or(false));
         let Some(p) = self.player.as_ref() else {
@@ -1162,15 +1169,27 @@ impl Game<'_> {
 
     /// Item entity `i` leaves the level (`Entity.discard`); mods hear it.
     pub(super) fn remove_dropped(&mut self, i: usize) -> ItemEntity {
+        self.remove_dropped_for(i, mod_api::LeaveReason::Discarded)
+    }
+
+    /// Item entity `i` leaves the level for `reason` (a portal's
+    /// `ChangedDimension`, else `Entity.discard`); mods hear it, with its
+    /// stack.
+    pub(super) fn remove_dropped_for(
+        &mut self,
+        i: usize,
+        reason: mod_api::LeaveReason,
+    ) -> ItemEntity {
         let e = self.dropped.remove(i);
-        self.native_entity_left(e.id);
+        self.note_leave(e.id, reason, Some(&e.stack));
+        self.native_entity_left(e.id, reason);
         e
     }
 
     /// Experience orb `i` leaves the level (`Entity.discard`); mods hear it.
     pub(super) fn remove_orb(&mut self, i: usize) -> ExperienceOrb {
         let o = self.orbs.remove(i);
-        self.native_entity_left(o.id);
+        self.native_entity_left(o.id, mod_api::LeaveReason::Discarded);
         o
     }
 

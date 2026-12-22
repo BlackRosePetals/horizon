@@ -1,0 +1,6 @@
+horizon-client game::native_entity_remove::tests::the_leave_reason_and_an_items_stack_reach_mods lib daily resources
+horizon-client game::native_entity_remove::tests::staged_tick_item_removal_keeps_its_reason_and_effective_stack lib daily resources
+horizon-client game::native_entity_remove::tests::repeated_cleanup_keeps_the_first_leave_reason lib daily resources
+horizon-client game::native_entity_remove::tests::direct_damage_records_an_items_stack_for_its_leave lib daily resources
+horizon-client game::persist::completion_tests::chunk_unload_reports_unloaded_to_chunk_for_every_removed_family lib daily resources
+horizon-client game::persist::completion_tests::a_discarded_spawned_tree_reports_discarded_leave_reason lib daily resources

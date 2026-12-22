@@ -76,3 +76,26 @@ attempts, not consumption. Fox callbacks run before that fox's living AI/movemen
 and before the next mob ticks, with the full server host. Listener changes to an
 actor's item, position or eligibility survive rather than being overwritten by a
 stale teleport decision.
+
+## When an entity leaves a level
+
+`entity_leave_level` is a server-side, listen-only notice fired where vanilla's `onTrackingEnd`
+runs: the entity was removed (picked up, merged, despawned, destroyed, killed, taken, sent through
+a portal) or its chunk unloaded. The entities still loaded when the server stops are not told.
+`reason` is vanilla's `Entity.RemovalReason` as a `LeaveReason`:
+
+| `LeaveReason` | Vanilla `RemovalReason` | `should_destroy` | `should_save` |
+| --- | --- | --- | --- |
+| `Killed` | `KILLED` | yes | no |
+| `Discarded` | `DISCARDED` | yes | no |
+| `UnloadedToChunk` | `UNLOADED_TO_CHUNK` | no | yes |
+| `UnloadedWithPlayer` | `UNLOADED_WITH_PLAYER` | no | no |
+| `ChangedDimension` | `CHANGED_DIMENSION` | no | no |
+
+A listener that respawns a special item which burned or fell into the void therefore checks
+`reason.should_destroy()`, and a custom mob's despawn logic runs only then, not for an
+`UnloadedToChunk` sweep. `stack` carries the item entity's stack (item id, count and components)
+when it was carrying one, and is `None` for every other kind, or for an item entity with no stack.
+Inside a transaction opened in the entity's own level, the leave is told at the root commit, as
+for `entity_join_level`; an aborted transaction tells nothing. An entity in another level leaves at
+once, and an abort does not restore it.

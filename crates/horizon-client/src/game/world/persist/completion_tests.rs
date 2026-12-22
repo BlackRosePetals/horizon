@@ -932,3 +932,126 @@ fn saved_nonmob_slot_takes_destination_admission_without_moving_its_uuid_owner()
 
 #[path = "completion_tests/generic_seating_tests.rs"]
 mod generic_seating_tests;
+
+/// Every entity family an unload sweep removes is reported as unloading to its chunk.
+#[test]
+#[ignore = "daily"]
+fn chunk_unload_reports_unloaded_to_chunk_for_every_removed_family() {
+    use std::sync::{Arc, Mutex};
+    struct Observer(Arc<Mutex<Vec<(u32, mod_api::LeaveReason)>>>);
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for Observer {
+        fn entity_leave_level(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            event: &mut mod_api::EntityLeaveLevelEvent<'_>,
+        ) {
+            self.0.lock().unwrap().push((event.entity, event.reason));
+        }
+    }
+    let heard: Arc<Mutex<Vec<(u32, mod_api::LeaveReason)>>> = Arc::default();
+    let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+        "leave-observer",
+        Box::new(Observer(heard.clone())),
+    )]
+    .into();
+    mod_platform::testing::with_mods(mods, || {
+        with_game(|g| {
+            g.native_joins_skip();
+            let chunk = (0, 0);
+            let saved = |kind: &str, n: i32, at: [f64; 3], extra: Vec<(&str, Tag)>| {
+                let mut fields = vec![
+                    ("id", Tag::String(kind.into())),
+                    ("UUID", Tag::IntArray(vec![2703, 0, 0, n])),
+                    (
+                        "Pos",
+                        Tag::List(at.into_iter().map(|v| Tag::Double(v.to_bits())).collect()),
+                    ),
+                ];
+                fields.extend(extra);
+                Tag::compound(fields)
+            };
+            g.world.chunks.insert(chunk, Arc::new(Chunk::empty(0, 0)));
+            g.world.queue_entity_nbt(
+                chunk,
+                vec![
+                    saved(
+                        "minecraft:experience_orb",
+                        1,
+                        [1.5, 70.0, 1.5],
+                        vec![("Value", Tag::Short(5)), ("Count", Tag::Int(1))],
+                    ),
+                    saved("minecraft:end_crystal", 2, [2.5, 70.0, 2.5], vec![]),
+                    saved("minecraft:tnt", 3, [3.5, 70.0, 3.5], vec![]),
+                ],
+            );
+            g.spawn_loaded_entities();
+            g.native_joins_flush(false, 0);
+            assert_eq!(g.orbs.len(), 1);
+            assert_eq!(g.crystals.len(), 1);
+            assert_eq!(g.tnts.len(), 1);
+            let ids = [g.orbs[0].id, g.crystals[0].id, g.tnts[0].id];
+            heard.lock().unwrap().clear();
+            g.entity_chunks(&HashSet::from([chunk]), true);
+            g.native_leaves_flush();
+            let heard = heard.lock().unwrap().clone();
+            for id in ids {
+                assert_eq!(
+                    heard.iter().find(|(heard_id, _)| *heard_id == id),
+                    Some(&(id, mod_api::LeaveReason::UnloadedToChunk))
+                );
+            }
+        });
+    });
+}
+
+/// A restored vehicle tree discarded for want of its attach leaves as discarded, not unloaded.
+#[test]
+#[ignore = "daily"]
+fn a_discarded_spawned_tree_reports_discarded_leave_reason() {
+    use std::sync::{Arc, Mutex};
+    struct Observer(Arc<Mutex<Vec<(u32, mod_api::LeaveReason)>>>);
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for Observer {
+        fn entity_leave_level(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            event: &mut mod_api::EntityLeaveLevelEvent<'_>,
+        ) {
+            self.0.lock().unwrap().push((event.entity, event.reason));
+        }
+    }
+    let heard: Arc<Mutex<Vec<(u32, mod_api::LeaveReason)>>> = Arc::default();
+    let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+        "leave-observer",
+        Box::new(Observer(heard.clone())),
+    )]
+    .into();
+    mod_platform::testing::with_mods(mods, || {
+        with_game(|g| {
+            g.native_joins_skip();
+            assert!(g.run_command(r#"summon pig 4.5 200 4.5 {UUID:[I;161,26,3,700],NoAI:1b,NoGravity:1b,Passengers:[{id:"minecraft:armor_stand",UUID:[I;161,26,3,701],NoGravity:1b,Passengers:[{id:"minecraft:item",UUID:[I;161,26,3,702],Item:{id:"minecraft:stone",count:2}}]},{id:"missing:entity"},{id:"minecraft:pig",UUID:[I;161,26,3,703],NoAI:1b}]}"#));
+            let root = id(g, 700).unwrap();
+            let body = g.vehicle_tree_nbt(root).unwrap();
+            g.native_joins_flush(false, 0);
+            g.remove_vehicle_tree(root);
+            g.native_leaves_flush();
+            heard.lock().unwrap().clear();
+            let saved_player =
+                Tag::compound([("RootVehicle", root_vehicle_tag([161, 26, 3, 699], body))]);
+            match g.restore_saved_vehicle([161, 26, 3, 699], Some(&saved_player)) {
+                crate::game::persist::SavedVehicle::Discarded => {}
+                other => panic!("the attachless tree is discarded: {other:?}"),
+            }
+            g.native_leaves_flush();
+            let heard = heard.lock().unwrap().clone();
+            assert!(!heard.is_empty());
+            assert!(
+                heard
+                    .iter()
+                    .all(|(_, reason)| *reason == mod_api::LeaveReason::Discarded),
+                "{heard:?}"
+            );
+        });
+    });
+}

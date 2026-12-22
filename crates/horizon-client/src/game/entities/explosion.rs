@@ -1886,6 +1886,8 @@ impl Game<'_> {
                 if destroyed {
                     match self.refresh_entity_handle(entity, handle) {
                         Some(EntityHandle::Item(i)) => {
+                            let id = self.dropped[i].id;
+                            self.note_leave(id, mod_api::LeaveReason::Discarded, None);
                             self.dropped.remove(i);
                         }
                         Some(EntityHandle::Orb(i)) => {

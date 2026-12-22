@@ -1163,7 +1163,7 @@ pub struct ClientInfo {
 
 /// Why a mod removes an entity (`Entity.RemovalReason`): the two reasons
 /// that destroy it. The unloading and dimension-change reasons belong to the
-/// game.
+/// game, and a listener reads any of them in [`LeaveReason`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 #[derive(horizon_mod_api_macros::Wire)]
@@ -1172,6 +1172,45 @@ pub enum RemovalReason {
     Killed,
     /// `DISCARDED`, as `Entity.discard`.
     Discarded,
+}
+
+/// Why an entity left a level, as vanilla's `Entity.RemovalReason`: the
+/// `entity_leave_level` hook carries it. `KILLED` and `DISCARDED` destroy the
+/// entity; the others keep it, in a chunk, with a leaving player, or in the
+/// level it moved to. [`should_destroy`](Self::should_destroy) and
+/// [`should_save`](Self::should_save) are vanilla's `shouldDestroy` and
+/// `shouldSave`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub enum LeaveReason {
+    /// `KILLED`: the entity died (a mob's death, or `Entity.remove` with
+    /// `RemovalReason.KILLED`).
+    Killed,
+    /// `DISCARDED`: something else removed it (`Entity.discard`): picked up,
+    /// merged, despawned, burnt, destroyed or taken.
+    Discarded,
+    /// `UNLOADED_TO_CHUNK`: its chunk unloaded, and it was saved with it.
+    UnloadedToChunk,
+    /// `UNLOADED_WITH_PLAYER`: it went with a player who left the level.
+    UnloadedWithPlayer,
+    /// `CHANGED_DIMENSION`: it moved to another level (a portal, or a
+    /// dimension-changing teleport), and is there now.
+    ChangedDimension,
+}
+
+impl LeaveReason {
+    /// Vanilla's `RemovalReason.shouldDestroy`: `KILLED` and `DISCARDED` end
+    /// the entity for good; the others keep it elsewhere.
+    pub fn should_destroy(self) -> bool {
+        matches!(self, Self::Killed | Self::Discarded)
+    }
+
+    /// Vanilla's `RemovalReason.shouldSave`: only `UNLOADED_TO_CHUNK` writes
+    /// the entity to its chunk's storage.
+    pub fn should_save(self) -> bool {
+        matches!(self, Self::UnloadedToChunk)
+    }
 }
 
 /// An online player in one open server world, keyed by UUID.

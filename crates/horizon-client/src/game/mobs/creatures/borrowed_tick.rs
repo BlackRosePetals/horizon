@@ -1066,11 +1066,20 @@ impl Game<'_> {
             retained_through = cursor;
             if compact {
                 mobs.retain(|m| {
-                    index
+                    let kept = index
                         .get(&m.id)
                         .and_then(|&slot| keep.get(slot as usize))
                         .copied()
-                        .unwrap_or(true)
+                        .unwrap_or(true);
+                    if !kept {
+                        let reason = if m.alive() {
+                            mod_api::LeaveReason::Discarded
+                        } else {
+                            mod_api::LeaveReason::Killed
+                        };
+                        self.note_leave(m.id, reason, None);
+                    }
+                    kept
                 });
             }
             let stable_slots = !compact && self.mobs.is_empty();
@@ -1216,6 +1225,23 @@ impl Game<'_> {
         }
         laps.lap("creature_loop");
         if dispatch_panic.is_none() {
+            // A mob dropped from the list leaves the level: `KILLED` when it
+            // died, else `DISCARDED` as `Entity.discard`.
+            for mob in &mobs {
+                let kept = index
+                    .get(&mob.id)
+                    .and_then(|&slot| keep.get(slot as usize))
+                    .copied()
+                    .unwrap_or(true);
+                if !kept {
+                    let reason = if mob.alive() {
+                        mod_api::LeaveReason::Discarded
+                    } else {
+                        mod_api::LeaveReason::Killed
+                    };
+                    self.note_leave(mob.id, reason, None);
+                }
+            }
             if !self.persist.off_level.is_empty() {
                 let mounted: std::collections::HashSet<_> = mobs
                     .iter()

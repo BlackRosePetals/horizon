@@ -463,6 +463,10 @@ impl Game<'_> {
                     }
                 }
             }
+            // The tree changes level, as `Entity.changeDimension` does.
+            for id in &tree {
+                game.note_leave(*id, mod_api::LeaveReason::ChangedDimension, None);
+            }
             game.mobs.retain(|m| !tree.contains(&m.id));
             game.persist.off_level.retain(|id, _| !tree.contains(id));
             game.boats.retain(|b| !tree.contains(&b.id));

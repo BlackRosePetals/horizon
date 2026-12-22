@@ -728,6 +728,9 @@ horizon_core::geometry::summed_volume::SummedVolume  kind=struct  #26085
 horizon_client::game::region_map::SectionMap::changes  #26121
 horizon_client::game::region_map::SectionMap::stamp  #26121
 
+# A waiting removal of a non-mob entity also keeps why it left.
+horizon_client::game::transactions::entities::Removal::Other::0  kind=field  #25162
+
 # The server-wide far-ring pool replaces the per-ring reader and its work and result types.
 horizon_client_lib::lan::far::Done  kind=type  #25993
 horizon_client_lib::lan::far::Key  kind=type  #25993
