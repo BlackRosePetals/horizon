@@ -312,23 +312,22 @@ fn a_window_is_published_by_a_link_or_not_at_all() {
 #[test]
 fn the_writer_sweeps_with_no_window_to_write() {
     let dir = tempfile::tempdir().unwrap();
-    let old = |name: &str| {
-        let path = dir.path().join(name);
-        std::fs::write(&path, b"x").unwrap();
-        let file = std::fs::File::options().write(true).open(&path).unwrap();
-        file.set_modified(SystemTime::now() - Duration::from_secs(20 * 86_400))
-            .unwrap();
-        path
-    };
-    let first = old("first.acw");
-    let (send, windows) = std::sync::mpsc::sync_channel::<Window>(1);
+    let first = aged(dir.path(), "first.acw", 20 * 24);
+    let (_, closed) = std::sync::mpsc::sync_channel(1);
+    write_loop(store(dir.path()), closed, SWEEP_EVERY);
+    assert!(!first.try_exists().unwrap());
+
+    let (send, windows) = std::sync::mpsc::sync_channel(1);
     let s = store(dir.path());
     let writer = std::thread::spawn(move || write_loop(s, windows, Duration::from_millis(50)));
-    std::thread::sleep(Duration::from_millis(30));
-    assert!(!first.exists());
-    let later = old("later.acw");
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(!later.exists());
+    let until = Instant::now() + Duration::from_secs(2);
+    for name in ["start.acw", "later.acw"] {
+        let path = aged(dir.path(), name, 20 * 24);
+        while path.try_exists().unwrap() {
+            assert!(Instant::now() < until, "still present: {name}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
     drop(send);
     writer.join().unwrap();
 }
