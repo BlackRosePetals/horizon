@@ -27,6 +27,42 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The schema of a boundary document; another number is refused.
 pub const SCHEMA: u32 = 1;
 
+/// Published SDKs whose core hash differs from this build's although their transport is the same.
+///
+/// The core hash covers the source text of every hand-written codec, so a codec added for a new
+/// type changes it. An SDK belongs here once a review of the codecs between its commit and this
+/// one found only additions and codecs of types whose layout each call's own hash covers. Drop
+/// every entry when the transport itself changes: `PROTOCOL`, a shared helper of `wire`, the NBT
+/// limits, a prepared hook's ABI, or a codec's bytes under an unchanged layout.
+pub struct CompatibleCore {
+    /// The builds (`sdk-<commit>`) that compiled it, oldest first.
+    pub sdks: &'static [&'static str],
+    /// The core their mods answer (`mod_api::wire::LAYOUT`).
+    pub compiled: u64,
+}
+
+/// The published SDKs whose mods this build reads and writes as its own.
+pub const COMPATIBLE_CORES: &[CompatibleCore] = &[
+    CompatibleCore {
+        sdks: &[
+            "f00125f61f794aaa3d4e950d301f353b35b6ee3d",
+            "5ef7734fdd854add5efd6817178be3c988d8d050",
+            "0a875da91dbb0fdcb7ba8c42c11341aa229af51a",
+            "8f83e5c85ae3b9a117f742e8d91170c5c9080a06",
+            "f037744a79f9982c47876f49c5a3067279f88706",
+            "2b77287de099c9316278ba7ac4d83590fdb7ef30",
+            "f1bb66f353cf67f2aa4665293fc75c8d91186fc7",
+            "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+        ],
+        compiled: 0xffd4_4b2f_4c3e_f9db,
+    },
+    CompatibleCore {
+        sdks: &["c666da0ce8ba97d5542e9d321d40f9df10455e29"],
+        compiled: 0x9703_7840_f6fc_704f,
+    },
+];
+
 /// The calls of one build and its core fingerprint.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Boundary {

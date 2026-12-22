@@ -96,17 +96,25 @@ Before the mod runs, the game compares each of the mod's calls with its own, inc
 the call reaches (an enum's case order too). A hook added after the mod was built is never subscribed; a direct
 call of it answers that the mod has none.
 
-The game still refuses a mod, naming the call or point, when:
+Every mod imports and exports its whole SDK: the generated guest hands out `dyn` host traits, and a vtable keeps
+every method of its trait. So a call that changed or is gone does not refuse a mod by itself. The game looks at the
+package's `uses.json`:
 
-- a call it makes changed (its signature, or the layout of a type it reaches) or is gone. The generated guest hands
-  out `dyn` host traits, and a vtable keeps every method of its trait, so a mod reaches every method of a trait it
-  reaches. In practice a changed or removed host method refuses every wasm mod built before the change;
-- one of its exports (a hook or a handler method) changed or is gone;
+- the mod names the call, or has no `uses.json`: the game refuses it, naming the call;
+- the mod doesn't name it: the mod loads. If it makes the call anyway (through an API method that uses it inside, say),
+  that stops the mod and the log names the call. The game never reads or sends the changed layout.
+
+A mod that subscribes to a changed hook is refused, and one whose Part overrides a changed method stops when it
+registers.
+
+The game also refuses a mod when:
+
 - what every call shares changed: a transport value (`mod_api::wire::PROTOCOL`: reserved IDs, the group state,
   reply tags and limits, and `CORE_VERSION`, bumped by hand for a transport change no value shows), the file
   roots, the prepared ABI, or a hand-written codec, including the NBT tag ids and limits and the `serde` shapes
   some codecs embed (one added counts too). Encodings written outside those files, such as the NBT reader and
-  writer, are pinned byte for byte by `horizon-mod-vocab/tests/wire_golden.rs` instead;
+  writer, are pinned byte for byte by `horizon-mod-vocab/tests/wire_golden.rs` instead. Published SDKs reviewed as
+  having the same transport are listed in `mod_surface::boundary::COMPATIBLE_CORES`, and their mods load;
 - the members of one linked group were built against different builds;
 - a point it listens to changed or is gone.
 

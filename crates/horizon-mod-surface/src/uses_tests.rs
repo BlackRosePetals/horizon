@@ -2460,3 +2460,45 @@ fn self_after_a_nested_impl_is_the_outer_impls() {
     let uses = scan_on(wider(), source);
     assert_eq!(entry(&uses, "type:Pos").built, Some(Built::None));
 }
+
+/// Only a call whose owner may be the used item's counts: another type's method of the same name
+/// is another call. The ids are ones packages in the registry carry.
+#[test]
+fn a_used_call_is_told_by_its_owner_too() {
+    let entries: Vec<String> = [
+        "handle:SettingSpec::store",
+        "hook:blocks",
+        "hook:entity_tick_pre.kind",
+        "method:prelude::ItemsClientHost::enchantments",
+        "handle:EntityRef::discard",
+        "type:DrawContext",
+    ]
+    .iter()
+    .map(|id| format!(r#"{{"id":"{id}","hash":"00"}}"#))
+    .collect();
+    let table = UsesTable::read(
+        format!(
+            r#"{{"schema":1,"made_for":"a","entries":[{}]}}"#,
+            entries.join(",")
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let uses = table.calls();
+    for used in [
+        "Hooks::blocks",
+        "ClientHost::enchantments",
+        "BackendMut::discard",
+    ] {
+        assert!(uses.may_use(used), "{used}");
+    }
+    for unused in [
+        "AttachmentStore::store",
+        "AttachmentStore::discard",
+        "CommandArgumentType::kind",
+        "held-ResourceHandler<ItemResource>::store",
+        "ClientHost::enchantment",
+    ] {
+        assert!(!uses.may_use(unused), "{unused}");
+    }
+}

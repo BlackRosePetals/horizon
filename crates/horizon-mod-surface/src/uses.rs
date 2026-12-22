@@ -2783,6 +2783,53 @@ impl std::fmt::Display for UsesError {
 
 impl std::error::Error for UsesError {}
 
+/// The calls a mod's source uses, each as `Owner::method` ([`UsesTable::calls`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UsedCalls(BTreeSet<(String, String)>);
+
+impl UsedCalls {
+    /// Whether the mod may use the wasm call `key`: it names a method of that name whose owner
+    /// may be the call's. A part of a trait counts as the trait (`ItemsClientHost` for
+    /// `ClientHost`), and any method as one the game's own `Backend` traits answer.
+    pub fn may_use(&self, key: &str) -> bool {
+        let (owner, name) = owner_and_name(key);
+        self.0
+            .range((name.clone(), String::new())..)
+            .take_while(|(used, _)| *used == name)
+            .any(|(_, used)| {
+                owner.contains("Backend") || used.contains(&owner) || owner.contains(used)
+            })
+    }
+
+    /// Adds the calls another mod uses.
+    pub fn add(&mut self, other: &Self) {
+        self.0.extend(other.0.iter().cloned());
+    }
+}
+
+impl<S: AsRef<str>> FromIterator<S> for UsedCalls {
+    fn from_iter<I: IntoIterator<Item = S>>(calls: I) -> Self {
+        Self(
+            calls
+                .into_iter()
+                .map(|call| {
+                    let (owner, name) = owner_and_name(call.as_ref());
+                    (name, owner)
+                })
+                .collect(),
+        )
+    }
+}
+
+/// `path::Owner<Args>::name` as `Owner` and `name`.
+fn owner_and_name(call: &str) -> (String, String) {
+    let (owner, name) = call.rsplit_once("::").unwrap_or(("", call));
+    let owner = owner.split('<').next().unwrap_or(owner);
+    let owner = owner.rsplit("::").next().unwrap_or(owner);
+    let owner = owner.strip_prefix("held-").unwrap_or(owner);
+    (owner.to_owned(), name.to_owned())
+}
+
 impl UsesTable {
     /// Reads a table: refuses an oversized document, an unknown schema, malformed JSON and
     /// repeated ids, and unknown fields: the table is this crate's own format, and a field a newer
@@ -2811,6 +2858,19 @@ impl UsesTable {
             return Err(UsesError::DuplicateId(pair[0].id.clone()));
         }
         Ok(table)
+    }
+
+    /// The methods and hooks the mod uses. A wasm module imports every call of its SDK, so this
+    /// is what says which of them the mod's source names.
+    pub fn calls(&self) -> UsedCalls {
+        self.entries
+            .iter()
+            .filter_map(|entry| match entry.id.split_once(':')? {
+                ("hook", name) if !name.contains('.') => Some(format!("Hooks::{name}")),
+                ("method" | "handle", path) => Some(path.to_owned()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The table as written: pretty JSON, entries sorted by id, ending in a newline.

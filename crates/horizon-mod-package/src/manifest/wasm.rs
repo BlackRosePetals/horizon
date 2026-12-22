@@ -11,6 +11,10 @@ pub const DENIED_CALLS: &[&str] = &[
     "ClientHost::set_clipboard_text",
 ];
 
+/// The published SDKs whose mods this build loads though its core hash is another
+/// (`horizon-mod-wasm` accepts the same list).
+pub use mod_surface::boundary::COMPATIBLE_CORES;
+
 /// What a `mod.wasm`'s `horizon` function imports say about compatibility with this Horizon.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WasmImports {
