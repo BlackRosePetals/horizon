@@ -144,6 +144,76 @@ pub mod tests {
     }
 
     #[test]
+    pub(crate) fn builder_output_registers_categorizes_and_collides_like_hand_written_specs() {
+        let mut registrar = super::PartRegistrar::new("first");
+        let mut builder = SettingSpecBuilder::new("first");
+        builder.group("render", |builder| {
+            builder.group("fog", |builder| {
+                builder.toggle("enabled", true);
+            });
+            builder.range("distance", 2.0, 32.0, 1.0, 12.0);
+        });
+        builder.toggle("zoom", true);
+        for built in builder.build() {
+            let key = built.spec.key.clone();
+            assert_eq!(registrar.register_setting(built.spec), Ok(()));
+            if let Some(category) = built.category {
+                assert_eq!(registrar.categorize_setting(&key, &category), Ok(()));
+            }
+        }
+        assert_eq!(
+            registrar.parts.setting_categories,
+            [
+                (
+                    "first",
+                    "render.fog.enabled".to_owned(),
+                    "first.setting.render".to_owned()
+                ),
+                (
+                    "first",
+                    "render.distance".to_owned(),
+                    "first.setting.render".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(
+            registrar.register_setting(SettingSpec::toggle("render.fog.enabled", "first.x", false)),
+            Err(SettingError::Duplicate("render.fog.enabled".into()))
+        );
+        assert_eq!(
+            registrar.register_setting(SettingSpec::toggle("render", "first.x", true)),
+            Err(SettingError::InvalidKey("render".into()))
+        );
+
+        let mut duplicates = super::PartRegistrar::new("first");
+        let mut builder = SettingSpecBuilder::new("first");
+        builder.toggle("same", true);
+        builder.toggle("same", false);
+        let mut built = builder.build().into_iter();
+        assert_eq!(
+            duplicates.register_setting(built.next().unwrap().spec),
+            Ok(())
+        );
+        assert_eq!(
+            duplicates.register_setting(built.next().unwrap().spec),
+            Err(SettingError::Duplicate("same".into()))
+        );
+
+        let mut clash = super::PartRegistrar::new("first");
+        let mut builder = SettingSpecBuilder::new("first");
+        builder.toggle("render", true);
+        builder.group("render", |builder| {
+            builder.toggle("fog", true);
+        });
+        let mut built = builder.build().into_iter();
+        assert_eq!(clash.register_setting(built.next().unwrap().spec), Ok(()));
+        assert_eq!(
+            clash.register_setting(built.next().unwrap().spec),
+            Err(SettingError::InvalidKey("render.fog".into()))
+        );
+    }
+
+    #[test]
     pub(crate) fn setting_rows_can_depend_on_an_earlier_choice() {
         let mut registrar = super::PartRegistrar::new("first");
         registrar

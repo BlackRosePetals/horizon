@@ -108,6 +108,43 @@ must be registered earlier than `key` by the same mod (preventing forward refere
 `when_value` must fit `when_key`'s kind and bounds. Hidden settings omit only their UI rows (and any category
 heading whose rows are all hidden); their saved values stay intact on disk and remain readable by the mod.
 
+For more than a handful of settings, `SettingSpecBuilder` declares them as nested groups and builds the flat
+specs above, so key, label, tooltip, and category prefixes are written once:
+
+```rust
+fn register_settings(registrar: &mut dyn Registrar) -> Result<(), Box<dyn std::error::Error>> {
+    let mut builder = SettingSpecBuilder::new("mymod");
+    builder.group("render", |builder| {
+        builder.group("fog", |builder| {
+            builder.toggle("enabled", true);
+            builder.color("color", 0xC0D8FF);
+        });
+        builder.range("distance", 2.0, 32.0, 1.0, 12.0);
+    });
+    builder.range("zoom_speed", 0.5, 4.0, 0.5, 1.0);
+    for built in builder.build() {
+        let key = built.spec.key.clone();
+        registrar.register_setting(built.spec)?;
+        if let Some(category) = built.category {
+            registrar.categorize_setting(&key, &category)?;
+        }
+    }
+    Ok(())
+}
+
+// In Hooks::register, which returns (), handle the error locally:
+if let Err(error) = register_settings(registrar) {
+    log::warn!("settings not registered: {error}");
+}
+```
+
+A leaf's key is its group path (`render.fog.enabled`), its label defaults to `mymod.setting.render.fog.enabled`
+and its tooltip to that label with `.tooltip` appended, and its category is the outermost group
+(`mymod.setting.render`); a top-level leaf has no category. A leaf call returns a handle whose `label`, `tooltip`,
+and `no_tooltip` override the derived keys verbatim. The builder refuses nothing itself: duplicates, a group and a
+leaf with the same name, and keys past the length cap come back from `register_setting` exactly as hand-written
+specs do, and builder output mixes freely with hand-written specs.
+
 - Read a setting with `host.setting(mod_id, key)` or a typed read. Typed reads are cached per data folder and key.
 - `host.set_setting(mod_id, key, value)` keeps a value. A successful write updates the cache; a failed one leaves
   it. This write does not fire `setting_changed`.
