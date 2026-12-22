@@ -335,7 +335,7 @@ fn restrict_socket(path: &Path) -> io::Result<()> {
 #[cfg(unix)]
 fn bind_unix_private(path: &Path) -> io::Result<UnixListener> {
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::AtomicU64;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let parent = path
         .parent()
