@@ -1491,6 +1491,8 @@ fn run_checked_inner(
         return Err(ran(CANCELLED.into()));
     }
     let _ = writeln!(log, "$ {cmd:?}");
+    // The output is read for whose fault an error is: colour codes would hide that.
+    cmd.env("CARGO_TERM_COLOR", "never");
     if on_stdout.is_some() {
         cmd.stdout(Stdio::piped());
     } else {

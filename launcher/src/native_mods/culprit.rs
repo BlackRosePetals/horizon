@@ -325,6 +325,8 @@ mod tests {
                 cargo.args(args).arg("--offline").current_dir(self.root);
                 cargo.env("CARGO_TARGET_DIR", self.root.join("target"));
                 cargo.env("RUSTFLAGS", self.flags);
+                // As on a computer set to always colour Cargo's output.
+                cargo.env("CARGO_TERM_COLOR", "always");
                 cargo
             };
             let resolve = cargo(&["update", "--workspace"]);
