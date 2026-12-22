@@ -2293,6 +2293,22 @@ mod tests {
         assert!(emerald.test(&ItemStack::new("minecraft:emerald", 2)));
     }
 
+    fn item_registries(items: &[&str], components: Vec<String>) -> Builtin {
+        Builtin {
+            registries: [
+                (
+                    "minecraft:item".into(),
+                    Ids::from_names(items.iter().map(|s| s.to_string()).collect()),
+                ),
+                (
+                    "minecraft:data_component_type".into(),
+                    Ids::from_names(components),
+                ),
+            ]
+            .into(),
+        }
+    }
+
     /// An `attack_range` patch keeps vanilla's field names across the wire: the
     /// creative reach is `min_creative_reach`/`max_creative_reach`, not an
     /// invented momentum, so predicates and `/data` read what the server sent.
@@ -2303,17 +2319,7 @@ mod tests {
         let mut components = vec![String::new(); component::ATTACK_RANGE as usize + 1];
         components[component::ATTACK_RANGE as usize] = "minecraft:attack_range".into();
         let items = ["minecraft:air", "minecraft:diamond_spear"];
-        let names = |names: &[&str]| Ids::from_names(names.iter().map(|s| s.to_string()).collect());
-        let builtin = Builtin {
-            registries: [
-                ("minecraft:item".to_owned(), names(&items)),
-                (
-                    "minecraft:data_component_type".to_owned(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&items, components);
         let mut wire = Stack::new(1, 1);
         wire.added.push((
             component::ATTACK_RANGE,
@@ -2426,19 +2432,7 @@ mod tests {
         let mut components = vec![String::new(); 60];
         components[component::BUNDLE_CONTENTS as usize] = "minecraft:bundle_contents".into();
         let items = ["minecraft:air", "minecraft:bundle", "minecraft:stone"];
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".to_owned(),
-                    Ids::from_names(items.iter().map(|s| s.to_string()).collect()),
-                ),
-                (
-                    "minecraft:data_component_type".to_owned(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&items, components);
         let dynamic = Dynamic {
             registries: Default::default(),
             ..Default::default()
@@ -2468,19 +2462,7 @@ mod tests {
         components[component::ITEM_MODEL as usize] = "minecraft:item_model".into();
         components[component::CUSTOM_MODEL_DATA as usize] = "minecraft:custom_model_data".into();
         let items = ["minecraft:air", "minecraft:stick"];
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".to_owned(),
-                    Ids::from_names(items.iter().map(|s| s.to_string()).collect()),
-                ),
-                (
-                    "minecraft:data_component_type".to_owned(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&items, components);
         let given = crate::item_data::command_components(
             "[item_model='minecraft:emerald',custom_model_data={floats:[0.5f],flags:[1b],\
              strings:['gold'],colors:[16711680,[0.0f,1.0f,0.0f]]}]",
@@ -2686,19 +2668,7 @@ mod tests {
         let mut components = vec![String::new(); component::UNBREAKABLE as usize + 1];
         components[component::DAMAGE as usize] = "minecraft:damage".into();
         components[component::UNBREAKABLE as usize] = "minecraft:unbreakable".into();
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".into(),
-                    Ids::from_names(vec!["minecraft:air".into(), "minecraft:diamond_hoe".into()]),
-                ),
-                (
-                    "minecraft:data_component_type".into(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&["minecraft:air", "minecraft:diamond_hoe"], components);
         for unbreakable in [false, true] {
             let mut hoe = ItemStack::new("minecraft:diamond_hoe", 1);
             hoe.damage = 58;
@@ -3021,19 +2991,7 @@ mod tests {
         components[component::OMINOUS_BOTTLE_AMPLIFIER as usize] =
             "minecraft:ominous_bottle_amplifier".into();
         let items = ["minecraft:air", "minecraft:ominous_bottle"];
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".to_owned(),
-                    Ids::from_names(items.iter().map(|s| s.to_string()).collect()),
-                ),
-                (
-                    "minecraft:data_component_type".to_owned(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&items, components);
         let dynamic = Dynamic {
             registries: Default::default(),
             ..Default::default()
@@ -3083,22 +3041,7 @@ mod tests {
         let mut names = vec![String::new(); component::TRIM as usize + 1];
         names[component::TRIM as usize] = "minecraft:trim".into();
         names[component::CUSTOM_DATA as usize] = "minecraft:custom_data".into();
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".into(),
-                    Ids::from_names(vec![
-                        "minecraft:air".into(),
-                        "minecraft:diamond_chestplate".into(),
-                    ]),
-                ),
-                (
-                    "minecraft:data_component_type".into(),
-                    Ids::from_names(names),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&["minecraft:air", "minecraft:diamond_chestplate"], names);
         let mut back = from_network(&decoded, &builtin, &Dynamic::default());
         back.data_mut().wire = Default::default();
         assert_eq!(back, modeled);
@@ -3279,19 +3222,7 @@ mod tests {
             components[id as usize] = name.to_owned();
         }
         let items = ["minecraft:air", "minecraft:white_banner"];
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".to_owned(),
-                    Ids::from_names(items.iter().map(|s| s.to_string()).collect()),
-                ),
-                (
-                    "minecraft:data_component_type".to_owned(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&items, components);
         let layers = crate::item_data::OMINOUS_LAYERS;
         let dynamic = Dynamic {
             registries: [(
@@ -3341,19 +3272,7 @@ mod tests {
         let mut components = vec![String::new(); 111];
         components[110] = "minecraft:painting/variant".into();
         let items = ["minecraft:air", "minecraft:painting"];
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".to_owned(),
-                    Ids::from_names(items.iter().map(|s| s.to_string()).collect()),
-                ),
-                (
-                    "minecraft:data_component_type".to_owned(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&items, components);
         let variants = ["minecraft:alban", "minecraft:kebab"];
         let dynamic = Dynamic {
             registries: [(
@@ -3494,19 +3413,7 @@ mod tests {
         components[119] = "minecraft:sign_text_front".into();
         components[120] = "minecraft:sign_text_back".into();
         let items = ["minecraft:air", "minecraft:oak_sign"];
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".to_owned(),
-                    Ids::from_names(items.iter().map(|s| s.to_string()).collect()),
-                ),
-                (
-                    "minecraft:data_component_type".to_owned(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&items, components);
         let dynamic = Dynamic::default();
         let line = |s: &str| Tag::String(s.into());
         let text = |lines: [&str; 4], color: &str, glowing: i8| {
@@ -3548,19 +3455,7 @@ mod tests {
         let mut components = vec![String::new(); component::CUSTOM_MODEL_DATA as usize + 1];
         components[component::CUSTOM_DATA as usize] = "minecraft:custom_data".into();
         components[component::CUSTOM_MODEL_DATA as usize] = "minecraft:custom_model_data".into();
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".into(),
-                    Ids::from_names(vec!["minecraft:air".into(), "minecraft:stick".into()]),
-                ),
-                (
-                    "minecraft:data_component_type".into(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&["minecraft:air", "minecraft:stick"], components);
         let dynamic = Dynamic::default();
         let mut item = ItemStack::new("minecraft:stick", 1);
         item.data_mut().set_other(
@@ -3603,22 +3498,9 @@ mod tests {
     fn rarity_survives_lan_sync_and_enchantment_upgrade() {
         use horizon_protocol::buf::{Reader, Writer};
         use horizon_protocol::item::Slot;
-        use horizon_protocol::registry::Ids;
         let mut components = vec![String::new(); component::RARITY as usize + 1];
         components[component::RARITY as usize] = "minecraft:rarity".into();
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".into(),
-                    Ids::from_names(vec!["minecraft:air".into(), "minecraft:stick".into()]),
-                ),
-                (
-                    "minecraft:data_component_type".into(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&["minecraft:air", "minecraft:stick"], components);
         let dynamic = Dynamic::default();
         let mut item = ItemStack::new("minecraft:stick", 1);
         item.data_mut()
@@ -3656,19 +3538,7 @@ mod tests {
         let mut components = vec![String::new(); 2];
         components[component::CUSTOM_DATA as usize] = "minecraft:custom_data".into();
         components[component::MAX_STACK_SIZE as usize] = "minecraft:max_stack_size".into();
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".into(),
-                    Ids::from_names(vec!["minecraft:air".into(), "minecraft:cobblestone".into()]),
-                ),
-                (
-                    "minecraft:data_component_type".into(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&["minecraft:air", "minecraft:cobblestone"], components);
         let dynamic = Dynamic::default();
         let marker = Tag::compound([("marker", Tag::Byte(1))]);
         let mut item = ItemStack::new("minecraft:cobblestone", 20);
@@ -3726,22 +3596,10 @@ mod tests {
         use crate::item_tooltip::{jukebox_line, name_line, tooltip_display};
         use horizon_protocol::item::Slot;
 
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".into(),
-                    Ids::from_names(vec![
-                        "minecraft:air".into(),
-                        "minecraft:music_disc_13".into(),
-                    ]),
-                ),
-                (
-                    "minecraft:data_component_type".into(),
-                    Ids::from_names(component::NAMES.iter().map(|s| s.to_string()).collect()),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(
+            &["minecraft:air", "minecraft:music_disc_13"],
+            component::NAMES.iter().map(|s| s.to_string()).collect(),
+        );
         let disc = crate::items::ItemInfo {
             jukebox_song: Some("minecraft:13".into()),
             ..Default::default()
@@ -3775,22 +3633,7 @@ mod tests {
     fn a_network_tool_removal_reaches_the_decoded_stack() {
         let mut components = vec![String::new(); component::TOOL as usize + 1];
         components[component::TOOL as usize] = "minecraft:tool".into();
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".into(),
-                    Ids::from_names(vec![
-                        "minecraft:air".into(),
-                        "minecraft:golden_sword".into(),
-                    ]),
-                ),
-                (
-                    "minecraft:data_component_type".into(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&["minecraft:air", "minecraft:golden_sword"], components);
         let dynamic = Dynamic::default();
         let mut wire = Stack::new(1, 1);
         wire.removed.push(component::TOOL);
@@ -3988,22 +3831,7 @@ mod tests {
         let mut components = vec![String::new(); component::WRITABLE_BOOK_CONTENT as usize + 1];
         components[component::WRITABLE_BOOK_CONTENT as usize] =
             "minecraft:writable_book_content".into();
-        let builtin = Builtin {
-            registries: [
-                (
-                    "minecraft:item".into(),
-                    Ids::from_names(vec![
-                        "minecraft:air".into(),
-                        "minecraft:writable_book".into(),
-                    ]),
-                ),
-                (
-                    "minecraft:data_component_type".into(),
-                    Ids::from_names(components),
-                ),
-            ]
-            .into(),
-        };
+        let builtin = item_registries(&["minecraft:air", "minecraft:writable_book"], components);
         let mut wire = Stack::new(1, 1);
         wire.added.push((
             component::WRITABLE_BOOK_CONTENT,
