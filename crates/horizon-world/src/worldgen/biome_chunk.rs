@@ -451,20 +451,31 @@ pub fn bake_block_biomes<T: Clone + PartialEq>(
                         let oz = corner & 1;
                         fiddle_at(cx_cell + ox, cy + oy, cz_cell + oz)
                     });
+                    // A block's offset in a cell is a quarter step on each axis, so
+                    // each corner's squared term takes four values per axis.
+                    let squares = |axis: usize| -> [[f64; 8]; 4] {
+                        std::array::from_fn(|step| {
+                            let f = step as f64 / 4.0;
+                            std::array::from_fn(|corner| {
+                                let offset = ((corner >> (2 - axis)) & 1) as u8;
+                                let d = (f - f64::from(offset)) + corner_fiddles[corner][axis];
+                                d * d
+                            })
+                        })
+                    };
+                    let (xs, ys, zs) = (squares(0), squares(1), squares(2));
+                    let step = |local: usize| (local + 2) & 3;
                     for ly in ly0..ly1 {
-                        let fy = f64::from((ly as i32 - 2) & 3) / 4.0;
                         for lz in lz0..lz1 {
-                            let fz = f64::from((lz as i32 - 2) & 3) / 4.0;
+                            let (y, z) = (&ys[step(ly)], &zs[step(lz)]);
+                            let zy: [f64; 8] = std::array::from_fn(|corner| z[corner] + y[corner]);
                             let row = (ly << 8) | (lz << 4);
                             for lx in lx0..lx1 {
-                                let fx = f64::from((lx as i32 - 2) & 3) / 4.0;
+                                let x = &xs[step(lx)];
                                 let mut selected = 0;
                                 let mut best = f64::INFINITY;
-                                for (corner, f) in corner_fiddles.iter().enumerate() {
-                                    let dx = (fx - f64::from(((corner >> 2) & 1) as u8)) + f[0];
-                                    let dy = (fy - f64::from(((corner >> 1) & 1) as u8)) + f[1];
-                                    let dz = (fz - f64::from((corner & 1) as u8)) + f[2];
-                                    let distance = dz * dz + dy * dy + dx * dx;
+                                for corner in 0..8 {
+                                    let distance = zy[corner] + x[corner];
                                     if best > distance {
                                         best = distance;
                                         selected = corner;
