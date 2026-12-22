@@ -150,3 +150,118 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
     }
     assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
+
+/// Lit, empty chunks of open sky from `-reach` to `reach`.
+fn open_sky(game: &mut crate::game::Game<'_>, reach: i32) {
+    use horizon_client::chunk::{Chunk, Light};
+    for cz in -reach..=reach {
+        for cx in -reach..=reach {
+            let mut chunk = Chunk::empty(cx, cz);
+            for section in &mut chunk.sections {
+                Arc::make_mut(section).light = Light::Uniform(0xF0);
+            }
+            chunk.lit = true;
+            game.streaming.insert_remote(&mut game.world, chunk);
+        }
+    }
+}
+
+/// A save with a drain right behind a block change must not mark the light from
+/// before it as correct: a covered floor saved as daylight stops monsters
+/// spawning on it for good. Single writes and bulk edits queue their light
+/// differently, and the light reaches into chunks whose blocks did not change.
+#[test]
+#[ignore = "daily"]
+fn a_save_right_after_a_floor_keeps_no_daylight_under_it() {
+    use crate::game::native_entity_refs::tests::with_game;
+    use horizon_client::block_edit::Run;
+
+    for bulk in [false, true] {
+        with_game(|game| {
+            open_sky(game, 2);
+            // The open sky is on disk, its light marked correct, as an earlier save left it.
+            for cz in -1..=1 {
+                for cx in -1..=1 {
+                    game.world.mark_dirty((cx, cz));
+                }
+            }
+            game.save_level(true).unwrap();
+            let registry = game.pack.assets.registry;
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            let floor = (0..16).flat_map(|x| (0..16).map(move |z| (x, z)));
+            if bulk {
+                let runs: Vec<Run> = floor
+                    .map(|(x, z)| Run {
+                        x,
+                        z,
+                        y0: 100,
+                        y1: 100,
+                        state: stone.0,
+                        only: None,
+                    })
+                    .collect();
+                game.world.edit_runs(&runs, |_, _| true, |_| false);
+            } else {
+                for (x, z) in floor {
+                    game.world.set(x, 100, z, stone).unwrap();
+                }
+            }
+            game.save_level(true).unwrap();
+            for cz in -1..=1 {
+                for cx in -1..=1 {
+                    let saved = game
+                        .save
+                        .load(cx, cz, game.pack.assets.registry, world_biomes!(game))
+                        .unwrap();
+                    assert!(!saved.light_loaded, "bulk={bulk} chunk {cx} {cz}");
+                    // Only the saved copy: the level goes on with its chunk.
+                    assert!(game.world.chunks[&(cx, cz)].lit, "bulk={bulk}");
+                }
+            }
+        });
+    }
+}
+
+/// A closing save gives light no time: with far more owed than a frame could
+/// work out it goes straight on, and every block reaches the disk.
+#[test]
+#[ignore = "daily"]
+fn a_large_light_backlog_keeps_no_block_from_the_disk() {
+    use crate::game::native_entity_refs::tests::with_game;
+    use horizon_client::{block_edit::Run, streaming::SaveStep};
+    use std::time::{Duration, Instant};
+
+    with_game(|game| {
+        open_sky(game, 10);
+        let stone = game.pack.assets.registry;
+        let stone = stone.default_state("minecraft:stone").unwrap();
+        let runs: Vec<Run> = (-9..=9)
+            .flat_map(|cx| (-9..=9).map(move |cz| (cx * 16, cz * 16)))
+            .map(|(x, z)| Run {
+                x,
+                z,
+                y0: 100,
+                y1: 100,
+                state: stone.0,
+                only: None,
+            })
+            .collect();
+        game.world.edit_runs(&runs, |_, _| true, |_| false);
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let step = game.streaming.prepare_poll_save(&mut game.world, deadline);
+        assert!(matches!(step, SaveStep::Protos(_)), "waited for light");
+        game.save_level(true).unwrap();
+        for run in &runs {
+            let saved = game
+                .save
+                .load(
+                    run.x >> 4,
+                    run.z >> 4,
+                    game.pack.assets.registry,
+                    world_biomes!(game),
+                )
+                .unwrap();
+            assert_eq!(saved.block(0, 100, 0).0, stone.0, "{} {}", run.x, run.z);
+        }
+    });
+}
