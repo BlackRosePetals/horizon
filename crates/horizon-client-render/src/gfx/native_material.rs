@@ -3105,9 +3105,9 @@ struct TestOut {{
                 read.slice(..)
                     .map_async(wgpu::MapMode::Read, |r| r.unwrap());
                 device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                let words: Vec<[u32; 12]> =
-                    bytemuck::pod_collect_to_vec(&read.slice(..).get_mapped_range().unwrap());
-                words
+                bytemuck::pod_collect_to_vec::<_, [u32; 12]>(
+                    &read.slice(..).get_mapped_range().unwrap(),
+                )
             };
             let fields = [
                 "position.x",
