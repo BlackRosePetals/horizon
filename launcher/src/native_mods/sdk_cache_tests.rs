@@ -421,8 +421,8 @@ fn unknown_codec_asks_for_a_newer_launcher() {
         &[(runtime().as_str(), SLICE), (api().as_str(), SLICE)],
     );
 
-    // An index with an unknown codec on a known kind (runtime): the launcher refuses eagerly
-    // with UpdateLauncher when it reads the index.
+    // An index with an unknown codec on a known kind (runtime): the launcher reads it, and
+    // refuses with UpdateLauncher when that asset is looked up.
     let mut value = serde_json::from_str::<serde_json::Value>(&good).unwrap();
     let runtime_name = runtime();
     value["assets"][runtime_name]["codec"] = serde_json::json!("zstd");
@@ -436,8 +436,8 @@ fn unknown_codec_asks_for_a_newer_launcher() {
         &[(runtime().as_str(), SLICE), (api().as_str(), SLICE)],
     );
 
-    // Reading the index refuses with UpdateLauncher (codec is checked eagerly in Index::read).
-    let refusal = read().unwrap_err();
+    let sdk = read().unwrap();
+    let refusal = agrees(&sdk, &fixture.base(), &runtime()).unwrap_err();
     assert!(
         matches!(refusal, Refusal::UpdateLauncher { .. }),
         "expected UpdateLauncher, got {refusal:?}"
@@ -450,6 +450,20 @@ fn unknown_codec_asks_for_a_newer_launcher() {
     assert!(
         text.contains("unknown codec"),
         "text should name the unknown codec: {text}"
+    );
+
+    // Build data listed in an unknown form is not the same as a release without build data.
+    let mut sdk = sdk;
+    let name = horizon_platform::mod_package::build_data::ARCHIVE;
+    let why = sdk::Refusal::Codec {
+        asset: name.into(),
+        codec: "zstd".into(),
+    };
+    sdk.index.skipped_assets.insert(name.into(), why);
+    let refusal = game_fingerprints(&sdk, &fixture.base()).unwrap_err();
+    assert!(
+        matches!(refusal, Refusal::UpdateLauncher { .. }),
+        "expected UpdateLauncher, got {refusal:?}"
     );
 }
 

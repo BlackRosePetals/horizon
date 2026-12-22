@@ -173,6 +173,8 @@ impl LocalFit {
 
 fn compatible_assets(sdk: &Sdk, base: &Base) -> bool {
     agrees(sdk, base, "surface.json").is_ok()
-        && (sdk.index.asset(build_data::ARCHIVE).is_err()
-            || agrees(sdk, base, build_data::ARCHIVE).is_ok())
+        && (matches!(
+            sdk.index.asset(build_data::ARCHIVE),
+            Err(sdk::Refusal::Unlisted(_))
+        ) || agrees(sdk, base, build_data::ARCHIVE).is_ok())
 }

@@ -61,10 +61,11 @@ pub struct Index {
     pub mixins: Mixins,
     /// Every asset of the release but the index itself, by file name.
     pub assets: BTreeMap<String, Asset>,
-    /// Assets in `sdk.json` whose `kind` this reader does not know, mapped from asset name to
-    /// kind name. Skipped during [`Index::read`] so older readers can still use known assets.
+    /// Assets in `sdk.json` whose `kind` or `codec` this reader does not know, by asset name,
+    /// with the refusal that says so. Skipped during [`Index::read`] so older readers can still
+    /// use the other assets; asking for one of these gets its refusal.
     #[serde(skip)]
-    pub skipped_assets: BTreeMap<String, String>,
+    pub skipped_assets: BTreeMap<String, Refusal>,
     /// The files each route needs, named before any work starts ([`inputs`]).
     pub inputs: Inputs,
 }
@@ -454,8 +455,14 @@ impl fmt::Display for Refusal {
                 f,
                 "{INDEX} has package format {format}; this program reads format {PACKAGE_FORMAT}. Update it to use this SDK"
             ),
-            Self::Kind { asset, kind } => write!(f, "{asset}: unknown asset kind {kind:?}"),
-            Self::Codec { asset, codec } => write!(f, "{asset}: unknown codec {codec:?}"),
+            Self::Kind { asset, kind } => write!(
+                f,
+                "{asset}: unknown asset kind {kind:?}. Update this program to use this SDK"
+            ),
+            Self::Codec { asset, codec } => write!(
+                f,
+                "{asset}: unknown codec {codec:?}. Update this program to use this SDK"
+            ),
             Self::AssetName(asset) => write!(f, "{asset:?} is not a valid SDK asset name"),
             Self::Missing(assets) => write!(f, "missing SDK assets: {}", assets.join(", ")),
             Self::Unlisted(asset) => write!(f, "{asset} is not listed in {INDEX}"),
@@ -693,8 +700,8 @@ impl Index {
     }
 
     /// Read `sdk.json` for build `commit`: its schema, build, package format and every known
-    /// asset's codec and name are checked here, once. Assets with unknown kinds are skipped and
-    /// recorded in [`Index::skipped_assets`], and unknown kinds listed in route `sdk` entries are
+    /// asset's codec and name are checked here, once. Assets with unknown kinds or codecs are
+    /// skipped and recorded in [`Index::skipped_assets`], and unknown kinds listed in route `sdk` entries are
     /// kept in [`Route::unknown_sdk`] so only routes that require them are refused.
     pub fn read(bytes: &[u8], commit: &str) -> Result<Index, Refusal> {
         let malformed = |error: serde_json::Error| Refusal::Malformed(error.to_string());
@@ -713,17 +720,23 @@ impl Index {
         let mut skipped_assets = BTreeMap::new();
         for (name, asset) in written.assets {
             let Some(kind) = Kind::ALL.into_iter().find(|kind| kind.name() == asset.kind) else {
-                skipped_assets.insert(name, asset.kind);
+                let why = Refusal::Kind {
+                    asset: name.clone(),
+                    kind: asset.kind,
+                };
+                skipped_assets.insert(name, why);
                 continue;
             };
             let codec = match asset.codec.as_str() {
                 "none" => Codec::None,
                 "xz" => Codec::Xz,
                 _ => {
-                    return Err(Refusal::Codec {
-                        asset: name,
+                    let why = Refusal::Codec {
+                        asset: name.clone(),
                         codec: asset.codec,
-                    });
+                    };
+                    skipped_assets.insert(name, why);
+                    continue;
                 }
             };
             let entry = Asset {
@@ -786,15 +799,28 @@ impl Index {
 
     /// The listed asset `name`, or why there is none.
     pub fn asset(&self, name: &str) -> Result<&Asset, Refusal> {
-        if let Some(kind) = self.skipped_assets.get(name) {
-            return Err(Refusal::Kind {
-                asset: name.to_owned(),
-                kind: kind.clone(),
-            });
+        self.assets.get(name).ok_or_else(|| {
+            self.unreadable(name)
+                .cloned()
+                .unwrap_or_else(|| Refusal::Unlisted(name.to_owned()))
+        })
+    }
+
+    /// Why `name` can't be read, when the index lists it in a form this reader does not know:
+    /// under that name, or under another extension (a new codec).
+    fn unreadable(&self, name: &str) -> Option<&Refusal> {
+        fn stem(name: &str) -> &str {
+            name.split_once('.').map_or(name, |(stem, _)| stem)
         }
-        self.assets
-            .get(name)
-            .ok_or_else(|| Refusal::Unlisted(name.to_owned()))
+        self.skipped_assets.get(name).or_else(|| {
+            if self.assets.contains_key(name) {
+                return None;
+            }
+            let mut skipped = self.skipped_assets.iter();
+            skipped
+                .find(|(listed, _)| stem(listed) == stem(name))
+                .map(|(_, why)| why)
+        })
     }
 
     /// The asset names `route` needs on `target` and `side`, refusing with every missing one.
@@ -821,6 +847,9 @@ impl Index {
             .filter(|name| !self.assets.contains_key(*name))
             .cloned()
             .collect();
+        if let Some(why) = missing.iter().find_map(|name| self.unreadable(name)) {
+            return Err(why.clone());
+        }
         if missing.is_empty() {
             Ok(names)
         } else {
@@ -862,8 +891,12 @@ impl Index {
     }
 
     /// Check a release folder: every listed asset is there and matches, and nothing else is
-    /// there but the index and its sums ([`BESIDE_ASSETS`]).
+    /// there but the index and its sums ([`BESIDE_ASSETS`]). An index with an asset this reader
+    /// can't read is refused: the whole folder can't be checked.
     pub fn verify_folder(&self, folder: &Path) -> Result<(), Refusal> {
+        if let Some(why) = self.skipped_assets.values().next() {
+            return Err(why.clone());
+        }
         let io = |error: std::io::Error| Refusal::Io(format!("{}: {error}", folder.display()));
         let mut present = Vec::new();
         for entry in std::fs::read_dir(folder).map_err(io)? {

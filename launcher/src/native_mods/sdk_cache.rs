@@ -873,8 +873,10 @@ pub(super) fn game_fingerprints(
     base: &Base,
 ) -> Result<BTreeMap<String, String>, Refusal> {
     let name = horizon_platform::mod_package::build_data::ARCHIVE;
-    if sdk.index.asset(name).is_err() {
-        return Ok(BTreeMap::new());
+    match sdk.index.asset(name) {
+        Ok(_) => {}
+        Err(sdk::Refusal::Unlisted(_)) => return Ok(BTreeMap::new()),
+        Err(why) => return Err(newer(sdk, why)),
     }
     let into = sdk.dir.join("build-data");
     let mut fetched = Fetched::default();
