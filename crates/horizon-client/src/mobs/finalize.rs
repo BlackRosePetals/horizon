@@ -2623,7 +2623,9 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                 m.extra.variant3 = c;
                 Some(g)
             }
-            S::Zombie | S::ZombifiedPiglin => self.zombie(m, g, reason),
+            // RangedZombie inherits Zombie.finalizeSpawn; its own
+            // populateDefaultEquipmentSlots gives the ice ball.
+            S::Zombie | S::ZombifiedPiglin | S::Frostbite => self.zombie(m, g, reason),
             S::ZombieVillager => {
                 // `ZombieVillager.finalizeSpawn` chooses the villager type and
                 // nothing else: the profession came from the constructor.
@@ -2633,9 +2635,6 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             }
             S::Husk => self.husk(m, g, reason),
             S::Drowned => self.drowned(m, g, reason),
-            // RangedZombie inherits Zombie.finalizeSpawn; its own
-            // populateDefaultEquipmentSlots gives the ice ball.
-            S::Frostbite => self.zombie(m, g, reason),
             s if skeleton(s) => self.skeleton(m, g),
             S::Spider => self.spider(m, g, reason),
             // CaveSpider.finalizeSpawn returns at once.
