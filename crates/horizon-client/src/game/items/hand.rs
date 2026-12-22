@@ -1655,12 +1655,11 @@ mod tests {
         // DataComponents.DAMAGE ignores the swap animation: a sword with
         // other damage swapped in shows at once.
         let sword = (OFFHAND, stack("minecraft:iron_sword", 1, 3));
-        let worn = (OFFHAND, stack("minecraft:iron_sword", 1, 40));
+        let mut worn = (OFFHAND, stack("minecraft:iron_sword", 1, 40));
         assert!(shows_held_stack(&sword, &worn, true));
         // Another component (an anvil's repair cost) differs.
-        let mut named = worn.clone();
-        named.1.as_mut().unwrap().data_mut().repair_cost = 1;
-        assert!(!shows_held_stack(&sword, &named, true));
+        worn.1.as_mut().unwrap().data_mut().repair_cost = 1;
+        assert!(!shows_held_stack(&sword, &worn, true));
         // The main hand changing hotbar slot to an equal stack: instant; to
         // a different count: animation.
         let (a, b) = (
