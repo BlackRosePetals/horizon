@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     io,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, atomic::Ordering},
     time::{Duration, Instant},
 };
 
@@ -134,13 +134,27 @@ impl Hub {
         )
     }
 
+    /// Whether the countdown would warn nobody: no player is in any hub, no login holds a place or is on its
+    /// way through a connection, and a proxy has announced no arrival (`[transfer]`). Players `[proxy]` holds
+    /// through a restart it lets back in as connections.
+    fn nobody_online(&self, now: Instant) -> bool {
+        let shared = &self.lan.shared;
+        shared.online() == 0
+            && shared.roster.lock().unwrap().is_empty()
+            && shared.connections.load(Ordering::Acquire) == 0
+            && self
+                .transfers
+                .as_ref()
+                .is_none_or(|t| t.expected.lock().unwrap().alive(now) == 0)
+    }
+
     /// The dedicated tick loop is the sole consumer, including while paused or empty.
     pub fn restart_due(&self, now: Instant) -> io::Result<bool> {
         let mut state = self.lan.shared.restart.lock().unwrap();
         let Some(countdown) = &mut state.countdown else {
             return Ok(false);
         };
-        if now >= countdown.deadline {
+        if now >= countdown.deadline || self.nobody_online(now) {
             let path = state.marker.clone();
             drop(state);
             let mut players = String::new();
@@ -282,6 +296,7 @@ mod tests {
         lang::scoped(lang::Language::load(&[], "en_us"), || {
             let world = tempfile::tempdir().unwrap();
             let (hub, rx) = hub_with_a_guest();
+            hub.publish_roster();
             hub.load_restart_players(world.path()).unwrap();
             let _ = hub.schedule_restart("");
             let start = Instant::now();
@@ -290,6 +305,22 @@ mod tests {
             assert!(rx.try_iter().any(|out| matches!(out, Out::Packet(body) if body.windows(expected.len()).any(|s| s == expected))));
             assert!(hub.restart_due(start + Duration::from_secs(60)).unwrap());
         });
+    }
+
+    #[test]
+    fn a_restart_with_nobody_online_skips_the_countdown_but_not_over_a_login() {
+        let world = tempfile::tempdir().unwrap();
+        let (hub, _rx) = hub_with_a_guest();
+        hub.load_restart_players(world.path()).unwrap();
+        let joining = hub
+            .lan
+            .shared
+            .count("203.0.113.7".parse().unwrap())
+            .unwrap();
+        let _ = hub.schedule_restart("");
+        assert!(!hub.restart_due(Instant::now()).unwrap());
+        drop(joining);
+        assert!(hub.restart_due(Instant::now()).unwrap());
     }
 
     #[test]

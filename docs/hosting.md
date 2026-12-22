@@ -608,7 +608,9 @@ and `restart`.
 **`/restart [reason]`** starts a one-minute countdown. An optional reason appears in the first
 warning only, e.g. `/restart to fix mob targeting`. Players get chat and action bar warnings at 60, 30 and 10
 seconds, then a title and sound each second for the last five seconds. Repeating the command keeps the
-original deadline. The server saves and restarts the game when the countdown ends.
+original deadline. The server saves and restarts the game when the countdown ends. With nobody to warn (no
+player online or logging in, and none a proxy announced with `[transfer]`), it restarts at once, and so does a
+countdown whose last player leaves.
 
 Players online at the handoff who return within the first minute of the new session get 15 seconds of
 damage protection. Their first movement or action starts a final one-second grace period. Reconnecting
