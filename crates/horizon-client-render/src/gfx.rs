@@ -5536,7 +5536,6 @@ impl Renderer {
                 &bindings,
                 &f.draw_layout,
                 Some(solid_opaque.get(false)),
-                Some(f.solid_opaque.get(false)),
                 multi_draw,
                 cull.as_mut(),
                 (frame_format, linear_light),
@@ -5546,17 +5545,13 @@ impl Renderer {
             ),
             None => (None, None),
         };
-        // Apply player `TerrainPipelineMode::Flat` or autotuned `Auto (Flat)` on the default path
-        // (unless `HORIZON_FLAT_DRAWS=0` explicitly disabled flat draws).
+        // `TerrainPipelineMode::Flat` draws every frame flat, unless `HORIZON_FLAT_DRAWS=0`.
+        // The autotuner never does: flat costs more than it saves below `flat::MIN_SECTIONS`.
         if let Some(f) = &mut flat
+            && settings.terrain_pipeline == crate::graphics::TerrainPipelineMode::Flat
             && std::env::var("HORIZON_FLAT_DRAWS").as_deref() != Ok("0")
         {
-            let want_flat = settings.terrain_pipeline == crate::graphics::TerrainPipelineMode::Flat
-                || (mesh_mode == surface_setup::mesh_shader::Switch::Auto
-                    && auto_backend == Some(surface_setup::mesh_autotune::TerrainBackend::Flat));
-            if want_flat {
-                f.min_sections = 0;
-            }
+            f.min_sections = 0;
         }
         // Publish the effective backend Auto will actually route to after applying renderer constraints.
         if mesh_mode == surface_setup::mesh_shader::Switch::Auto {
@@ -5571,7 +5566,7 @@ impl Renderer {
         } else if let Some(backend) = auto_backend {
             crate::graphics::set_mesh_pipeline_auto_pick(backend.auto_pick());
         }
-        // Compute GPU Culling offer after Flat threshold selection so Flat / Auto (Flat)
+        // Compute GPU Culling offer after Flat threshold selection so Flat
         // does not publish GPU Culling as available and conflict with flat_frame.
         let gpu_culling_offer = gpu_culling::offer(
             &adapter_info,

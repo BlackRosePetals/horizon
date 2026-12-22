@@ -53,8 +53,6 @@ pub enum TerrainBackend {
     /// Standard per-section multi-draw indirect (MDI) terrain pipeline (`vs_section_opaque`).
     #[default]
     Mdi,
-    /// Single-list flat pulled terrain pipeline (`vs_section_flat_opaque`, `gfx/flat.rs`).
-    Flat,
     /// Direct hardware mesh-shader terrain pipeline (`ms_terrain`).
     Mesh,
 }
@@ -63,7 +61,6 @@ impl TerrainBackend {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Mdi => "mdi",
-            Self::Flat => "flat",
             Self::Mesh => "mesh",
         }
     }
@@ -71,44 +68,23 @@ impl TerrainBackend {
     pub fn auto_pick(self) -> crate::graphics::MeshPipelineAutoPick {
         match self {
             Self::Mdi => crate::graphics::MeshPipelineAutoPick::Mdi,
-            Self::Flat => crate::graphics::MeshPipelineAutoPick::Flat,
             Self::Mesh => crate::graphics::MeshPipelineAutoPick::Mesh,
         }
     }
 }
 
-/// Selects the fastest measured solid-terrain backend across `{Mdi, Flat, Mesh}` with a 5%
-/// hysteresis threshold favoring `Mdi` (preventing noisy flips when timings are within noise).
-pub fn choose_backend(
-    best_mesh_ns: Option<u64>,
-    mdi_baseline_ns: Option<u64>,
-    flat_baseline_ns: Option<u64>,
-) -> TerrainBackend {
-    let mdi = mdi_baseline_ns.filter(|&ns| ns > 0);
-    let flat = flat_baseline_ns.filter(|&ns| ns > 0);
-    let mesh = best_mesh_ns.filter(|&ns| ns > 0);
-
-    let beats_mdi = |cand: u64| match mdi {
-        Some(m) => {
-            u128::from(cand) * MESH_WIN_THRESHOLD_DEN <= u128::from(m) * MESH_WIN_THRESHOLD_NUM
+/// Picks `Mesh` only when it beats the MDI baseline by the 5% hysteresis threshold, which keeps
+/// noisy timings from flipping the choice.
+pub fn choose_backend(best_mesh_ns: Option<u64>, mdi_baseline_ns: Option<u64>) -> TerrainBackend {
+    match (best_mesh_ns, mdi_baseline_ns) {
+        (Some(mesh), Some(mdi))
+            if mesh > 0
+                && u128::from(mesh) * MESH_WIN_THRESHOLD_DEN
+                    <= u128::from(mdi) * MESH_WIN_THRESHOLD_NUM =>
+        {
+            TerrainBackend::Mesh
         }
-        None => false,
-    };
-
-    match (
-        mesh.filter(|&ns| beats_mdi(ns)),
-        flat.filter(|&ns| beats_mdi(ns)),
-    ) {
-        (Some(m_ns), Some(f_ns)) => {
-            if m_ns <= f_ns {
-                TerrainBackend::Mesh
-            } else {
-                TerrainBackend::Flat
-            }
-        }
-        (Some(_), None) => TerrainBackend::Mesh,
-        (None, Some(_)) => TerrainBackend::Flat,
-        (None, None) => TerrainBackend::Mdi,
+        _ => TerrainBackend::Mdi,
     }
 }
 
@@ -353,8 +329,6 @@ pub struct TuneProfile {
     #[serde(default)]
     pub mdi_baseline_ns: Option<u64>,
     #[serde(default)]
-    pub flat_baseline_ns: Option<u64>,
-    #[serde(default)]
     pub hiz_on_ns: Option<u64>,
     #[serde(default)]
     pub hiz_off_ns: Option<u64>,
@@ -575,7 +549,6 @@ pub struct TuneOutcome {
     pub config: MeshTuneConfig,
     pub recommended_backend: TerrainBackend,
     pub mdi_baseline_ns: Option<u64>,
-    pub flat_baseline_ns: Option<u64>,
     pub hiz_on_ns: Option<u64>,
     pub hiz_off_ns: Option<u64>,
     pub source: &'static str,
@@ -593,7 +566,6 @@ pub(in crate::gfx) struct BenchmarkReport {
     /// Whether the balanced 3x3 shootout finished all slots before the calibration deadline.
     pub shootout_complete: bool,
     pub mdi_baseline_ns: Option<u64>,
-    pub flat_baseline_ns: Option<u64>,
     pub hiz_on_ns: Option<u64>,
     pub hiz_off_ns: Option<u64>,
 }
@@ -607,12 +579,7 @@ struct ReportDecision {
     comparison_complete: bool,
 }
 
-fn resolve_report_decision(
-    report: &BenchmarkReport,
-    mesh_enabled: bool,
-    has_mdi: bool,
-    has_flat: bool,
-) -> ReportDecision {
+fn resolve_report_decision(report: &BenchmarkReport, has_mdi: bool) -> ReportDecision {
     let best_sweep = report.candidates.iter().min_by_key(|r| r.median_gpu_ns);
     let selected_mesh_cfg = report
         .mesh_shootout
@@ -620,15 +587,10 @@ fn resolve_report_decision(
         .or(best_sweep)
         .map(|b| b.config);
     let mesh_shootout_ns = report.mesh_shootout.as_ref().map(|b| b.median_gpu_ns);
-    let recommended_backend = choose_backend(
-        mesh_shootout_ns,
-        report.mdi_baseline_ns,
-        report.flat_baseline_ns,
-    );
+    let recommended_backend = choose_backend(mesh_shootout_ns, report.mdi_baseline_ns);
     let comparison_complete = report.shootout_complete
-        && (!mesh_enabled || report.mesh_shootout.is_some())
-        && (!has_mdi || report.mdi_baseline_ns.is_some())
-        && (!has_flat || report.flat_baseline_ns.is_some());
+        && report.mesh_shootout.is_some()
+        && (!has_mdi || report.mdi_baseline_ns.is_some());
     ReportDecision {
         selected_mesh_cfg,
         mesh_shootout_ns,
@@ -642,12 +604,11 @@ fn resolve_report_decision(
 ///    device limits).
 /// 2. Checks the atomic profile cache under `cache_path`.
 /// 3. On cache miss (and when `TIMESTAMP_QUERY` is enabled on `device`), benchmarks Per-Section
-///    MDI (`vs_section_opaque`), Flat (`vs_section_flat_opaque`), and — when `EXPERIMENTAL_MESH_SHADER`
-///    is enabled on `device` — pruned mesh-shader shapes plus two-phase Mesh Hi-Z occlusion,
+///    MDI (`vs_section_opaque`), pruned mesh-shader shapes and two-phase Mesh Hi-Z occlusion,
 ///    then atomically persists the winning profile.
 ///
-/// Returns `None` only when mesh shaders are enabled on `device` and no mesh-shader tuple fits
-/// the opened device's limits (non-mesh devices still resolve `MDI` vs `Flat` cleanly).
+/// Returns `None` without `EXPERIMENTAL_MESH_SHADER` on `device` (there is nothing to choose
+/// then), or when no mesh-shader tuple fits the opened device's limits.
 pub(in crate::gfx) fn resolve_mesh_tune(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -655,7 +616,6 @@ pub(in crate::gfx) fn resolve_mesh_tune(
     group0: &wgpu::BindGroupLayout,
     group1: &wgpu::BindGroupLayout,
     mdi_pipeline: Option<&wgpu::RenderPipeline>,
-    flat_pipeline: Option<&wgpu::RenderPipeline>,
     multi_draw: bool,
     cull: Option<&mut crate::gfx::cull::Cull>,
     color_cfg: (wgpu::TextureFormat, bool),
@@ -667,17 +627,18 @@ pub(in crate::gfx) fn resolve_mesh_tune(
         config,
         recommended_backend,
         mdi_baseline_ns: None,
-        flat_baseline_ns: None,
         hiz_on_ns: None,
         hiz_off_ns: None,
         source,
         calibration_ms: 0,
         candidates: Vec::new(),
     };
+    if !super::mesh_shader::on(device) {
+        return None;
+    }
     let limits = device.limits();
-    let mesh_enabled = super::mesh_shader::on(device);
     match directive {
-        TuneDirective::Forced(cfg) if mesh_enabled => {
+        TuneDirective::Forced(cfg) => {
             let Some((resolved, source)) = resolve_forced_config(cfg, &limits, info) else {
                 log::warn!(
                     "Horizon mesh autotune: no mesh shader config fits opened device limits; \
@@ -692,17 +653,12 @@ pub(in crate::gfx) fn resolve_mesh_tune(
             return Some(unmeasured(resolved, TerrainBackend::Mesh, source));
         }
         TuneDirective::DefaultOnly => {
-            let cfg = if mesh_enabled {
-                let Some(cfg) = analytical_default(&limits, info) else {
-                    log::warn!(
-                        "Horizon mesh autotune: no mesh shader config fits opened device limits; \
-                         disabling mesh terrain backend"
-                    );
-                    return None;
-                };
-                cfg
-            } else {
-                MeshTuneConfig::default()
+            let Some(cfg) = analytical_default(&limits, info) else {
+                log::warn!(
+                    "Horizon mesh autotune: no mesh shader config fits opened device limits; \
+                     disabling mesh terrain backend"
+                );
+                return None;
             };
             log::info!(
                 "Horizon terrain autotune: using analytical default {} ({TUNE_ENV_VAR}=default)",
@@ -710,28 +666,21 @@ pub(in crate::gfx) fn resolve_mesh_tune(
             );
             return Some(unmeasured(cfg, TerrainBackend::Mdi, "analytical-default"));
         }
-        TuneDirective::Forced(_) | TuneDirective::Auto | TuneDirective::Rebench => {}
+        TuneDirective::Auto | TuneDirective::Rebench => {}
     }
 
-    let rev_owned;
-    let rev = if mesh_enabled {
-        SHADER_REVISION
-    } else {
-        rev_owned = format!("{SHADER_REVISION}-nomesh");
-        &rev_owned
-    };
+    let rev = SHADER_REVISION;
     let key = device_cache_key(info, rev);
     if directive == TuneDirective::Auto
         && let Some(profile) = load_cached_profile(cache_path, &key)
-        && (!mesh_enabled || config_fits_limits(profile.winner, &limits))
+        && config_fits_limits(profile.winner, &limits)
     {
         log::info!(
-            "Horizon terrain autotune: cache hit {} (backend={}, mdi={:?}ns, flat={:?}ns, \
+            "Horizon terrain autotune: cache hit {} (backend={}, mdi={:?}ns, \
              hiz={:?}/{:?}ns) for {} ({:?}, rev {rev}, calibrated in {} ms)",
             profile.winner.tag(),
             profile.recommended_backend.as_str(),
             profile.mdi_baseline_ns,
-            profile.flat_baseline_ns,
             profile.hiz_on_ns,
             profile.hiz_off_ns,
             info.name,
@@ -742,7 +691,6 @@ pub(in crate::gfx) fn resolve_mesh_tune(
             config: profile.winner,
             recommended_backend: profile.recommended_backend,
             mdi_baseline_ns: profile.mdi_baseline_ns,
-            flat_baseline_ns: profile.flat_baseline_ns,
             hiz_on_ns: profile.hiz_on_ns,
             hiz_off_ns: profile.hiz_off_ns,
             source: "cache-hit",
@@ -751,27 +699,16 @@ pub(in crate::gfx) fn resolve_mesh_tune(
         });
     }
 
-    let candidates = if mesh_enabled {
-        let pruned = prune_candidates(&limits, info);
-        if pruned.is_empty() {
-            log::warn!(
-                "Horizon mesh autotune: no mesh shader config fits opened device limits; \
-                 disabling mesh terrain backend"
-            );
-            return None;
-        }
-        pruned
-    } else {
-        Vec::new()
-    };
-    let has_backend_work =
-        !candidates.is_empty() || (mdi_pipeline.is_some() && flat_pipeline.is_some());
-    if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) || !has_backend_work {
-        let cfg = if mesh_enabled {
-            analytical_default(&limits, info)?
-        } else {
-            MeshTuneConfig::default()
-        };
+    let candidates = prune_candidates(&limits, info);
+    if candidates.is_empty() {
+        log::warn!(
+            "Horizon mesh autotune: no mesh shader config fits opened device limits; \
+             disabling mesh terrain backend"
+        );
+        return None;
+    }
+    if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+        let cfg = analytical_default(&limits, info)?;
         log::info!(
             "Horizon terrain autotune: TIMESTAMP_QUERY unavailable; using analytical default {}",
             cfg.tag()
@@ -790,7 +727,6 @@ pub(in crate::gfx) fn resolve_mesh_tune(
         group0,
         group1,
         mdi_pipeline,
-        flat_pipeline,
         multi_draw,
         cull,
         color_cfg,
@@ -799,27 +735,14 @@ pub(in crate::gfx) fn resolve_mesh_tune(
     });
     let calibration_ms = t0.elapsed().as_millis() as u64;
 
-    let decision = resolve_report_decision(
-        &report,
-        mesh_enabled,
-        mdi_pipeline.is_some(),
-        flat_pipeline.is_some(),
-    );
-    let any_measured = decision.selected_mesh_cfg.is_some()
-        || report.mdi_baseline_ns.is_some()
-        || report.flat_baseline_ns.is_some();
+    let decision = resolve_report_decision(&report, mdi_pipeline.is_some());
+    let any_measured = decision.selected_mesh_cfg.is_some() || report.mdi_baseline_ns.is_some();
     if any_measured {
         let use_hiz = choose_hiz(report.hiz_on_ns, report.hiz_off_ns);
         let winner = decision
             .selected_mesh_cfg
             .map(|cfg| cfg.with_hiz(use_hiz))
-            .unwrap_or_else(|| {
-                if mesh_enabled {
-                    analytical_default(&limits, info).unwrap_or_default()
-                } else {
-                    MeshTuneConfig::default()
-                }
-            });
+            .unwrap_or_else(|| analytical_default(&limits, info).unwrap_or_default());
         let recommended_backend = decision.recommended_backend;
         let summary: Vec<String> = report
             .candidates
@@ -843,13 +766,12 @@ pub(in crate::gfx) fn resolve_mesh_tune(
         };
         log::info!(
             "Horizon terrain autotune: calibrated in {} ms on {} ({:?}) -> backend={} \
-             (mdi={}, flat={}, mesh={}, hiz={hiz_text}) [{}]",
+             (mdi={}, mesh={}, hiz={hiz_text}) [{}]",
             calibration_ms,
             info.name,
             info.backend,
             recommended_backend.as_str(),
             fmt_ns(report.mdi_baseline_ns),
-            fmt_ns(report.flat_baseline_ns),
             fmt_ns(decision.mesh_shootout_ns),
             summary.join(", ")
         );
@@ -861,7 +783,6 @@ pub(in crate::gfx) fn resolve_mesh_tune(
                 winner,
                 recommended_backend,
                 mdi_baseline_ns: report.mdi_baseline_ns,
-                flat_baseline_ns: report.flat_baseline_ns,
                 hiz_on_ns: report.hiz_on_ns,
                 hiz_off_ns: report.hiz_off_ns,
                 calibration_ms,
@@ -876,18 +797,16 @@ pub(in crate::gfx) fn resolve_mesh_tune(
         } else {
             log::warn!(
                 "Horizon terrain autotune: skipping cache save because calibration was incomplete \
-                 (shootout_complete={}, mesh_enabled={mesh_enabled}, mesh_shootout={}, mdi={}, flat={})",
+                 (shootout_complete={}, mesh_shootout={}, mdi={})",
                 report.shootout_complete,
                 report.mesh_shootout.is_some(),
                 report.mdi_baseline_ns.is_some(),
-                report.flat_baseline_ns.is_some(),
             );
         }
         Some(TuneOutcome {
             config: winner,
             recommended_backend,
             mdi_baseline_ns: report.mdi_baseline_ns,
-            flat_baseline_ns: report.flat_baseline_ns,
             hiz_on_ns: report.hiz_on_ns,
             hiz_off_ns: report.hiz_off_ns,
             source: "calibrated",
@@ -895,11 +814,7 @@ pub(in crate::gfx) fn resolve_mesh_tune(
             candidates: report.candidates,
         })
     } else {
-        let cfg = if mesh_enabled {
-            analytical_default(&limits, info)?
-        } else {
-            MeshTuneConfig::default()
-        };
+        let cfg = analytical_default(&limits, info)?;
         log::warn!(
             "Horizon terrain autotune: calibration produced no valid timings; caching analytical \
              fallback {}",
@@ -912,7 +827,6 @@ pub(in crate::gfx) fn resolve_mesh_tune(
             winner: cfg,
             recommended_backend: TerrainBackend::Mdi,
             mdi_baseline_ns: None,
-            flat_baseline_ns: None,
             hiz_on_ns: None,
             hiz_off_ns: None,
             calibration_ms,
@@ -928,7 +842,6 @@ pub(in crate::gfx) fn resolve_mesh_tune(
             config: cfg,
             recommended_backend: TerrainBackend::Mdi,
             mdi_baseline_ns: report.mdi_baseline_ns,
-            flat_baseline_ns: report.flat_baseline_ns,
             hiz_on_ns: report.hiz_on_ns,
             hiz_off_ns: report.hiz_off_ns,
             source: "calibration-fallback",
@@ -1137,38 +1050,14 @@ mod tests {
             TuneDirective::parse(Some("16,16,nocull,maybe"), None),
             TuneDirective::Auto
         );
-        // Backend & Hi-Z decision helpers (5% hysteresis favoring MDI across {Mdi, Flat, Mesh}).
+        // Backend & Hi-Z decision helpers (5% hysteresis favoring MDI).
+        assert_eq!(choose_backend(Some(950), Some(1_000)), TerrainBackend::Mesh);
+        assert_eq!(choose_backend(Some(951), Some(1_000)), TerrainBackend::Mdi);
         assert_eq!(
-            choose_backend(Some(950), Some(1_000), None),
-            TerrainBackend::Mesh
-        );
-        assert_eq!(
-            choose_backend(Some(951), Some(1_000), None),
+            choose_backend(Some(1_200), Some(1_000)),
             TerrainBackend::Mdi
         );
-        assert_eq!(
-            choose_backend(Some(1_200), Some(1_000), None),
-            TerrainBackend::Mdi
-        );
-        assert_eq!(choose_backend(Some(500), None, None), TerrainBackend::Mdi);
-        // Non-mesh GPU (MDI vs Flat): Flat wins only if >=5% faster than MDI.
-        assert_eq!(
-            choose_backend(None, Some(1_000), Some(950)),
-            TerrainBackend::Flat
-        );
-        assert_eq!(
-            choose_backend(None, Some(1_000), Some(960)),
-            TerrainBackend::Mdi
-        );
-        // 3-way: fastest beating MDI wins.
-        assert_eq!(
-            choose_backend(Some(800), Some(1_000), Some(900)),
-            TerrainBackend::Mesh
-        );
-        assert_eq!(
-            choose_backend(Some(900), Some(1_000), Some(800)),
-            TerrainBackend::Flat
-        );
+        assert_eq!(choose_backend(Some(500), None), TerrainBackend::Mdi);
         assert!(choose_hiz(Some(400), Some(700)));
         assert!(!choose_hiz(Some(700), Some(700)));
         assert!(!choose_hiz(Some(800), Some(700)));
@@ -1204,7 +1093,6 @@ mod tests {
             winner,
             recommended_backend: TerrainBackend::Mesh,
             mdi_baseline_ns: Some(320_000),
-            flat_baseline_ns: Some(360_000),
             hiz_on_ns: Some(410_000),
             hiz_off_ns: Some(390_000),
             calibration_ms: 420,
@@ -1233,6 +1121,16 @@ mod tests {
 
         let loaded = load_cached_profile(&path, &key_a).expect("cache hit");
         assert_eq!(loaded, profile);
+        // A cached "flat" pick from an earlier build is dropped, so it cannot keep a player slow.
+        let cached = fs::read_to_string(&path).unwrap();
+        let flat = cached.replace(
+            r#""recommended_backend": "mesh""#,
+            r#""recommended_backend": "flat""#,
+        );
+        assert_ne!(flat, cached);
+        fs::write(&path, flat).unwrap();
+        assert!(load_cached_profile(&path, &key_a).is_none());
+        fs::write(&path, cached).unwrap();
         assert!(
             load_cached_profile(&path, &key_b).is_none(),
             "mismatched driver_info key must miss"
@@ -1256,12 +1154,12 @@ mod tests {
     const SPRITE_CONSTS: &[(&str, f64)] = &[("SPRITE_ARRAYS", 1.0), ("SPRITE_SPLIT", 2048.0)];
     const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
-    fn baseline_pipelines(
+    fn baseline_pipeline(
         device: &wgpu::Device,
         g0: &wgpu::BindGroupLayout,
         g1: &wgpu::BindGroupLayout,
-        [shader_label, layout_label, mdi_label, flat_label]: [&str; 4],
-    ) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+        [shader_label, layout_label, mdi_label]: [&str; 3],
+    ) -> wgpu::RenderPipeline {
         let terrain_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(shader_label),
             source: wgpu::ShaderSource::Wgsl(crate::gfx::terrain_shader().into()),
@@ -1285,53 +1183,47 @@ mod tests {
                 attributes: &origin_attr,
             }),
         ];
-        let make_baseline =
-            |label: &str, vs: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&mdi_layout),
-                    vertex: wgpu::VertexState {
-                        module: &terrain_mod,
-                        entry_point: Some(vs),
-                        compilation_options: wgpu::PipelineCompilationOptions {
-                            constants: &plain_consts,
-                            ..Default::default()
-                        },
-                        buffers,
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &terrain_mod,
-                        entry_point: Some("fs_opaque"),
-                        compilation_options: wgpu::PipelineCompilationOptions {
-                            constants: &plain_consts,
-                            ..Default::default()
-                        },
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: COLOR_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: wgpu::PrimitiveState {
-                        topology: wgpu::PrimitiveTopology::TriangleList,
-                        cull_mode: Some(wgpu::Face::Back),
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: wgpu::TextureFormat::Depth32Float,
-                        depth_write_enabled: Some(true),
-                        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            };
-        let mdi_pipeline = make_baseline(mdi_label, "vs_section_opaque", &mdi_buffers);
-        let flat_pipeline = make_baseline(flat_label, "vs_section_flat_opaque", &[]);
-        (mdi_pipeline, flat_pipeline)
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(mdi_label),
+            layout: Some(&mdi_layout),
+            vertex: wgpu::VertexState {
+                module: &terrain_mod,
+                entry_point: Some("vs_section_opaque"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &plain_consts,
+                    ..Default::default()
+                },
+                buffers: &mdi_buffers,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &terrain_mod,
+                entry_point: Some("fs_opaque"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &plain_consts,
+                    ..Default::default()
+                },
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: COLOR_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
     }
 
     #[test]
@@ -1373,7 +1265,7 @@ mod tests {
         let g1 = super::super::mesh_shader::group1_layout(&device);
         let dir = tempfile::tempdir().expect("tempdir");
         let cache_path = dir.path().join("mesh-shader-tune.json");
-        let (mdi_pipeline, flat_pipeline) = baseline_pipelines(
+        let mdi_pipeline = baseline_pipeline(
             &device,
             &g0,
             &g1,
@@ -1381,7 +1273,6 @@ mod tests {
                 "Mesh autotune test terrain shader",
                 "Mesh autotune test MDI layout",
                 "Mesh autotune test per-section MDI pipeline",
-                "Mesh autotune test Flat pipeline",
             ],
         );
         let mut cull = crate::gfx::cull::Cull::new(
@@ -1400,7 +1291,6 @@ mod tests {
             &g0,
             &g1,
             Some(&mdi_pipeline),
-            Some(&flat_pipeline),
             multi_draw,
             cull.as_mut(),
             (COLOR_FORMAT, false),
@@ -1422,11 +1312,6 @@ mod tests {
             "per-section MDI baseline must report non-zero GPU time: {:?}",
             first.mdi_baseline_ns
         );
-        assert!(
-            first.flat_baseline_ns.is_some_and(|ns| ns > 0),
-            "Flat baseline must report non-zero GPU time: {:?}",
-            first.flat_baseline_ns
-        );
         if cull.is_some() {
             assert!(
                 first.hiz_on_ns.is_some_and(|ns| ns > 0)
@@ -1439,13 +1324,12 @@ mod tests {
         assert!(cache_path.exists());
         eprintln!(
             "[mesh_autotune_gpu] adapter={} calibration_ms={} winner={} backend={} \
-             mdi_ns={:?} flat_ns={:?} hiz_on_ns={:?} hiz_off_ns={:?} candidates={:?}",
+             mdi_ns={:?} hiz_on_ns={:?} hiz_off_ns={:?} candidates={:?}",
             info.name,
             first.calibration_ms,
             first.config.tag(),
             first.recommended_backend.as_str(),
             first.mdi_baseline_ns,
-            first.flat_baseline_ns,
             first.hiz_on_ns,
             first.hiz_off_ns,
             first
@@ -1462,7 +1346,6 @@ mod tests {
             &g0,
             &g1,
             Some(&mdi_pipeline),
-            Some(&flat_pipeline),
             multi_draw,
             cull.as_mut(),
             (COLOR_FORMAT, false),
@@ -1475,147 +1358,8 @@ mod tests {
         assert_eq!(second.config, first.config);
         assert_eq!(second.recommended_backend, first.recommended_backend);
         assert_eq!(second.mdi_baseline_ns, first.mdi_baseline_ns);
-        assert_eq!(second.flat_baseline_ns, first.flat_baseline_ns);
         assert_eq!(second.hiz_on_ns, first.hiz_on_ns);
         assert_eq!(second.hiz_off_ns, first.hiz_off_ns);
-    }
-
-    #[test]
-    fn mdi_vs_flat_autotune_without_mesh_shader_feature() {
-        let _guard = crate::gfx::test_gpu::lock();
-        let Some(adapter) = crate::gfx::test_gpu::adapter() else {
-            return;
-        };
-        let offered = adapter.features();
-        if !offered.contains(wgpu::Features::TIMESTAMP_QUERY) {
-            crate::gfx::test_gpu::skip_or_fail("adapter lacks TIMESTAMP_QUERY");
-            return;
-        }
-        // Deliberately open a device WITHOUT `EXPERIMENTAL_MESH_SHADER` to exercise the
-        // default/non-mesh solid-terrain autotune path (`MDI` vs `Flat`).
-        let features = wgpu::Features::TIMESTAMP_QUERY
-            | (offered
-                & (wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
-                    | wgpu::Features::INDIRECT_FIRST_INSTANCE
-                    | wgpu::Features::PIPELINE_CACHE));
-        let Some((device, queue)) = crate::gfx::test_gpu::request_device(
-            &adapter,
-            &wgpu::DeviceDescriptor {
-                label: Some("Non-mesh autotune GPU test"),
-                required_features: features,
-                required_limits: adapter.limits(),
-                ..Default::default()
-            },
-        ) else {
-            return;
-        };
-        assert!(
-            !device
-                .features()
-                .contains(super::super::mesh_shader::MESH_SHADER)
-        );
-
-        let info = adapter.get_info();
-        let g0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Non-mesh autotune group 0"),
-            entries: &crate::gfx::native_material::terrain_entries(),
-        });
-        let g1 = {
-            let entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
-                binding,
-                visibility,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            };
-            let vc = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::COMPUTE;
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Non-mesh autotune group 1"),
-                entries: &[
-                    entry(0, vc),
-                    entry(1, vc),
-                    entry(crate::gfx::flat::ARENA_BINDING, wgpu::ShaderStages::VERTEX),
-                ],
-            })
-        };
-        let dir = tempfile::tempdir().expect("tempdir");
-        let cache_path = dir.path().join("mesh-shader-tune.json");
-        let (mdi_pipeline, flat_pipeline) = baseline_pipelines(
-            &device,
-            &g0,
-            &g1,
-            [
-                "Non-mesh autotune test terrain shader",
-                "Non-mesh autotune test MDI layout",
-                "Non-mesh autotune per-section MDI pipeline",
-                "Non-mesh autotune Flat pipeline",
-            ],
-        );
-
-        let multi_draw = device
-            .features()
-            .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
-        let first = resolve_mesh_tune(
-            &device,
-            &queue,
-            &info,
-            &g0,
-            &g1,
-            Some(&mdi_pipeline),
-            Some(&flat_pipeline),
-            multi_draw,
-            None,
-            (COLOR_FORMAT, false),
-            SPRITE_CONSTS,
-            &cache_path,
-            TuneDirective::Auto,
-        )
-        .expect("calibrated non-mesh tune outcome");
-        assert_eq!(first.source, "calibrated");
-        assert!(
-            first.candidates.is_empty(),
-            "non-mesh device must skip mesh candidates"
-        );
-        assert!(first.mdi_baseline_ns.is_some_and(|ns| ns > 0));
-        assert!(first.flat_baseline_ns.is_some_and(|ns| ns > 0));
-        assert_ne!(
-            first.recommended_backend,
-            TerrainBackend::Mesh,
-            "non-mesh device must recommend MDI or Flat, never Mesh"
-        );
-        assert!(first.hiz_on_ns.is_none() && first.hiz_off_ns.is_none());
-        eprintln!(
-            "[mesh_autotune_nomesh_gpu] adapter={} calibration_ms={} backend={} mdi_ns={:?} flat_ns={:?}",
-            info.name,
-            first.calibration_ms,
-            first.recommended_backend.as_str(),
-            first.mdi_baseline_ns,
-            first.flat_baseline_ns,
-        );
-
-        let second = resolve_mesh_tune(
-            &device,
-            &queue,
-            &info,
-            &g0,
-            &g1,
-            Some(&mdi_pipeline),
-            Some(&flat_pipeline),
-            multi_draw,
-            None,
-            (COLOR_FORMAT, false),
-            SPRITE_CONSTS,
-            &cache_path,
-            TuneDirective::Auto,
-        )
-        .expect("cached non-mesh tune outcome");
-        assert_eq!(second.source, "cache-hit");
-        assert_eq!(second.recommended_backend, first.recommended_backend);
-        assert_eq!(second.mdi_baseline_ns, first.mdi_baseline_ns);
-        assert_eq!(second.flat_baseline_ns, first.flat_baseline_ns);
     }
 
     #[test]
@@ -1692,8 +1436,8 @@ mod tests {
             ..MeshTuneConfig::default()
         };
 
-        // Sweep picked A (100ns vs B=105ns); shootout measured A=120ns, Flat=110ns, MDI=130ns.
-        // Auto must keep A as the selected config and pick Flat (not Mesh via B's sweep 105ns).
+        // Sweep picked A (100ns vs B=105ns); shootout measured A=120ns, MDI=130ns.
+        // Auto must keep A as the selected config and pick Mesh by the shootout (not B's sweep).
         let report = BenchmarkReport {
             candidates: vec![
                 CandidateTiming {
@@ -1711,17 +1455,16 @@ mod tests {
             }),
             shootout_complete: true,
             mdi_baseline_ns: Some(130),
-            flat_baseline_ns: Some(110),
             hiz_on_ns: Some(90),
             hiz_off_ns: Some(100),
         };
-        let decision = resolve_report_decision(&report, true, true, true);
+        let decision = resolve_report_decision(&report, true);
         assert_eq!(decision.selected_mesh_cfg, Some(cfg_a));
         assert_eq!(decision.mesh_shootout_ns, Some(120));
-        assert_eq!(decision.recommended_backend, TerrainBackend::Flat);
+        assert_eq!(decision.recommended_backend, TerrainBackend::Mesh);
         assert!(decision.comparison_complete);
 
-        // Deadline expired after MDI + Flat slots before Mesh ran: sweep config stays available,
+        // Deadline expired after the MDI slots before Mesh ran: sweep config stays available,
         // but comparison is incomplete so the backend decision must not be cached.
         let incomplete = BenchmarkReport {
             candidates: vec![CandidateTiming {
@@ -1731,29 +1474,13 @@ mod tests {
             mesh_shootout: None,
             shootout_complete: false,
             mdi_baseline_ns: Some(130),
-            flat_baseline_ns: Some(110),
             hiz_on_ns: None,
             hiz_off_ns: None,
         };
-        let inc_decision = resolve_report_decision(&incomplete, true, true, true);
+        let inc_decision = resolve_report_decision(&incomplete, true);
         assert_eq!(inc_decision.selected_mesh_cfg, Some(cfg_a));
         assert_eq!(inc_decision.mesh_shootout_ns, None);
-        assert_eq!(inc_decision.recommended_backend, TerrainBackend::Flat);
+        assert_eq!(inc_decision.recommended_backend, TerrainBackend::Mdi);
         assert!(!inc_decision.comparison_complete);
-
-        // Non-mesh GPU: requires only MDI + Flat and completed shootout.
-        let non_mesh = BenchmarkReport {
-            candidates: Vec::new(),
-            mesh_shootout: None,
-            shootout_complete: true,
-            mdi_baseline_ns: Some(130),
-            flat_baseline_ns: Some(110),
-            hiz_on_ns: None,
-            hiz_off_ns: None,
-        };
-        let nm_decision = resolve_report_decision(&non_mesh, false, true, true);
-        assert_eq!(nm_decision.selected_mesh_cfg, None);
-        assert_eq!(nm_decision.recommended_backend, TerrainBackend::Flat);
-        assert!(nm_decision.comparison_complete);
     }
 }

@@ -4,10 +4,10 @@
 //! 1. **Pre-compilation & steady-clock warmup:** All pruned mesh-shader candidate pipelines are
 //!    compiled up front before any GPU clock warmup or timing begins, preventing CPU compilation
 //!    gaps from letting GPU boost clocks drop between candidates.
-//! 2. **Far-render-distance scaling & 3x3 Latin-square shootout:** Measures `{MDI, Flat, Mesh}`
+//! 2. **Far-render-distance scaling & alternating shootout:** Measures `{MDI, Mesh}`
 //!    on a shared 256-section, variable-density (~246k quads / 3,840 meshlets) multi-distance
-//!    scene spanning near/mid/far terrain bands at up to 1080p, using a balanced 3x3 Latin-square
-//!    order so every backend runs 1st, 2nd, and 3rd exactly once at steady boost clocks.
+//!    scene spanning near/mid/far terrain bands at up to 1080p, alternating which of the
+//!    two goes first, at steady boost clocks.
 
 use std::time::Instant;
 
@@ -16,7 +16,7 @@ use super::{BenchmarkReport, CALIBRATION_TIMEOUT, CandidateTiming, MeshTuneConfi
 const WARMUP_ITERS: usize = 2;
 const TIMED_ITERS: usize = 6;
 /// Number of sections in the far-RD scaling fixture (16x larger draw count than the old 24-section
-/// micro-fixture so MDI draw-call overhead, Flat index-buffer streaming, and Meshlet packing all
+/// micro-fixture so MDI draw-call overhead and Meshlet packing
 /// scale realistically).
 pub(super) const BENCH_SECTIONS: usize = 256;
 /// Realistic per-section quad counts cycling sparse to dense (all exact multiples of 64 quads = 1
@@ -31,7 +31,6 @@ pub(super) struct BenchRequest<'a> {
     pub group0: &'a wgpu::BindGroupLayout,
     pub group1: &'a wgpu::BindGroupLayout,
     pub mdi_pipeline: Option<&'a wgpu::RenderPipeline>,
-    pub flat_pipeline: Option<&'a wgpu::RenderPipeline>,
     pub multi_draw: bool,
     pub cull: Option<&'a mut crate::gfx::cull::Cull>,
     pub color_cfg: (wgpu::TextureFormat, bool),
@@ -39,7 +38,7 @@ pub(super) struct BenchRequest<'a> {
     pub candidates: &'a [MeshTuneConfig],
 }
 
-/// Synthetic multi-distance packed terrain fixture shared across MDI, Flat, and Mesh runs.
+/// Synthetic multi-distance packed terrain fixture shared across MDI and Mesh runs.
 struct BenchScene {
     width: u32,
     height: u32,
@@ -76,13 +75,6 @@ struct MdiResources<'a> {
     sec_index_buf: wgpu::Buffer,
     indirect_buf: Option<wgpu::Buffer>,
     draw_args: Vec<(u32, i32, u32)>,
-}
-
-struct FlatResources<'a> {
-    pipeline: &'a wgpu::RenderPipeline,
-    index_buf: wgpu::Buffer,
-    index_count: u32,
-    base_vertex: i32,
 }
 
 /// Computes the deterministic per-section quad count for `sec`.
@@ -689,32 +681,6 @@ fn build_mdi_resources<'a>(req: &BenchRequest<'a>, scene: &BenchScene) -> Option
     })
 }
 
-fn build_flat_resources<'a>(
-    req: &BenchRequest<'a>,
-    scene: &BenchScene,
-) -> Option<FlatResources<'a>> {
-    let pipeline = req.flat_pipeline?;
-    let mut indices: Vec<u32> = Vec::with_capacity(scene.total_quads * 6);
-    for q in 0..scene.total_quads as u32 {
-        let v = q * 4;
-        indices.extend_from_slice(&[v, v + 1, v + 2, v + 2, v + 3, v]);
-    }
-    let index_buf = req.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("Mesh autotune Flat indices"),
-        size: (indices.len() * std::mem::size_of::<u32>()) as u64,
-        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    req.queue
-        .write_buffer(&index_buf, 0, bytemuck::cast_slice(&indices));
-    Some(FlatResources {
-        pipeline,
-        index_buf,
-        index_count: indices.len() as u32,
-        base_vertex: crate::mesher::packed::PACKED_BASE as i32,
-    })
-}
-
 fn draw_mesh_pass(
     encoder: &mut wgpu::CommandEncoder,
     scene: &BenchScene,
@@ -794,42 +760,6 @@ fn draw_mdi_pass(
     }
 }
 
-fn draw_flat_pass(
-    encoder: &mut wgpu::CommandEncoder,
-    scene: &BenchScene,
-    flat: &FlatResources<'_>,
-    ts_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
-) {
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("Mesh autotune Flat pass"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &scene.color_view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: &scene.depth_view,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(0.0),
-                store: wgpu::StoreOp::Store,
-            }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: ts_writes,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    pass.set_pipeline(flat.pipeline);
-    pass.set_bind_group(0, &scene.group0_bg, &[]);
-    pass.set_bind_group(1, &scene.group1_bg, &[]);
-    pass.set_index_buffer(flat.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..flat.index_count, flat.base_vertex, 0..1);
-}
-
 /// Wakes GPU boost clocks (holding sustained GPU work for ~120 ms so dynamic P-states settle)
 /// and primes the timestamp query pool before any timed passes run.
 fn warm_gpu_clocks(
@@ -839,7 +769,6 @@ fn warm_gpu_clocks(
     ring: &TimestampRing,
     first_mesh: Option<&CompiledMeshCandidate>,
     mdi: Option<&MdiResources<'_>>,
-    flat: Option<&FlatResources<'_>>,
     deadline: Instant,
 ) -> bool {
     const MIN_RAMP_TIME: std::time::Duration = std::time::Duration::from_millis(120);
@@ -860,8 +789,6 @@ fn warm_gpu_clocks(
                 draw_mesh_pass(&mut enc, scene, m, dummy_ts);
             } else if let Some(d) = mdi {
                 draw_mdi_pass(&mut enc, scene, d, dummy_ts);
-            } else if let Some(f) = flat {
-                draw_flat_pass(&mut enc, scene, f, dummy_ts);
             } else {
                 return true;
             }
@@ -924,11 +851,10 @@ where
 #[derive(Clone, Copy)]
 enum ShootoutSlot {
     Mdi,
-    Flat,
     Mesh,
 }
 
-/// Runs the on-device far-RD scaling benchmark across pruned mesh-shader candidates, MDI, Flat,
+/// Runs the on-device far-RD scaling benchmark across pruned mesh-shader candidates, MDI,
 /// and two-phase Mesh Hi-Z occlusion under a single shared wall-clock deadline.
 pub(super) fn benchmark_candidates(req: BenchRequest<'_>) -> BenchmarkReport {
     let device = req.device;
@@ -968,11 +894,10 @@ pub(super) fn benchmark_candidates(req: BenchRequest<'_>) -> BenchmarkReport {
         ts_period,
     };
 
-    // 1. Pre-compile ALL candidate mesh pipelines and prepare MDI/Flat buffers BEFORE warming
+    // 1. Pre-compile ALL candidate mesh pipelines and prepare MDI buffers BEFORE warming
     //    GPU clocks so no CPU shader compilation stalls occur between timed runs.
     let compiled = compile_mesh_candidates(&req, &scene, deadline);
     let mdi = build_mdi_resources(&req, &scene);
-    let flat = build_flat_resources(&req, &scene);
 
     let mut report = BenchmarkReport {
         candidates: Vec::with_capacity(compiled.len()),
@@ -986,7 +911,6 @@ pub(super) fn benchmark_candidates(req: BenchRequest<'_>) -> BenchmarkReport {
         &ring,
         compiled.first(),
         mdi.as_ref(),
-        flat.as_ref(),
         deadline,
     ) {
         log::warn!(
@@ -1033,24 +957,19 @@ pub(super) fn benchmark_candidates(req: BenchRequest<'_>) -> BenchmarkReport {
         record_candidate0_retry(&mut report.candidates, cand0.cfg, warm_ns, &mut best_idx);
     }
 
-    // 3. Balanced 3x3 Latin-square backend shootout on the exact same 256-section far-RD scene
-    //    so every backend runs 1st, 2nd, and 3rd exactly once at steady boost clocks.
+    // 3. Backend shootout on the exact same 256-section far-RD scene, at steady boost clocks.
     let best_cand = best_idx.map(|(idx, _)| &compiled[idx]);
     let mut mdi_samples: Vec<u64> = Vec::with_capacity(TIMED_ITERS * 3);
-    let mut flat_samples: Vec<u64> = Vec::with_capacity(TIMED_ITERS * 3);
     let mut mesh_samples: Vec<u64> = Vec::with_capacity(TIMED_ITERS * 3);
     let mut shootout_complete = true;
 
     let order = [
         ShootoutSlot::Mdi,
-        ShootoutSlot::Flat,
         ShootoutSlot::Mesh,
-        ShootoutSlot::Flat,
         ShootoutSlot::Mesh,
         ShootoutSlot::Mdi,
         ShootoutSlot::Mesh,
         ShootoutSlot::Mdi,
-        ShootoutSlot::Flat,
     ];
     for slot in order {
         if Instant::now() >= deadline {
@@ -1072,20 +991,6 @@ pub(super) fn benchmark_candidates(req: BenchRequest<'_>) -> BenchmarkReport {
                     mdi_samples.extend(s);
                 }
             }
-            ShootoutSlot::Flat => {
-                if let Some(ref flat_res) = flat
-                    && let Some(s) = time_pass_samples(
-                        device,
-                        queue,
-                        &ring,
-                        deadline,
-                        "flat-shootout",
-                        |enc, ts| draw_flat_pass(enc, &scene, flat_res, ts),
-                    )
-                {
-                    flat_samples.extend(s);
-                }
-            }
             ShootoutSlot::Mesh => {
                 if let Some(cand) = best_cand
                     && let Some(s) = time_pass_samples(
@@ -1105,7 +1010,6 @@ pub(super) fn benchmark_candidates(req: BenchRequest<'_>) -> BenchmarkReport {
 
     report.shootout_complete = shootout_complete;
     report.mdi_baseline_ns = median_u64(&mut mdi_samples);
-    report.flat_baseline_ns = median_u64(&mut flat_samples);
     report.mesh_shootout = best_cand.and_then(|cand| {
         median_u64(&mut mesh_samples).map(|median_gpu_ns| CandidateTiming {
             config: cand.cfg,

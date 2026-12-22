@@ -795,8 +795,8 @@ pub fn gpu_culling_lost() -> bool {
 /// Applies at the next start (`HORIZON_MESH_SHADER` overrides when set).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TerrainPipelineMode {
-    /// Benchmarked on-device at startup: picks the fastest solid-terrain backend for this GPU
-    /// across MDI, Flat, and (when offered) Mesh Shaders, and caches the profile on disk.
+    /// MDI, or Mesh Shaders where the adapter has them and a startup benchmark (cached on disk)
+    /// finds them faster. Never `Flat` for every frame.
     #[default]
     Auto,
     /// Standard per-section multi-draw indirect (MDI) terrain pipeline.
@@ -808,7 +808,7 @@ pub enum TerrainPipelineMode {
 }
 impl TerrainPipelineMode {
     pub const ALL: [Self; 4] = [Self::Auto, Self::Mdi, Self::Flat, Self::Mesh];
-    /// Choices offered on adapters without hardware mesh shaders (still supports Auto MDI vs Flat).
+    /// Choices offered on adapters without hardware mesh shaders (Auto is then MDI).
     pub const WITHOUT_MESH: [Self; 3] = [Self::Auto, Self::Mdi, Self::Flat];
     /// Choices offered on adapters with mesh shaders but without Flat storage-buffer support.
     pub const WITHOUT_FLAT: [Self; 3] = [Self::Auto, Self::Mdi, Self::Mesh];

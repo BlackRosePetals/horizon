@@ -473,7 +473,7 @@
   "Threads that generate, light and mesh chunks. Next start.": "Threads that generate, light and mesh chunks. Next start.",
   "Vulkan, then DirectX 12 (Windows) or OpenGL (Linux) where it fails. Next start.": "Vulkan, then DirectX 12 (Windows) or OpenGL (Linux) where it fails. Next start.",
   "Solid terrain draw path: Auto picks the fastest on your GPU. Next start.": "Solid terrain draw path: Auto picks the fastest on your GPU. Next start.",
-  "Auto: benchmarks MDI, Flat, and Mesh Shaders (when supported) on your GPU. Next start.": "Auto: benchmarks MDI, Flat, and Mesh Shaders (when supported) on your GPU. Next start.",
+  "Auto: MDI, or Mesh Shaders where they are faster on your GPU. Next start.": "Auto: MDI, or Mesh Shaders where they are faster on your GPU. Next start.",
   "Standard per-section multi-draw indirect terrain pipeline. Next start.": "Standard per-section multi-draw indirect terrain pipeline. Next start.",
   "Single-list flat pulled terrain pipeline for tiled GPUs. Next start.": "Single-list flat pulled terrain pipeline for tiled GPUs. Next start.",
   "Hardware mesh-shader terrain pipeline with per-GPU autotuning. Next start.": "Hardware mesh-shader terrain pipeline with per-GPU autotuning. Next start.",

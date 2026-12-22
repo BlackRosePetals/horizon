@@ -821,7 +821,7 @@ fn description(
         (Item::Horizon(H::TerrainPipeline), _) => {
             match displayed_pipeline(s.horizon.terrain_pipeline) {
                 TerrainPipelineMode::Auto => {
-                    "Auto: benchmarks MDI, Flat, and Mesh Shaders (when supported) on your GPU. Next start."
+                    "Auto: MDI, or Mesh Shaders where they are faster on your GPU. Next start."
                 }
                 TerrainPipelineMode::Mdi => {
                     "Standard per-section multi-draw indirect terrain pipeline. Next start."

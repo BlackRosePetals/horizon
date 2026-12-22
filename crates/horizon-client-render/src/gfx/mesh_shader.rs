@@ -1980,7 +1980,6 @@ impl MeshTerrain {
         group0: &wgpu::BindGroupLayout,
         group1: &wgpu::BindGroupLayout,
         mdi_pipeline: Option<&wgpu::RenderPipeline>,
-        flat_pipeline: Option<&wgpu::RenderPipeline>,
         multi_draw: bool,
         mut cull: Option<&mut crate::gfx::cull::Cull>,
         color_cfg: (wgpu::TextureFormat, bool),
@@ -1999,7 +1998,6 @@ impl MeshTerrain {
             group0,
             group1,
             mdi_pipeline,
-            flat_pipeline,
             multi_draw,
             cull.as_deref_mut(),
             color_cfg,
@@ -2009,20 +2007,16 @@ impl MeshTerrain {
         ) else {
             return (None, None);
         };
-        if !on(device) {
-            return (None, Some(outcome.recommended_backend));
-        }
         if mode == Switch::Auto
             && outcome.recommended_backend != super::mesh_autotune::TerrainBackend::Mesh
         {
             log::info!(
-                "Horizon terrain autotune: Auto selected {} for {} ({:?}; mdi={:?}ns, flat={:?}ns); \
+                "Horizon terrain autotune: Auto selected {} for {} ({:?}; mdi={:?}ns); \
                  keeping non-mesh terrain pipeline",
                 outcome.recommended_backend.as_str(),
                 info.name,
                 info.backend,
                 outcome.mdi_baseline_ns,
-                outcome.flat_baseline_ns,
             );
             return (None, Some(outcome.recommended_backend));
         }
