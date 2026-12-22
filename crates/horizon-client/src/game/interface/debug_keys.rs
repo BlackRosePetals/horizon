@@ -1754,7 +1754,7 @@ mod tests {
                 vec![format!("Density {}", samples.get())]
             };
             cache
-                .lines(dim, feet, if present { Some(sample) } else { None })
+                .lines(dim, feet, present.then_some(sample))
                 .and_then(|lines| lines.first().cloned())
         };
         // Standing still draws the first sample again and again.
