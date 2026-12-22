@@ -913,7 +913,7 @@ fn from_tag(saved: &Tag, known: Option<(i32, i32)>) -> Result<Stack> {
         };
         let value = match kind {
             0 => Component::Nbt(value.clone()),
-            1..=3 | 19 | 48 => Component::Int(number(Some(value), 0)),
+            1..=3 | 19 | 47 | 48 => Component::Int(number(Some(value), 0)),
             4 => Component::Unit,
             6 | 9 => Component::Text(text_component(value)),
             11 => Component::Lore(list(Some(value)).iter().map(text_component).collect()),
@@ -958,7 +958,6 @@ fn from_tag(saved: &Tag, known: Option<(i32, i32)>) -> Result<Stack> {
                     .collect(),
             },
             21 => Component::Bool(d::as_bool(Some(value), false)),
-            47 => Component::Int(number(Some(value), 0)),
             49 => {
                 let mut value = value.clone();
                 if let Tag::Compound(entries) = &mut value {
