@@ -1430,10 +1430,8 @@ impl Game<'_> {
         let button = if self.pad_synthetic_input() {
             if self.pad.menu.held[1] {
                 Some(MouseButton::Right)
-            } else if self.pad.menu.held[0] {
-                Some(MouseButton::Left)
             } else {
-                None
+                self.pad.menu.held[0].then_some(MouseButton::Left)
             }
         } else {
             self.drag_button
