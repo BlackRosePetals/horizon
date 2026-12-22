@@ -2635,13 +2635,12 @@ pub fn fits_with_game<'a>(
     for m in &target.macros {
         public_paths.insert(&m.id, &m.paths);
     }
-    let entries: Vec<&Entry> = entries.into_iter().collect();
     // What each trait a member is reached from leads to in the target, along references built
     // once: a table's `reached_from` strings are many and its own, the surface's size is not.
     let refs = target.refs(true);
     let mut leads: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     let mut misfits = Vec::new();
-    for entry in &entries {
+    for entry in entries {
         let id = entry.id.as_str();
         let mut misfit = |change| {
             misfits.push(Misfit {
