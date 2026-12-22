@@ -1,0 +1,2 @@
+# The server-host enchantment test boots a client Game with prepared resources.
+horizon-client game::native_hooks::enchantments::tests::server_enchantment_facts_match_vanilla lib daily resources
