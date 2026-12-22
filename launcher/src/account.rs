@@ -1084,6 +1084,11 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, key: &str) -> Result<(), String>;
     /// False for memory: secrets are gone when the launcher closes.
     fn persistent(&self) -> bool;
+    /// Whether `error`, from a call here, only says the answer is still to come (an unlock prompt
+    /// left open), not that the store refused.
+    fn still_waiting(&self, _error: &str) -> bool {
+        false
+    }
     /// A shared lock for read/renew/write operations; memory stores need only the process lock.
     fn lock_file(&self) -> Option<PathBuf> {
         None
@@ -1148,12 +1153,35 @@ struct Call<T> {
 /// A keyring whose calls give up after `wait` (#12179): a Secret Service that never answers (a
 /// stuck KWallet or GNOME Keyring daemon) otherwise holds the account lock forever, and Play stays
 /// on "Starting…" with nothing said. Each call runs on a thread of its own; one given up on keeps
-/// running there, and while it does, later calls fail at once instead of piling up behind it.
+/// running there, and while it does, later calls fail at once instead of piling up behind it. Once it
+/// ends, the keyring is asked again.
 pub struct Bounded {
     keyring: std::sync::Arc<dyn SecretStore>,
     wait: Duration,
-    /// Calls given up on that haven't come back yet.
-    stuck: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    calls: std::sync::Arc<Mutex<Calls>>,
+    /// Where a wallet's late answers are counted ([`Self::wallet`]).
+    late_answers: Option<&'static std::sync::atomic::AtomicU64>,
+}
+
+/// The calls of a [`Bounded`] keyring that haven't ended.
+#[derive(Default)]
+struct Calls {
+    running: usize,
+    /// Those of them given up on.
+    stuck: usize,
+    /// A call given up on has answered since the last time none was running.
+    answered_late: bool,
+    /// What a call given up on was refused with, until the next call says it.
+    refused_late: Option<String>,
+}
+
+/// How often the Linux wallet answered after the launcher had given up on it ([`Bounded::wallet`]).
+static WALLET_LATE_ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How often the player's wallet was unlocked after the launcher had given up on it: the window
+/// reads the sign-ins again when it grows. Always 0 on macOS and Windows.
+pub fn late_answers() -> u64 {
+    WALLET_LATE_ANSWERS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 impl Bounded {
@@ -1161,7 +1189,23 @@ impl Bounded {
         Self {
             keyring: std::sync::Arc::new(keyring),
             wait,
-            stuck: Default::default(),
+            calls: Default::default(),
+            late_answers: None,
+        }
+    }
+
+    /// A wallet the player unlocks once for everything in it (the Secret Service). `late_answers`
+    /// grows when it answered a call given up on, but only once no call is waiting any more, so what
+    /// is read again then finds it answering. A late refusal (the prompt dismissed) isn't counted,
+    /// even beside an answer, and the next call gets it instead of another prompt.
+    pub fn wallet(
+        keyring: impl SecretStore + 'static,
+        wait: Duration,
+        late_answers: &'static std::sync::atomic::AtomicU64,
+    ) -> Self {
+        Self {
+            late_answers: Some(late_answers),
+            ..Self::new(keyring, wait)
         }
     }
 
@@ -1169,14 +1213,21 @@ impl Bounded {
         &self,
         f: impl FnOnce(&dyn SecretStore) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
-        use std::sync::atomic::Ordering::SeqCst;
         let no_answer = || {
             let said = keyring_no_answer(self.wait);
             log_line(format_args!("Horizon: {said}"));
             Err(said)
         };
-        if self.stuck.load(SeqCst) > 0 {
-            return no_answer();
+        {
+            let mut calls = self.calls.lock().unwrap_or_else(|e| e.into_inner());
+            if calls.stuck > 0 {
+                drop(calls);
+                return no_answer();
+            }
+            if let Some(refused) = calls.refused_late.take() {
+                return Err(refused);
+            }
+            calls.running += 1;
         }
         let call = std::sync::Arc::new((
             Mutex::new(Call::<Result<T, String>> {
@@ -1185,21 +1236,39 @@ impl Bounded {
             }),
             std::sync::Condvar::new(),
         ));
-        let (keyring, stuck, theirs) = (self.keyring.clone(), self.stuck.clone(), call.clone());
+        let (keyring, theirs) = (self.keyring.clone(), call.clone());
+        let (calls, late_answers) = (self.calls.clone(), self.late_answers);
         let spawned = std::thread::Builder::new()
             .name("keyring".into())
             .spawn(move || {
                 let answer = f(keyring.as_ref());
                 let (slot, done) = &*theirs;
                 let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+                let mut calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+                calls.running -= 1;
                 if slot.gave_up {
-                    stuck.fetch_sub(1, SeqCst);
+                    calls.stuck -= 1;
+                    if late_answers.is_some() {
+                        match answer {
+                            Ok(_) => calls.answered_late = true,
+                            Err(why) => _ = calls.refused_late.get_or_insert(why),
+                        }
+                    }
                 } else {
                     slot.answer = Some(answer);
                     done.notify_one();
                 }
+                if calls.running == 0
+                    && std::mem::take(&mut calls.answered_late)
+                    && calls.refused_late.is_none()
+                {
+                    if let Some(late_answers) = late_answers {
+                        late_answers.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
             });
         if let Err(e) = spawned {
+            self.calls.lock().unwrap_or_else(|e| e.into_inner()).running -= 1;
             return Err(e.to_string());
         }
         let (slot, done) = &*call;
@@ -1212,7 +1281,7 @@ impl Bounded {
         }
         // Under the call's lock: the thread, when it ends, sees this and counts itself back.
         slot.gave_up = true;
-        self.stuck.fetch_add(1, SeqCst);
+        self.calls.lock().unwrap_or_else(|e| e.into_inner()).stuck += 1;
         drop(slot);
         no_answer()
     }
@@ -1233,6 +1302,9 @@ impl SecretStore for Bounded {
     }
     fn persistent(&self) -> bool {
         self.keyring.persistent()
+    }
+    fn still_waiting(&self, error: &str) -> bool {
+        error == keyring_no_answer(self.wait)
     }
     fn lock_file(&self) -> Option<PathBuf> {
         self.keyring.lock_file()
@@ -1938,8 +2010,9 @@ const KEYCHAIN_AWAY: &str =
 /// never puts back a secret another process renewed or signed out since; only keychain writes wait
 /// on a prompt, as they would on the keychain itself. A file entry is only removed if it still holds
 /// what was read before the keychain call, so another process's newer write stays. And once the
-/// keychain refuses or doesn't answer, this run stops asking it (no prompt after a dismissed
-/// prompt), until another process hands it a secret this run saw in the file.
+/// keychain refuses, this run stops asking it (no prompt after a dismissed prompt), until another
+/// process hands it a secret this run saw in the file. One that hasn't answered yet (a wallet still
+/// waiting for its password) is asked again once it has.
 pub struct Layered {
     keychain: Box<dyn SecretStore>,
     file: FileStore,
@@ -2001,7 +2074,7 @@ impl Layered {
         self.away.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Asks the keychain unless it was away; an error means it is away for the rest of the run.
+    /// Asks the keychain unless it was away; a refusal means it is away for the rest of the run.
     fn ask<T>(
         &self,
         call: impl FnOnce(&dyn SecretStore) -> Result<T, String>,
@@ -2010,7 +2083,7 @@ impl Layered {
             return Err(KEYCHAIN_AWAY.into());
         }
         let answer = call(self.keychain.as_ref());
-        if answer.is_err() {
+        if matches!(&answer, Err(why) if !self.keychain.still_waiting(why)) {
             self.away.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         answer
@@ -2139,7 +2212,11 @@ pub fn store() -> &'static dyn SecretStore {
             #[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd")))]
             if std::env::var_os("HORIZON_NO_KEYCHAIN").is_none() {
                 return Box::new(Layered::new(
-                    Box::new(Bounded::new(SystemStore, KEYCHAIN_WAIT)),
+                    Box::new(Bounded::wallet(
+                        SystemStore,
+                        KEYCHAIN_WAIT,
+                        &WALLET_LATE_ANSWERS,
+                    )),
                     FileStore::launcher(),
                 ));
             }

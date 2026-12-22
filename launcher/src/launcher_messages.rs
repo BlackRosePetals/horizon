@@ -19,6 +19,7 @@ impl Launcher {
             self.native_answers = answers;
             changed = true;
         }
+        self.read_after_late_keychain();
         self.perf.tick();
         match self.bench.as_mut().map(|b| b.tick(&self.perf)) {
             Some(perf::Step::Go(page)) => {

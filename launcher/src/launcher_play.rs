@@ -1006,6 +1006,30 @@ impl Launcher {
         Some(self.auth_next)
     }
 
+    /// Asks the keychain whether an account here owns the game. It can block (D-Bus), so not on
+    /// this thread.
+    pub(crate) fn read_owner(&self) {
+        let tx = self.tx.clone();
+        let accounts = self.accounts.clone();
+        std::thread::spawn(move || {
+            let store = account::store();
+            let _ = tx.send(Msg::Keychain(account::no_keychain()));
+            let _ = tx.send(Msg::Owner(accounts.has_owner(store)));
+        });
+    }
+
+    /// The keychain answered after the launcher had given up on it (a wallet unlocked later than
+    /// [`account::KEYCHAIN_WAIT`]): the sign-ins it couldn't read are read again, without a restart.
+    /// Once a run, so a keychain that asks for every read can't keep the player in a loop.
+    pub(crate) fn read_after_late_keychain(&mut self) {
+        if self.late_keychain_read || account::late_answers() == 0 || !self.auth_busy.is_empty() {
+            return;
+        }
+        self.late_keychain_read = true;
+        self.read_owner();
+        self.load_auth_statuses(true);
+    }
+
     /// Only workers read the keychain or contact authentication services. Cached public status
     /// keeps drawing independent of keychain prompts, network timeouts and refresh operations.
     /// `renew_due`: renew a token with less than [`account::RENEW_AHEAD`] left, ahead of Play.

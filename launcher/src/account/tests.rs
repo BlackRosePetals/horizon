@@ -2128,7 +2128,10 @@ fn a_keyring_that_never_answers_ends_play_with_what_is_wrong() {
     let status = checking.join().unwrap();
     assert_eq!(status.state, session::State::Retry);
     // Not "sign in with an account that owns Minecraft": the player is signed in.
-    let said = format!("Can't read Notch's sign-in: {KEYCHAIN_AWAY}");
+    let said = format!(
+        "Can't read Notch's sign-in: {}",
+        keyring_no_answer(SILENT_WAIT)
+    );
     assert_eq!(refused.keyring.as_deref(), Some(said.as_str()));
     assert_eq!(
         (refused.to_string(), refused.in_window()),
@@ -2190,6 +2193,193 @@ fn a_keyring_given_up_on_is_not_asked_again_until_it_answers() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(keyring.get("A"), Ok(None));
+}
+
+/// What a read of a [`SecretStore`] ends with.
+type Found = Result<Option<String>, String>;
+
+/// A wallet that holds each read until the test answers it.
+#[derive(Default)]
+struct Prompts {
+    waiting: Mutex<HashMap<String, std::sync::mpsc::Sender<Found>>>,
+    asked: std::sync::atomic::AtomicUsize,
+    /// Answers every read at once.
+    open: std::sync::atomic::AtomicBool,
+}
+
+impl Prompts {
+    fn answer(&self, key: &str, answer: Found) {
+        let read = self.waiting.lock().unwrap().remove(key).unwrap();
+        read.send(answer).unwrap();
+    }
+    fn asked(&self) -> usize {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+struct SharedPrompts(Arc<Prompts>);
+
+impl SecretStore for SharedPrompts {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        self.0
+            .asked
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.0.open.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(Some(format!("secret-{key}")));
+        }
+        let (answer, read) = std::sync::mpsc::channel();
+        self.0.waiting.lock().unwrap().insert(key.into(), answer);
+        read.recv().unwrap()
+    }
+    fn set(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn delete(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn persistent(&self) -> bool {
+        true
+    }
+}
+
+/// Waits until `done`, for what a keyring thread does after it got its answer.
+fn until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "never happened: {what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// A launcher whose two reads at the start, of A and B, both wait on the wallet's prompt and were
+/// given up on.
+struct TwoReads {
+    wallet: Arc<Prompts>,
+    calls: Arc<Mutex<Calls>>,
+    late: &'static std::sync::atomic::AtomicU64,
+    run: Layered,
+    path: PathBuf,
+}
+
+impl TwoReads {
+    fn start(name: &str) -> Self {
+        let path = secrets_file(name);
+        let wallet = Arc::new(Prompts::default());
+        let late: &'static _ = Box::leak(Box::default());
+        let bounded = Bounded::wallet(SharedPrompts(wallet.clone()), SILENT_WAIT, late);
+        let calls = bounded.calls.clone();
+        let run = Layered::new(Box::new(bounded), FileStore::new(path.clone()));
+        std::thread::scope(|reads| {
+            for key in ["A", "B"] {
+                let run = &run;
+                reads.spawn(move || {
+                    assert_eq!(run.get(key), Err(keyring_no_answer(SILENT_WAIT)));
+                });
+            }
+        });
+        assert_eq!(wallet.asked(), 2);
+        Self {
+            wallet,
+            calls,
+            late,
+            run,
+            path,
+        }
+    }
+    fn late(&self) -> u64 {
+        self.late.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn answer(&self, key: &str, answer: Found) {
+        let before = self.calls.lock().unwrap().running;
+        self.wallet.answer(key, answer);
+        until("the read ends", || {
+            self.calls.lock().unwrap().running < before
+        });
+    }
+}
+
+#[test]
+fn a_wallet_unlocked_late_is_read_again_once_every_waiting_read_has_ended() {
+    for (first, last) in [("A", "B"), ("B", "A")] {
+        let start = TwoReads::start(&format!("late-{first}"));
+        // Reading again now would only find the other read still waiting.
+        start.answer(first, Ok(Some("a secret".into())));
+        assert_eq!(start.late(), 0, "{last} is still waiting");
+        assert!(start.run.get(first).is_err());
+        start.answer(last, Ok(Some("a secret".into())));
+        assert_eq!(start.late(), 1, "nothing waits any more");
+        start
+            .wallet
+            .open
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        for key in ["A", "B"] {
+            assert_eq!(start.run.get(key), Ok(Some(format!("secret-{key}"))));
+        }
+        // Renewals go to the wallet again, not to the file.
+        start.run.set("A", "renewed").unwrap();
+        assert!(!start.path.exists());
+        assert_eq!(start.late(), 1);
+        remove_secrets_dir(&start.path);
+    }
+}
+
+#[test]
+fn a_prompt_dismissed_late_is_not_shown_again_whatever_else_answered() {
+    let dismissed = || Err("the prompt was dismissed".to_string());
+    for refused_first in [true, false] {
+        let start = TwoReads::start(&format!("dismissed-late-{refused_first}"));
+        if refused_first {
+            start.answer("A", dismissed());
+            start.answer("B", Ok(None));
+        } else {
+            start.answer("B", Ok(None));
+            start.answer("A", dismissed());
+        }
+        assert_eq!(start.late(), 0);
+        assert_eq!(start.run.get("A"), dismissed());
+        assert!(start.run.get("B").is_err());
+        assert_eq!(start.wallet.asked(), 2, "no third prompt");
+        remove_secrets_dir(&start.path);
+    }
+}
+
+#[test]
+fn a_late_answer_waits_for_a_read_not_given_up_on_yet() {
+    let wallet = Arc::new(Prompts::default());
+    let late: &'static std::sync::atomic::AtomicU64 = Box::leak(Box::default());
+    let count = || late.load(std::sync::atomic::Ordering::SeqCst);
+    let wait = Duration::from_secs(1);
+    let run = Bounded::wallet(SharedPrompts(wallet.clone()), wait, late);
+    std::thread::scope(|reads| {
+        let first = reads.spawn(|| run.get("A"));
+        std::thread::sleep(wait / 2);
+        let second = reads.spawn(|| run.get("B"));
+        assert_eq!(first.join().unwrap(), Err(keyring_no_answer(wait)));
+        wallet.answer("A", Ok(None));
+        until("the first read ends", || {
+            run.calls.lock().unwrap().stuck == 0
+        });
+        assert_eq!(count(), 0, "the second read is under way");
+        wallet.answer("B", Ok(None));
+        assert_eq!(second.join().unwrap(), Ok(None));
+    });
+    until("the window hears of it", || count() == 1);
+}
+
+#[test]
+fn only_the_wallet_counts_late_answers_and_keeps_a_late_refusal() {
+    // The macOS and Windows keychains, and the Tailscale token's: each call stands alone there.
+    let keychain = Arc::new(Prompts::default());
+    let run = Bounded::new(SharedPrompts(keychain.clone()), SILENT_WAIT);
+    let before = late_answers();
+    for answer in [Ok(None), Err("denied".to_string())] {
+        assert_eq!(run.get("A"), Err(keyring_no_answer(SILENT_WAIT)));
+        keychain.answer("A", answer);
+        until("the read ends", || run.calls.lock().unwrap().running == 0);
+        // A sign-in saved next isn't refused for a read denied before it.
+        assert_eq!(run.set("B", "secret-b"), Ok(()));
+    }
+    assert_eq!(late_answers(), before);
 }
 
 #[test]

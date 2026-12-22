@@ -372,6 +372,7 @@ impl Launcher {
             game_packs: packs_page::Packs::default(),
             shader_answers: 0,
             native_answers: 0,
+            late_keychain_read: false,
             world_packs: datapacks_page::WorldPacks::default(),
             export: None,
             launch: None,
@@ -399,14 +400,7 @@ impl Launcher {
         // background install work while it is open.
         if !specimen::wanted() {
             let tx = this.tx.clone();
-            let keychain_tx = this.tx.clone();
-            // Asking the keychain can block (D-Bus), so not on this thread.
-            let accounts = this.accounts.clone();
-            std::thread::spawn(move || {
-                let store = account::store();
-                let _ = keychain_tx.send(Msg::Keychain(account::no_keychain()));
-                let _ = keychain_tx.send(Msg::Owner(accounts.has_owner(store)));
-            });
+            this.read_owner();
             std::thread::spawn(move || {
                 let reused = backend::reuse_prepared_everywhere();
                 if !reused.is_empty() {
