@@ -1397,10 +1397,8 @@ pub(super) fn charge(
     move |i, _| {
         let act = if i == at {
             Some(Act::Use(Hand::Main))
-        } else if i == at + held {
-            Some(Act::Release)
         } else {
-            None
+            (i == at + held).then_some(Act::Release)
         };
         (0, 20.0, -80.0, act, None, !together.contains(&i))
     }
