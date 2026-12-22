@@ -2157,5 +2157,6 @@
   "Hide compiler output": "隐藏编译器输出",
   "Refused to read build log through a link.": "已拒绝通过链接读取构建日志。",
   "Show compiler output": "显示编译器输出",
-  "Waiting for compiler output…": "正在等待编译器输出…"
+  "Waiting for compiler output…": "正在等待编译器输出…",
+  "The game closed unexpectedly: {error}. Its log may say more.": "游戏意外关闭：{error}。其日志中可能有更多信息。"
 }

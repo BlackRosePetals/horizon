@@ -2044,5 +2044,6 @@
   "Hide compiler output": "Hide compiler output",
   "Refused to read build log through a link.": "Refused to read build log through a link.",
   "Show compiler output": "Show compiler output",
-  "Waiting for compiler output…": "Waiting for compiler output…"
+  "Waiting for compiler output…": "Waiting for compiler output…",
+  "The game closed unexpectedly: {error}. Its log may say more.": "The game closed unexpectedly: {error}. Its log may say more."
 }
