@@ -64,6 +64,17 @@ pub const COMPATIBLE_CORES: &[CompatibleCore] = &[
     },
 ];
 
+/// The exported traits that list the hooks they subscribe to, and the method listing them. The game
+/// loads no mod that answers one of these differently, whether or not its source names it.
+pub const SUBSCRIBED: &[(&str, &str)] = &[
+    ("Hooks", "subscribed"),
+    ("BlockPart", "block_subscribed"),
+    ("BlockEntityPart", "block_entity_subscribed"),
+    ("ItemPart", "item_subscribed"),
+    ("MenuPart", "menu_subscribed"),
+    ("FluidPart", "fluid_subscribed"),
+];
+
 /// The calls of one build and its core fingerprint.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Boundary {
@@ -75,6 +86,32 @@ pub struct Boundary {
     /// receives).
     pub core_owned: Vec<Owned>,
     pub calls: Vec<Call>,
+    /// Which wasm mods built before it the game loads; `None` in the documents of the builds that
+    /// load only mods with the same core and the same calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loads: Option<Loads>,
+}
+
+/// The wasm mods a build loads though its own SDK's calls are others.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Loads {
+    /// The builds whose core the game takes as its own ([`COMPATIBLE_CORES`]).
+    pub sdks: Vec<String>,
+    /// Whether a changed or removed call refuses only the mods whose `uses.json` names it.
+    pub unused_calls: bool,
+}
+
+impl Loads {
+    /// What this build loads.
+    pub fn here() -> Self {
+        Self {
+            sdks: (COMPATIBLE_CORES.iter())
+                .flat_map(|core| core.sdks)
+                .map(|sdk| (*sdk).to_owned())
+                .collect(),
+            unused_calls: true,
+        }
+    }
 }
 
 /// One call both sides know.

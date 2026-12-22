@@ -113,6 +113,7 @@ fn boundary(core: &str, calls: Vec<Call>) -> Boundary {
         core: core.into(),
         core_owned: owned(&[("mod_api::PackageInfo", "p0")]),
         calls,
+        loads: None,
     }
 }
 

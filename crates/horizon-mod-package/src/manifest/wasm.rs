@@ -14,6 +14,7 @@ pub const DENIED_CALLS: &[&str] = &[
 /// The published SDKs whose mods this build loads though its core hash is another
 /// (`horizon-mod-wasm` accepts the same list).
 pub use mod_surface::boundary::COMPATIBLE_CORES;
+use mod_surface::uses::UsedCalls;
 
 /// What a `mod.wasm`'s `horizon` function imports say about compatibility with this Horizon.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,38 +31,84 @@ pub struct WasmImports {
 }
 
 impl WasmImports {
-    /// Check the SDK transport, the host imports retained by this binary, and the callbacks
-    /// that its SDK advertises. Adding a host call or callback does not break an older guest.
-    /// This compares the two source descriptions, never a compiled hash to a source signature.
+    /// Why the game built with `target` refuses this binary, built with SDK `made_for` (`built`):
+    /// another transport, or a host call it links or a callback its SDK advertises that changed
+    /// or is gone. `uses` names the calls the mod's source uses ([`Package::used_calls`]); a game
+    /// that says so ([`Loads::unused_calls`]) refuses no mod for the others. Adding a host call or
+    /// callback does not break an older guest. This compares the two source descriptions, never a
+    /// compiled hash to a source signature.
+    ///
+    /// [`Package::used_calls`]: crate::Package::used_calls
+    /// [`Loads::unused_calls`]: mod_surface::boundary::Loads::unused_calls
     pub fn mismatch(
         &self,
+        made_for: &str,
         built: &mod_surface::boundary::Boundary,
         target: &mod_surface::boundary::Boundary,
+        uses: Option<&UsedCalls>,
     ) -> Option<String> {
-        if built.core != target.core || built.core_owned != target.core_owned {
+        let loads = target.loads.as_ref();
+        // Its calls say nothing of the codecs they reach, and the game compares none.
+        let listed = loads.is_some_and(|loads| loads.sdks.iter().any(|sdk| sdk == made_for));
+        if !listed && (built.core != target.core || built.core_owned != target.core_owned) {
             return Some("the Wasm transport layout changed".into());
         }
+        let uses = uses.filter(|_| loads.is_some_and(|loads| loads.unused_calls));
+        if let Some(key) = self.refused_calls(uses).first() {
+            return Some(format!("the current Wasm sandbox blocks {key}"));
+        }
+        let used = |key: &str| uses.is_none_or(|uses| uses.may_use(key));
         let target: std::collections::BTreeMap<_, _> = target
             .calls
             .iter()
             .map(|call| (call.key.as_str(), call))
             .collect();
-        for key in &self.calls {
+        let same = |now: &mod_surface::boundary::Call, was: &mod_surface::boundary::Call| {
+            (&now.signature, now.export, &now.owned) == (&was.signature, was.export, &was.owned)
+                && (listed || now.codecs == was.codecs)
+        };
+        // Asked whatever its source uses: without the answer every callback would be silently off.
+        for (owner, method) in mod_surface::boundary::SUBSCRIBED {
+            let of = |key: &str| key.split_once("::").is_some_and(|(of, _)| of == *owner);
+            if !built.calls.iter().any(|call| call.export && of(&call.key)) {
+                continue;
+            }
+            let query = format!("{owner}::{method}");
+            let was = built.calls.iter().find(|call| call.key == query);
+            let fits = match (was, target.get(query.as_str())) {
+                (Some(was), Some(now)) => same(now, was),
+                (None, None) => true,
+                _ => false,
+            };
+            if !fits {
+                return Some(format!("the Wasm layout of {query} changed"));
+            }
+        }
+        for key in self.calls.iter().filter(|key| used(key)) {
             if target.get(key.as_str()).is_none_or(|call| call.export) {
                 return Some(format!("this game lacks the Wasm import {key}"));
             }
         }
-        for call in &built.calls {
+        for call in built.calls.iter().filter(|call| used(&call.key)) {
             if !call.export && !self.calls.contains(&call.key) {
                 continue;
             }
             match target.get(call.key.as_str()) {
-                Some(other) if *other == call => {}
+                Some(other) if same(other, call) => {}
                 Some(_) => return Some(format!("the Wasm layout of {} changed", call.key)),
                 None => return Some(format!("this game lacks the Wasm callback {}", call.key)),
             }
         }
         None
+    }
+
+    /// The [`DENIED_CALLS`] it imports that refuse it: those its source uses, or all when nothing
+    /// says what it uses. A game that doesn't load by use refuses all it imports.
+    pub fn refused_calls(&self, uses: Option<&UsedCalls>) -> Vec<String> {
+        (self.denied_calls.iter())
+            .filter(|key| uses.is_none_or(|uses| uses.may_use(key)))
+            .cloned()
+            .collect()
     }
 }
 
@@ -415,7 +462,7 @@ mod tests {
 #[cfg(test)]
 mod fit_tests {
     use super::*;
-    use mod_surface::boundary::{Boundary, Call, Owned};
+    use mod_surface::boundary::{Boundary, Call, Loads, Owned};
 
     fn fixture() -> (WasmImports, Boundary) {
         let bytes = wat::parse_str(
@@ -444,6 +491,7 @@ mod fit_tests {
                 core: "initial".into(),
                 core_owned: vec![],
                 calls: calls.into(),
+                loads: None,
             },
         )
     }
@@ -453,7 +501,7 @@ mod fit_tests {
         let (imports, built) = fixture();
         let mut game = built.clone();
         game.calls[1].key = "Host::new".into();
-        assert_eq!(imports.mismatch(&built, &game), None);
+        assert_eq!(imports.mismatch("built", &built, &game, None), None);
     }
 
     #[test]
@@ -463,7 +511,7 @@ mod fit_tests {
         game.calls.remove(0);
         assert!(
             imports
-                .mismatch(&built, &game)
+                .mismatch("built", &built, &game, None)
                 .unwrap()
                 .contains("Host::called")
         );
@@ -479,7 +527,7 @@ mod fit_tests {
         });
         assert!(
             imports
-                .mismatch(&built, &game)
+                .mismatch("built", &built, &game, None)
                 .unwrap()
                 .contains("Host::called")
         );
@@ -492,7 +540,7 @@ mod fit_tests {
         game.calls[2].signature = "changed".into();
         assert!(
             imports
-                .mismatch(&built, &game)
+                .mismatch("built", &built, &game, None)
                 .unwrap()
                 .contains("Hooks::tick")
         );
@@ -505,9 +553,124 @@ mod fit_tests {
         game.core = "changed".into();
         assert!(
             imports
-                .mismatch(&built, &game)
+                .mismatch("built", &built, &game, None)
                 .unwrap()
                 .contains("transport")
+        );
+    }
+
+    /// A game that loads mods by what they use refuses a changed call or callback only to a mod
+    /// whose source names it, or that says nothing of what it uses.
+    #[test]
+    fn an_unused_change_fits_a_game_that_loads_by_use() {
+        let uses = |calls: &[&str]| Some(calls.iter().collect());
+        let (imports, built) = fixture();
+        for index in [0, 2] {
+            let mut game = built.clone();
+            game.calls[index].signature = "changed".into();
+            let name = built.calls[index].key.as_str();
+            let fits = |game: &Boundary, uses: Option<UsedCalls>| {
+                imports
+                    .mismatch("built", &built, game, uses.as_ref())
+                    .is_none()
+            };
+            assert!(
+                !fits(&game, uses(&["Host::other"])),
+                "an older game takes no uses"
+            );
+            game.loads = Some(Loads {
+                sdks: vec![],
+                unused_calls: true,
+            });
+            assert!(fits(&game, uses(&["Host::other"])));
+            assert!(!fits(&game, uses(&[name])));
+            assert!(!fits(&game, None));
+        }
+    }
+
+    /// A listed SDK's core and codecs are the game's to know: its calls are still compared.
+    #[test]
+    fn a_listed_sdk_fits_another_core() {
+        let (imports, built) = fixture();
+        let mut game = built.clone();
+        game.core = "changed".into();
+        game.calls[0].codecs = Some("ab".into());
+        game.loads = Some(Loads {
+            sdks: vec!["built".into()],
+            unused_calls: false,
+        });
+        assert_eq!(imports.mismatch("built", &built, &game, None), None);
+        assert!(imports.mismatch("other", &built, &game, None).is_some());
+        game.calls[0].signature = "changed".into();
+        assert!(imports.mismatch("built", &built, &game, None).is_some());
+    }
+
+    /// The game refuses a mod it can't ask what a part subscribes to, whatever its source names.
+    #[test]
+    fn a_changed_or_missing_subscription_query_never_fits() {
+        let (imports, mut built) = fixture();
+        let uses: UsedCalls = std::iter::once("Host::other").collect();
+        let query = Call {
+            key: "BlockPart::block_subscribed".into(),
+            ..built.calls[2].clone()
+        };
+        let callback = Call {
+            key: "BlockPart::tick_block".into(),
+            ..query.clone()
+        };
+        built.calls.extend([query, callback]);
+        let mut game = built.clone();
+        game.loads = Some(Loads {
+            sdks: vec![],
+            unused_calls: true,
+        });
+        let mismatch =
+            |built: &Boundary, game: &Boundary| imports.mismatch("built", built, game, Some(&uses));
+        assert_eq!(mismatch(&built, &game), None);
+        let mut changed = game.clone();
+        changed.calls[3].signature = "changed".into();
+        let mut lacking = built.clone();
+        lacking.calls.remove(3);
+        for why in [mismatch(&built, &changed), mismatch(&lacking, &game)] {
+            assert!(why.unwrap().contains("BlockPart::block_subscribed"));
+        }
+        // An SDK without the part has nothing to ask.
+        lacking.calls.pop();
+        assert_eq!(mismatch(&lacking, &game), None);
+    }
+
+    /// The clipboard calls an older SDK links refuse a mod to a game that judges it by its imports.
+    #[test]
+    fn an_unused_denied_call_fits_only_a_game_that_loads_by_use() {
+        let (mut imports, built) = fixture();
+        imports.denied_calls = vec![DENIED_CALLS[0].to_owned()];
+        let uses: UsedCalls = std::iter::once("Host::other").collect();
+        let mut game = built.clone();
+        let why = imports.mismatch("built", &built, &game, Some(&uses));
+        assert!(why.unwrap().contains(DENIED_CALLS[0]));
+        game.loads = Some(Loads {
+            sdks: vec![],
+            unused_calls: true,
+        });
+        assert_eq!(imports.mismatch("built", &built, &game, Some(&uses)), None);
+        assert!(imports.mismatch("built", &built, &game, None).is_some());
+    }
+
+    #[test]
+    fn a_denied_call_counts_for_the_mods_that_use_it() {
+        let imports = WasmImports {
+            denied_calls: DENIED_CALLS.iter().map(|call| (*call).to_owned()).collect(),
+            ..Default::default()
+        };
+        let uses = |call: &str| std::iter::once(call).collect::<UsedCalls>();
+        assert_eq!(imports.refused_calls(None), DENIED_CALLS);
+        assert_eq!(
+            imports.refused_calls(Some(&uses("ClientHost::clipboard_text"))),
+            DENIED_CALLS[..1]
+        );
+        assert_eq!(
+            imports.refused_calls(Some(&uses("Hooks::tick"))),
+            Vec::<String>::new()
         );
     }
 }

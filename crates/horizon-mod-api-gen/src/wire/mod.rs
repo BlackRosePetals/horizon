@@ -284,15 +284,7 @@ pub(super) fn mod_receiver(owner: &str) -> Option<&'static str> {
         .map(|(_, r)| *r)
 }
 
-/// The exported traits that list the hooks they subscribe to, and the method listing them.
-pub(super) const SUBSCRIBED: &[(&str, &str)] = &[
-    ("Hooks", "subscribed"),
-    ("BlockPart", "block_subscribed"),
-    ("BlockEntityPart", "block_entity_subscribed"),
-    ("ItemPart", "item_subscribed"),
-    ("MenuPart", "menu_subscribed"),
-    ("FluidPart", "fluid_subscribed"),
-];
+pub(super) use mod_surface::boundary::SUBSCRIBED;
 
 /// One trait method as it crosses.
 #[derive(Debug)]
@@ -847,6 +839,7 @@ pub(crate) fn boundary(
             .map(|path| mod_surface::boundary::Owned { path, shape: None })
             .collect(),
         calls,
+        loads: Some(mod_surface::boundary::Loads::here()),
     })
 }
 

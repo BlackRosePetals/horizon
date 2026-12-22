@@ -91,6 +91,7 @@ fn hook_methods_boundary(signature: &str) -> Boundary {
                 owned: vec![],
             })
             .collect(),
+        loads: None,
     }
 }
 

@@ -912,6 +912,7 @@ fn auto_update_skips_incompatible_wasm_versions() {
     let ruby_proj = index.projects.iter_mut().find(|p| p.id == "ruby").unwrap();
     ruby_proj.versions[0].wasm = Some(index::Wasm {
         denied_calls: vec!["ClientHost::clipboard_text".into()],
+        unused_denied_calls: Vec::new(),
         legacy_transport: false,
         sdk: None,
     });

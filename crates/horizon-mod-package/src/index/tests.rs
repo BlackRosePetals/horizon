@@ -993,12 +993,25 @@ fn wasm_metadata_is_inspected_and_filtered_from_index() {
         "entries": [],
     })
     .to_string();
+    let uses_clipboard = serde_json::json!({
+        "schema": mod_surface::uses::USES_SCHEMA,
+        "made_for": "abc1234",
+        "entries": [{"id": "method:ClientHost::clipboard_text", "hash": "00"}],
+    })
+    .to_string();
+    const CLIPBOARD: &str = r#"(import "horizon" "host" (func))
+           (import "horizon" "Host::level#00000000000000ff" (func))
+           (import "horizon" "ClientHost::clipboard_text#00000000000000ff" (func))"#;
     let denied = write_wasm_hmod(
         "zoom-3.0.3.hmod",
         "3.0.3",
-        r#"(import "horizon" "host" (func))
-           (import "horizon" "Host::level#00000000000000ff" (func))
-           (import "horizon" "ClientHost::clipboard_text#00000000000000ff" (func))"#,
+        CLIPBOARD,
+        Some(uses_clipboard.as_bytes()),
+    );
+    let linked_only = write_wasm_hmod(
+        "zoom-3.0.6.hmod",
+        "3.0.6",
+        CLIPBOARD,
         Some(uses_json.as_bytes()),
     );
     let legacy = write_wasm_hmod(
@@ -1027,15 +1040,26 @@ fn wasm_metadata_is_inspected_and_filtered_from_index() {
         denied_facts.wasm,
         Some(Wasm {
             denied_calls: vec!["ClientHost::clipboard_text".into()],
+            unused_denied_calls: Vec::new(),
             legacy_transport: false,
             sdk: Some("abc1234".into()),
         })
     );
+    // Every mod of an older SDK links the call. One whose source never uses it is refused only by a
+    // game that judges a mod by its imports.
+    let linked_only_facts = inspect(&Kind::Mod, &linked_only).unwrap().wasm.unwrap();
+    assert_eq!(
+        linked_only_facts.denied_calls,
+        ["ClientHost::clipboard_text"]
+    );
+    assert_eq!(linked_only_facts.incompatible_with(true), None);
+    assert!(linked_only_facts.incompatible_with(false).is_some());
     let legacy_facts = inspect(&Kind::Mod, &legacy).unwrap();
     assert_eq!(
         legacy_facts.wasm,
         Some(Wasm {
             denied_calls: Vec::new(),
+            unused_denied_calls: Vec::new(),
             legacy_transport: true,
             sdk: None,
         })
@@ -1045,6 +1069,7 @@ fn wasm_metadata_is_inspected_and_filtered_from_index() {
         logging_only_facts.wasm,
         Some(Wasm {
             denied_calls: Vec::new(),
+            unused_denied_calls: Vec::new(),
             legacy_transport: false,
             sdk: Some("abc1234".into()),
         })
