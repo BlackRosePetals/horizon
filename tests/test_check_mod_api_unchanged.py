@@ -754,8 +754,20 @@ class CompareTests(unittest.TestCase):
                 (hooks / f"{name}.rs").write_text(
                     f'pub trait Hooks {{\n    #[hook(\n        side = "both",\n        wire = "{wire}",\n    )]\n'
                     f"    fn {name}();\n}}\n")
-            (hooks / "other.rs").write_text('pub trait Hooks {\n    #[hook(side = "both")]\n    fn other();\n}\n')
+            (hooks / "without.rs").write_text('pub trait Hooks {\n    #[hook(side = "both")]\n    fn other();\n}\n')
             names = gate.hook_wire_names(directory)
+
+            def git(*args):
+                return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                       "-c", "commit.gpgsign=false", *args],
+                                      cwd=directory, check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-q", "--no-verify", "-m", "x")
+            # The tree a stored snapshot was made from is another one by the time it is compared with.
+            shutil.rmtree(hooks)
+            with mock.patch.object(gate, "git", git):
+                self.assertEqual(gate.hook_wire_names(directory, "HEAD"), names)
         self.assertEqual(names, {"poked": "poked_v1", "poked_v2": "poked"})
         self.assertEqual(gate.guest_wire_by_rust_names(renamed, names), plain)
         self.assertEqual(gate.guest_wire_by_rust_names(plain, {}), plain)
