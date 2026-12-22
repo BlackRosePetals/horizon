@@ -1020,6 +1020,21 @@ pub trait EntitiesBackendMut {
     #[access(WorldOnly)]
     fn entity_reset_fall_distance(&mut self, entity: EntityRef) -> bool;
     /// Side: server.
+    /// Recalculates the entity's size the way vanilla's `Entity.refreshDimensions` does,
+    /// asking `entity_size` again even though the entity's pose and vanilla size did not
+    /// change: for a form change that resizes it while the cached answer would still hold.
+    /// The new answer's width, height and eye height take effect at once. A mob whose box
+    /// grew is moved to the nearest free spot where it fits, as vanilla's
+    /// `fudgePositionAfterSizeChange` does for a small mob past its first tick; a player is
+    /// never fudged, so it keeps its feet, and its box is re-centred where it stands
+    /// (`reapplyPosition`). For a mob and a player (the server's own player and each guest).
+    /// The server's copy is resized, where collision and movement read it. A client is not
+    /// sent an arbitrary answer: as with `entity_size`, each side computes its own, so a
+    /// guest's own client takes the answer on its next pose or `minecraft:scale` change.
+    /// False for another kind, a stale handle, or on a client.
+    #[access(WorldOnly)]
+    fn entity_refresh_dimensions(&mut self, entity: EntityRef) -> bool;
+    /// Side: server.
     /// Sets whether a player is swimming (`Entity.setSwimming`), the flag the next water
     /// update reads: a swimming player keeps the swimming pose and its swim speed until the
     /// water says otherwise. Server players and guests; a mob's swim is its own AI's and

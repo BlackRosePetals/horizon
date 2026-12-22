@@ -22,7 +22,9 @@ pub trait Hooks {
     /// before `entity_constructing`, on synced data updates that change pose or vanilla
     /// dimensions, and on client ticks when scale or lid/rearing animation changes
     /// dimensions). A client copy's box, aiming, hitbox outline, client collisions, and
-    /// `entity_bounding_box` follow the answer. Not cancellable.
+    /// `entity_bounding_box` follow the answer. A mod that changes an entity's size another
+    /// way calls `EntityRef::refresh_dimensions` to ask again at once, as vanilla's
+    /// `Entity.refreshDimensions` does. Not cancellable.
     #[hook(
         side = "both",
         contract = "collect",

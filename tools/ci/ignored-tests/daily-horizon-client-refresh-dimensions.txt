@@ -1,0 +1,5 @@
+horizon-client game::entity_sizes::tests::refresh_dimensions_asks_again_without_a_pose_change lib daily resources
+horizon-client game::entity_sizes::tests::refresh_dimensions_fudges_a_mob_whose_grown_box_no_longer_fits lib daily resources
+horizon-client game::entity_sizes::tests::refresh_dimensions_reports_a_grown_mobs_section_crossing lib daily resources
+horizon-client game::entity_sizes::tests::refresh_dimensions_sizes_a_guest_and_keeps_its_feet lib daily resources
+horizon-client game::entity_sizes::tests::refresh_dimensions_sizes_the_hosts_own_player_and_keeps_its_feet lib daily resources

@@ -1,0 +1,2 @@
+ids = ["handle:EntityRef::refresh_dimensions"]
+why = "Adds vanilla's Entity.refreshDimensions for a mob or a server player (the server's own and each guest): it asks entity_size again even though the pose and vanilla size did not change, so a form change can resize the entity and its box."

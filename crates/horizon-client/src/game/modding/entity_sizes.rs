@@ -8,10 +8,14 @@
 //! armor stands are asked before and after their ticks, the other simulated entity families
 //! before theirs, a guest's body once per server tick, and on a client its own body after its
 //! tick and tracked client copies at vanilla's refresh moments (construction before
-//! `entity_constructing`, synced data updates, and client ticks).
+//! `entity_constructing`, synced data updates, and client ticks). A mod that changes the size
+//! another way calls `EntityRef::refresh_dimensions` (`entity_refresh_dimensions`), which asks
+//! again at once, as vanilla's `Entity.refreshDimensions` does.
 
 use super::Game;
+use super::commands::Target;
 use horizon_client::entities::ArmorStand;
+use horizon_client::motion::PlayerMotion;
 use horizon_client::pose::{Dimensions, SizeAnswer};
 use horizon_client::projectiles::{Projectile, ProjectileKind};
 use horizon_core::geometry::{Aabb, Vec3};
@@ -93,18 +97,16 @@ pub(in crate::game) fn projectile_vanilla_dims(kind: &ProjectileKind) -> [f32; 3
 }
 
 impl Game<'_> {
-    /// Ask `entity_size` for an entity whose vanilla size in `pose` is `vanilla`, unless
-    /// `previous` was already asked for both. `None`: nothing to ask, keep `previous`.
-    fn ask_entity_size(
+    /// The answer `entity_size` gives for an entity whose vanilla size in `pose` is `vanilla`,
+    /// asked now. `previous` is the answer it had (its size is the `old_size` the hook sees).
+    /// `None`: no world is open.
+    fn entity_size_answer(
         &self,
         id: u32,
         pose: Pose,
         vanilla: [f32; 3],
         previous: Option<SizeAnswer>,
     ) -> Option<SizeAnswer> {
-        if previous.is_some_and(|answer| answer.asked(pose, vanilla)) {
-            return None;
-        }
         let entity = EntityRef::new(self.native_lifecycle.epoch()?, id);
         // `getOldSize`: the size it had (the last answer's, or vanilla's on the first ask).
         let old = previous.map_or(vanilla, |answer| answer.effective());
@@ -122,6 +124,21 @@ impl Game<'_> {
             vanilla,
             size: (usable && size != vanilla).then_some(size),
         })
+    }
+
+    /// Ask `entity_size` for an entity whose vanilla size in `pose` is `vanilla`, unless
+    /// `previous` was already asked for both. `None`: nothing to ask, keep `previous`.
+    fn ask_entity_size(
+        &self,
+        id: u32,
+        pose: Pose,
+        vanilla: [f32; 3],
+        previous: Option<SizeAnswer>,
+    ) -> Option<SizeAnswer> {
+        if previous.is_some_and(|answer| answer.asked(pose, vanilla)) {
+            return None;
+        }
+        self.entity_size_answer(id, pose, vanilla, previous)
     }
 
     /// The server's mobs whose pose or size changed since they were last asked.
@@ -300,9 +317,117 @@ impl Game<'_> {
         self.ask_entity_size(id, body.pose.into(), vanilla, body.size_answer)
     }
 
-    fn apply_body_size(body: &mut horizon_client::motion::PlayerMotion, answer: SizeAnswer) {
+    fn apply_body_size(body: &mut PlayerMotion, answer: SizeAnswer) {
         body.size_answer = Some(answer);
         body.dimensions = Dimensions::from_array(answer.effective());
+    }
+
+    /// `Entity.refreshDimensions` for a mod (`EntityRef::refresh_dimensions`): asks
+    /// `entity_size` again even though the pose and vanilla size did not change (a form change
+    /// may have changed the answer the cache holds), then applies it as vanilla does. A mob
+    /// whose box grew is moved to a free spot (`fudgePositionAfterSizeChange`); a player only
+    /// re-centres its box (`reapplyPosition`), which its derived box already does, so it keeps
+    /// its feet. False for another kind, a stale handle, or on a client.
+    pub(super) fn entity_refresh_dimensions(&mut self, entity: EntityRef) -> bool {
+        let Some(target) = self.native_entity_target(entity) else {
+            return false;
+        };
+        let id = entity.id();
+        match target {
+            Target::Mob(_) => self.refresh_mob_dimensions(id),
+            Target::Player | Target::Guest(_) => self.refresh_player_dimensions(id, target),
+            _ => false,
+        }
+    }
+
+    /// `refreshDimensions` for a mob: the new answer sizes its box, and a grown one is fudged.
+    fn refresh_mob_dimensions(&mut self, id: u32) -> bool {
+        let Some(i) = self.mobs.iter().position(|m| m.id == id) else {
+            return false;
+        };
+        let (pose, vanilla, previous) = (
+            self.mobs[i].pose(),
+            self.mobs[i].vanilla_dims(),
+            self.mobs[i].size_answer,
+        );
+        let (old_w, old_h, _) = self.mobs[i].dims();
+        let Some(answer) = self.entity_size_answer(id, pose, vanilla, previous) else {
+            return false;
+        };
+        let Some(m) = self.mobs.get_mut(i).filter(|m| m.id == id) else {
+            return false;
+        };
+        m.size_answer = Some(answer);
+        let (new_w, new_h, _) = m.dims();
+        if new_w > old_w || new_h > old_h {
+            self.fudge_grown_mob(i, old_w, old_h);
+        }
+        true
+    }
+
+    /// Vanilla's `fudgePositionAfterSizeChange` for the mob at `i`, which just grew from
+    /// `old_w` by `old_h`. `mob_world_base` borrows the game, so the list is set aside for the
+    /// move; it keeps its identity (a `JoinList` moved out and back).
+    fn fudge_grown_mob(&mut self, i: usize, old_w: f64, old_h: f64) {
+        let id = self.mobs[i].id;
+        let from = self.mobs[i].position;
+        let mut mobs = std::mem::take(&mut self.mobs);
+        let to = {
+            let world = self.mob_world_base(&[]);
+            mobs[i].refresh_dimensions_after(&world, old_w, old_h);
+            mobs[i].position
+        };
+        self.mobs = mobs;
+        if to != from {
+            self.entity_section_moved(id, Some([from.x, from.y, from.z]), [to.x, to.y, to.z]);
+        }
+    }
+
+    /// `refreshDimensions` for the host's own player or a guest: the body's new answer sizes
+    /// it. A player is never fudged (vanilla's `refreshDimensions` excludes `Player`), and
+    /// its box is derived from the position, so it keeps its feet.
+    fn refresh_player_dimensions(&mut self, id: u32, target: Target) -> bool {
+        if target == Target::Player {
+            let Some(answer) = self
+                .player
+                .as_ref()
+                .and_then(|body| self.refresh_body_size(id, body))
+            else {
+                return false;
+            };
+            if let Some(body) = self.player.as_mut() {
+                Self::apply_body_size(body, answer);
+                return true;
+            }
+            return false;
+        }
+        let Target::Guest(conn) = target else {
+            return false;
+        };
+        let answer = self
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .and_then(|guest| guest.motion.as_deref())
+            .and_then(|body| self.refresh_body_size(id, body));
+        let Some(answer) = answer else {
+            return false;
+        };
+        let Some(body) = self
+            .lan
+            .as_mut()
+            .and_then(|host| host.hub.guests.motion_mut(conn))
+        else {
+            return false;
+        };
+        Self::apply_body_size(body, answer);
+        true
+    }
+
+    /// The answer `entity_size` gives for a body, asked now (see [`Self::entity_size_answer`]).
+    fn refresh_body_size(&self, id: u32, body: &PlayerMotion) -> Option<SizeAnswer> {
+        let vanilla = body.pose.dimensions(body.scale).to_array();
+        self.entity_size_answer(id, body.pose.into(), vanilla, body.size_answer)
     }
 
     /// The client's own body, after its tick (`LocalPlayer.tick` set its pose).
@@ -929,6 +1054,279 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(30))
             .expect("partial-collision navigation must finish within 30 seconds");
         worker.join().unwrap();
+    }
+
+    /// A size in the game's float precision, as `dims` returns it, but compare-able.
+    fn wide(size: [f32; 3]) -> (f64, f64, f64) {
+        (size[0].into(), size[1].into(), size[2].into())
+    }
+
+    /// A listener that records every ask and answers with its size.
+    struct Recorded {
+        calls: Arc<Mutex<Vec<[f32; 3]>>>,
+        size: Arc<Mutex<[f32; 3]>>,
+    }
+
+    #[mod_api::__subscriptions]
+    impl Hooks for Recorded {
+        fn entity_size(&self, _: &dyn Host, event: &mut EntitySizeEvent<'_>) {
+            self.calls.lock().unwrap().push(*event.size);
+            *event.size = *self.size.lock().unwrap();
+        }
+    }
+
+    type Crossings = Arc<Mutex<Vec<(u32, [i32; 3], [i32; 3], bool)>>>;
+
+    struct Sections(Crossings);
+
+    #[mod_api::__subscriptions]
+    impl Hooks for Sections {
+        fn entity_entering_section(
+            &self,
+            _: mod_api::HostSide<'_>,
+            event: &mut mod_api::EntityEnteringSectionEvent,
+        ) {
+            self.0.lock().unwrap().push((
+                event.entity.id(),
+                event.old_section,
+                event.new_section,
+                event.chunk_changed,
+            ));
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn refresh_dimensions_asks_again_without_a_pose_change() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let size = Arc::new(Mutex::new([0.9, 1.4, 1.3]));
+        let mods = vec![mod_api::ModEntry::new(
+            "recorded",
+            Box::new(Recorded {
+                calls: calls.clone(),
+                size: size.clone(),
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(mods, || {
+            with_game(|game| {
+                let id = game
+                    .spawn_mob_spawned(
+                        "cow",
+                        [1.0, 70.0, 3.0],
+                        crate::game::creatures::SpawnSite::Plain,
+                    )
+                    .unwrap();
+                let i = game.mobs.iter().position(|m| m.id == id).unwrap();
+                let vanilla = game.mobs[i].vanilla_dims();
+                let handle = game.entity(id).unwrap();
+                game.native_mob_sizes();
+                assert_eq!(calls.lock().unwrap().len(), 1);
+                assert_eq!(game.mobs[i].dims(), wide([0.9, 1.4, 1.3]));
+                // A new answer for the same pose and vanilla size is not asked for on its
+                // own: the cache holds it.
+                *size.lock().unwrap() = [2.0, 3.0, 1.5];
+                game.native_mob_sizes();
+                assert_eq!(calls.lock().unwrap().len(), 1);
+                assert_eq!(game.mobs[i].dims(), wide([0.9, 1.4, 1.3]));
+                // The mod asks for vanilla's refreshDimensions: asked at once and taken.
+                assert!(game.entity_refresh_dimensions(handle));
+                assert_eq!(calls.lock().unwrap().len(), 2);
+                let mob = &game.mobs[i];
+                assert_eq!(mob.dims(), wide([2.0, 3.0, 1.5]));
+                assert_eq!(mob.eye_height(), 1.5);
+                assert_eq!(mob.vanilla_dims(), vanilla);
+                // The answer is for this pose and vanilla size, so the ordinary pass keeps it.
+                game.native_mob_sizes();
+                assert_eq!(calls.lock().unwrap().len(), 2);
+                assert_eq!(game.mobs[i].dims(), wide([2.0, 3.0, 1.5]));
+                // Asking again asks again, even with nothing changed.
+                assert!(game.entity_refresh_dimensions(handle));
+                assert_eq!(calls.lock().unwrap().len(), 3);
+                // A stale handle refuses.
+                game.mobs.clear();
+                assert!(!game.entity_refresh_dimensions(handle));
+            })
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn refresh_dimensions_fudges_a_mob_whose_grown_box_no_longer_fits() {
+        let size = Arc::new(Mutex::new([3.0, 2.0, 1.8]));
+        let mods = vec![mod_api::ModEntry::new(
+            "set_size",
+            Box::new(SetSize(size.clone())),
+        )]
+        .into();
+        mod_platform::testing::with_mods(mods, || {
+            with_game(|game| {
+                game.world
+                    .chunks
+                    .insert((0, 0), Arc::new(horizon_client::chunk::Chunk::empty(0, 0)));
+                let id = game
+                    .spawn_mob_spawned(
+                        "cow",
+                        [8.5, 64.0, 8.5],
+                        crate::game::creatures::SpawnSite::Plain,
+                    )
+                    .unwrap();
+                let i = game.mobs.iter().position(|m| m.id == id).unwrap();
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                for x in 4..12 {
+                    for z in 4..12 {
+                        game.world.set(x, 63, z, stone).unwrap();
+                    }
+                }
+                // A pillar beside the cow: its own box fits, a three-wide one does not.
+                game.world.set(9, 64, 8, stone).unwrap();
+                game.world.set(9, 65, 8, stone).unwrap();
+                game.mobs[i].age = 1;
+                assert!(game.entity_refresh_dimensions(game.entity(id).unwrap()));
+                let mob = &game.mobs[i];
+                assert_eq!(mob.dims(), wide([3.0, 2.0, 1.8]));
+                // Moved out of the pillar to a free spot beside it, where it fits.
+                let wall = horizon_core::geometry::Aabb::new(
+                    horizon_core::geometry::Vec3::new(9.0, 64.0, 8.0),
+                    horizon_core::geometry::Vec3::new(10.0, 66.0, 9.0),
+                );
+                assert!(!mob.bounds().intersects(wall));
+            })
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn refresh_dimensions_reports_a_grown_mobs_section_crossing() {
+        let size = Arc::new(Mutex::new([0.9, 0.1, 1.3]));
+        let crossings = Crossings::default();
+        let mods = vec![
+            mod_api::ModEntry::new("set_size", Box::new(SetSize(size.clone()))),
+            mod_api::ModEntry::new("sections", Box::new(Sections(crossings.clone()))),
+        ]
+        .into();
+        mod_platform::testing::with_mods(mods, || {
+            with_game(|game| {
+                game.world
+                    .chunks
+                    .insert((0, 0), Arc::new(horizon_client::chunk::Chunk::empty(0, 0)));
+                let id = game
+                    .spawn_mob_spawned(
+                        "cow",
+                        [8.5, 112.3, 8.5],
+                        crate::game::creatures::SpawnSite::Plain,
+                    )
+                    .unwrap();
+                let i = game.mobs.iter().position(|m| m.id == id).unwrap();
+                game.mobs[i].age = 1;
+                game.native_mob_sizes();
+                assert_eq!(game.mobs[i].dims(), wide([0.9, 0.1, 1.3]));
+                assert!(game.native_joins_flush(false, 0));
+                assert!(crossings.lock().unwrap().is_empty());
+                *size.lock().unwrap() = [0.9, 1.4, 1.3];
+                assert!(game.entity_refresh_dimensions(game.entity(id).unwrap()));
+                // Growing from 0.1 to 1.4 high keeps the old centre, so the mob drops from
+                // y 112.3 to 111.65, from section y 7 into section y 6, told at once.
+                let mob = &game.mobs[i];
+                assert!((mob.position.y - 111.65).abs() < 1e-4, "{:?}", mob.position);
+                assert_eq!(
+                    crossings.lock().unwrap().as_slice(),
+                    &[(id, [0, 7, 0], [0, 6, 0], false)]
+                );
+            })
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn refresh_dimensions_sizes_a_guest_and_keeps_its_feet() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let size = Arc::new(Mutex::new([0.6, 2.0, 1.8]));
+        let mods = vec![mod_api::ModEntry::new(
+            "recorded",
+            Box::new(Recorded {
+                calls: calls.clone(),
+                size: size.clone(),
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(mods, || {
+            with_game(|game| {
+                super::super::bossbars::audience_tests::add_real_and_fake(game);
+                let level = game.level(game.dim.id()).unwrap();
+                let fake = game.fake_player(level, 2, "fake").unwrap().entity();
+                let at = game
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.guests.iter().find(|g| g.uuid == 2))
+                    .map(|g| g.position)
+                    .unwrap();
+                assert!(game.entity_refresh_dimensions(fake));
+                let guest = game
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.guests.iter().find(|g| g.uuid == 2))
+                    .unwrap();
+                let dims = guest.dimensions();
+                assert_eq!((dims.width, dims.height, dims.eye_height), (0.6, 2.0, 1.8));
+                // A player is never fudged: it keeps its feet.
+                assert_eq!(guest.position, at);
+                assert_eq!(calls.lock().unwrap().len(), 1);
+                // Asking again asks again, even with nothing changed.
+                assert!(game.entity_refresh_dimensions(fake));
+                assert_eq!(calls.lock().unwrap().len(), 2);
+            })
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn refresh_dimensions_sizes_the_hosts_own_player_and_keeps_its_feet() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let size = Arc::new(Mutex::new([0.6, 2.0, 1.8]));
+        let mods = vec![mod_api::ModEntry::new(
+            "recorded",
+            Box::new(Recorded {
+                calls: calls.clone(),
+                size: size.clone(),
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(mods, || {
+            with_game(|game| {
+                let at = horizon_core::geometry::Vec3::new(4.5, 100.0, 4.5);
+                let mut body = horizon_client::motion::PlayerMotion::new(game.motion, at).unwrap();
+                body.entity_id = 7;
+                game.player = Some(body);
+                game.bind_local_player_residency();
+                let handle = game.entity(7).unwrap();
+                assert!(game.entity_refresh_dimensions(handle));
+                let body = game.player.as_ref().unwrap();
+                assert_eq!(
+                    (
+                        body.dimensions.width,
+                        body.dimensions.height,
+                        body.dimensions.eye_height
+                    ),
+                    (0.6, 2.0, 1.8)
+                );
+                // A player is never fudged: it keeps its feet where it stood.
+                assert_eq!(body.position, at);
+                assert_eq!(calls.lock().unwrap().len(), 1);
+                // A new answer for the same pose and vanilla size is taken on request.
+                *size.lock().unwrap() = [1.2, 3.5, 3.0];
+                assert!(game.entity_refresh_dimensions(handle));
+                let body = game.player.as_ref().unwrap();
+                assert_eq!(body.dimensions.to_array(), [1.2, 3.5, 3.0]);
+                assert_eq!(body.position, at);
+                assert_eq!(calls.lock().unwrap().len(), 2);
+            })
+        });
     }
 
     fn m_pose(game: &crate::game::Game<'_>, i: usize) -> Pose {
