@@ -464,8 +464,13 @@ pub mod tests {
 
     /// Runs `run` as an operation on a game that serves the shader API lines `lines`.
     pub fn with_game<T>(lines: &[&str], run: impl FnOnce() -> T) -> T {
+        with_target(lines, Rc::default(), run)
+    }
+
+    /// [`with_game`] for the installed version `target`.
+    pub(crate) fn with_target<T>(lines: &[&str], target: Rc<Target>, run: impl FnOnce() -> T) -> T {
         let lines = lines.iter().map(|line| (*line).to_owned()).collect();
-        let _game = begin((None, lines, Rc::default(), None));
+        let _game = begin((None, lines, target, None));
         run()
     }
 

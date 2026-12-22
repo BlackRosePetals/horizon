@@ -623,6 +623,93 @@ pub fn release_version(entry: &Entry, r: &Release, path: &Path) -> Result<Versio
     version_at(entry, &v, path, url)
 }
 
+/// Pre-checks a new release's required dependencies against the registry checkout's entries
+/// (`mods/*.toml`), cached repository releases (`versions/<id>.json`), and takedowns
+/// (`revoked.toml`), rejecting missing, unsatisfied, or taken-down providers before the full
+/// index is built.
+pub fn check_release_dependencies(
+    checkout: &Path,
+    entries: &[Entry],
+    revoked: &[Revoked],
+    version: &Version,
+) -> Result<(), String> {
+    let is_revoked = |id: &str, sha256: &str| {
+        revoked.iter().any(|r| {
+            r.id == id
+                && r.sha256
+                    .as_ref()
+                    .is_none_or(|h| h.eq_ignore_ascii_case(sha256))
+        })
+    };
+    for r in &version.dependencies {
+        let Some(dep) = entries.iter().find(|e| e.id == r.id) else {
+            return Err(format!("depends on {}, which is not in the registry", r.id));
+        };
+        if revoked.iter().any(|t| t.id == r.id && t.sha256.is_none()) {
+            return Err(format!("depends on {}, which was taken down", r.id));
+        }
+        let req = if r.version.is_empty() {
+            None
+        } else {
+            let parsed = semver::VersionReq::parse(&r.version).map_err(|_| {
+                format!(
+                    "depends on {} with bad version requirement {:?}",
+                    r.id, r.version
+                )
+            })?;
+            (parsed != semver::VersionReq::STAR).then_some(parsed)
+        };
+        let cached = match dep.repo {
+            Some(_) => Cache::read(checkout, &r.id)?,
+            None => Cache::default(),
+        };
+        let versions: Vec<(&str, &str)> = dep
+            .versions
+            .iter()
+            .map(|v| (v.version.as_str(), v.sha256.as_str()))
+            .chain(
+                cached
+                    .versions
+                    .iter()
+                    .map(|v| (v.version.as_str(), v.file.sha256.as_str())),
+            )
+            .collect();
+        if versions.is_empty() {
+            return Err(format!(
+                "depends on {}, which has no published version in the registry",
+                r.id
+            ));
+        }
+        let matches_req = |ver_str: &str| {
+            req.as_ref().is_none_or(|req| {
+                crate::dependencies::parse_version(ver_str).is_ok_and(|ver| req.matches(&ver))
+            })
+        };
+        let any_matching = versions.iter().any(|(ver, _)| matches_req(ver));
+        let any_available = versions
+            .iter()
+            .any(|(ver, sha)| matches_req(ver) && !is_revoked(&r.id, sha));
+        if !any_available {
+            return Err(match (any_matching, &req) {
+                (true, Some(_)) => format!(
+                    "depends on {} {}, whose matching versions were taken down",
+                    r.id, r.version
+                ),
+                (true, None) => format!("depends on {}, whose versions were taken down", r.id),
+                (false, Some(_)) => format!(
+                    "depends on {} {}, which no published version in the registry satisfies",
+                    r.id, r.version
+                ),
+                (false, None) => format!(
+                    "depends on {}, which has no published version in the registry",
+                    r.id
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// A project's page file as it would fill `entry` (which names the repository): refused when it
 /// has keys other than [`Page`]'s, or leaves the page incomplete.
 pub fn page(entry: &Entry, text: &str) -> Result<Page, String> {

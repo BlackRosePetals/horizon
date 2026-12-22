@@ -1111,7 +1111,7 @@ impl Launcher {
         };
         let update = row.entry.as_ref().filter(|_| !row.missing).and_then(|e| {
             let key = (e.source, e.project.clone());
-            let number = self.mods.updates.get(&key)?.clone();
+            let offer = self.mods.updates.get(&key)?.clone();
             let (source, id): (SourceId, String) = key;
             let chip = div()
                 .id(SharedString::from(format!("mod-update-{id}")))
@@ -1127,7 +1127,10 @@ impl Launcher {
                 .child(
                     shell::text(night::CAPTION, c(n.warn))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(trf("Update {version}", &[("version", &number)])),
+                        .child(match offer.back {
+                            true => offer.label(),
+                            false => trf("Update {version}", &[("version", &offer.number)]),
+                        }),
                 );
             Some(match busy {
                 true => chip.opacity(theme::DISABLED),

@@ -1113,3 +1113,193 @@ fn wasm_metadata_is_inspected_and_filtered_from_index() {
     legacy_entry.wasm = None;
     check_file(&reparsed, zoom, &legacy_entry, &clean).unwrap();
 }
+
+#[test]
+fn missing_dependency_flags_releases_whose_required_dependency_has_no_installable_build() {
+    let mut index = sample();
+    let template = index.project("coords_hud").unwrap().clone();
+
+    let mut lib = template.clone();
+    lib.id = "core_lib".into();
+    lib.name = "Core Lib".into();
+    lib.versions[0].version = "2.0.0".into();
+    lib.versions[0].game = "26.1".into(); // not installable for 26.4.1
+
+    let mut app = template.clone();
+    app.id = "my_app".into();
+    app.name = "My App".into();
+    app.versions[0].game = "26.4.1".into();
+    app.versions[0].dependencies = vec![Requirement {
+        id: "core_lib".into(),
+        version: "^2.0".into(),
+        sha256: String::new(),
+    }];
+
+    index.projects = vec![lib, app];
+    let app_ref = index.project("my_app").unwrap();
+    assert_eq!(
+        index.missing_dependency(app_ref, &app_ref.versions[0], "26.4.1"),
+        Some(MissingDependency {
+            id: "core_lib".into(),
+            name: Some("Core Lib".into()),
+            version: "^2.0".into(),
+        })
+    );
+    assert!(index.installable(app_ref, "26.4.1").is_none());
+
+    // Once the dependency ships an installable build in range, the dependent becomes installable.
+    let mut good_lib_v = index.projects[0].versions[0].clone();
+    good_lib_v.version = "2.1.0".into();
+    good_lib_v.game = "26.4.1".into();
+    index.projects[0].versions.insert(0, good_lib_v);
+    let app_ref = index.project("my_app").unwrap();
+    assert_eq!(
+        index.missing_dependency(app_ref, &app_ref.versions[0], "26.4.1"),
+        None
+    );
+    assert_eq!(
+        index
+            .installable(app_ref, "26.4.1")
+            .map(|v| v.version.as_str()),
+        Some(app_ref.versions[0].version.as_str())
+    );
+
+    // Revoking the only matching build of the dependency flags the dependent again.
+    let lib_sha = index.projects[0].versions[0].file.sha256.clone();
+    index.revoked.push(Revoked {
+        id: "core_lib".into(),
+        sha256: Some(lib_sha),
+        reason: "broken".into(),
+        date: "2026-12-22".into(),
+    });
+    let app_ref = index.project("my_app").unwrap();
+    assert!(
+        index
+            .missing_dependency(app_ref, &app_ref.versions[0], "26.4.1")
+            .is_some()
+    );
+    assert!(index.installable(app_ref, "26.4.1").is_none());
+}
+
+#[test]
+fn missing_dependency_checks_cycles_and_shares_completed_answers() {
+    let mut index = sample();
+    let template = index.project("coords_hud").unwrap().clone();
+    let release = |id: &str, version: &str, game: &str, needs: &[(&str, &str)]| {
+        let mut p = template.clone();
+        p.id = id.into();
+        p.name = id.into();
+        p.versions.truncate(1);
+        p.versions[0].version = version.into();
+        p.versions[0].game = game.into();
+        p.versions[0].file.sha256 = sha256(format!("{id} {version}").as_bytes());
+        p.versions[0].dependencies = needs
+            .iter()
+            .map(|(id, version)| Requirement {
+                id: (*id).into(),
+                version: (*version).into(),
+                sha256: String::new(),
+            })
+            .collect();
+        p
+    };
+
+    // A/1 needs B, which needs an A/2 that has no build for this game.
+    let mut a = release("a", "1.0.0", "26.4.1", &[("b", "^1")]);
+    let old = release("a", "2.0.0", "26.1", &[]).versions.remove(0);
+    a.versions.push(old);
+    index.projects = vec![a, release("b", "1.0.0", "26.4.1", &[("a", "^2")])];
+    assert!(index.installable(&index.projects[0], "26.4.1").is_none());
+
+    // Two shared dependencies a level: 2^30 paths, each build checked once.
+    index.projects = (0..60)
+        .map(|i| {
+            let next = [format!("p{}", i / 2 * 2 + 2), format!("p{}", i / 2 * 2 + 3)];
+            let needs: Vec<(&str, &str)> = next
+                .iter()
+                .filter(|_| i < 58)
+                .map(|id| (id.as_str(), ""))
+                .collect();
+            release(&format!("p{i}"), "1.0.0", "26.4.1", &needs)
+        })
+        .collect();
+    assert!(index.installable(&index.projects[0], "26.4.1").is_some());
+}
+
+#[test]
+fn check_release_dependencies_rejects_missing_unsatisfied_and_revoked_providers() {
+    let dir = std::env::temp_dir().join(format!("horizon-dep-precheck-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let lib_sha = "1".repeat(64);
+    let lib_entry = registry::Entry {
+        id: "core_lib".into(),
+        kind: Kind::Mod,
+        repo: None,
+        name: "Core Lib".into(),
+        summary: "Library".into(),
+        description: String::new(),
+        authors: vec!["Horizon".into()],
+        owners: vec!["horizon".into()],
+        owner_ids: Vec::new(),
+        companion_of: None,
+        license: "MIT".into(),
+        source: "https://github.com/horizon-rust/core-lib".into(),
+        icon: None,
+        categories: Vec::new(),
+        tags: Vec::new(),
+        screenshots: Vec::new(),
+        key: None,
+        versions: vec![registry::EntryVersion {
+            native_binaries: Vec::new(),
+            version: "1.2.0".into(),
+            published: "2026-12-01".into(),
+            game: "26.4.1".into(),
+            file: "core_lib-1.2.0.hmod".into(),
+            sha256: lib_sha.clone(),
+            signature: None,
+            changelog: String::new(),
+        }],
+    };
+    let mut version = sample().projects[0].versions[0].clone();
+    version.dependencies = vec![Requirement {
+        id: "core_lib".into(),
+        version: "^1.0".into(),
+        sha256: String::new(),
+    }];
+
+    // Missing provider is rejected.
+    let err = registry::check_release_dependencies(&dir, &[], &[], &version).unwrap_err();
+    assert!(err.contains("not in the registry"), "{err}");
+
+    // Present, non-revoked provider in range passes.
+    registry::check_release_dependencies(&dir, std::slice::from_ref(&lib_entry), &[], &version)
+        .unwrap();
+
+    // Out-of-range version requirement is rejected.
+    version.dependencies[0].version = "^2.0".into();
+    let err =
+        registry::check_release_dependencies(&dir, std::slice::from_ref(&lib_entry), &[], &version)
+            .unwrap_err();
+    assert!(err.contains("no published version"), "{err}");
+
+    // Revoked matching provider is rejected.
+    version.dependencies[0].version = "^1.0".into();
+    let revoked = vec![Revoked {
+        id: "core_lib".into(),
+        sha256: Some(lib_sha),
+        reason: "security".into(),
+        date: "2026-12-22".into(),
+    }];
+    let err = registry::check_release_dependencies(
+        &dir,
+        std::slice::from_ref(&lib_entry),
+        &revoked,
+        &version,
+    )
+    .unwrap_err();
+    assert!(err.contains("taken down"), "{err}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

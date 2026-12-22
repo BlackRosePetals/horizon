@@ -1046,6 +1046,11 @@ impl Launcher {
                     .items_center()
                     .gap(px(6.))
                     .child(ui::text(13., FontWeight::NORMAL, 0.85).child(label))
+                    .children(dep.version_req.as_ref().map(|ver| {
+                        ui::text(11., FontWeight::NORMAL, 0.55)
+                            .font_family(theme::MONO)
+                            .child(ver.clone())
+                    }))
                     .child(pill(kind.label(), color));
                 if is_installed {
                     let (status_label, status_color) = if kind == DependencyKind::Incompatible {

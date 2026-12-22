@@ -1153,6 +1153,7 @@ impl Launcher {
                     p.source,
                     &effective_deps,
                     installed,
+                    cx,
                 ));
             }
             let mut links = div().flex().flex_wrap().gap(px(8.));
@@ -1340,6 +1341,7 @@ impl Launcher {
         source: SourceId,
         deps: &[Dependency],
         project_installed: bool,
+        cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme;
         let groups = [
@@ -1368,6 +1370,9 @@ impl Launcher {
             for dep in deps.iter().filter(|d| d.kind == kind) {
                 let is_installed = self.dependency_is_installed(source, &dep.id);
                 let label = dep.name.as_deref().unwrap_or(&dep.id).to_owned();
+                let provider = (source == SourceId::Horizon)
+                    .then(|| browser::horizon::known_project(&dep.id))
+                    .flatten();
                 let mut chip = plate(&t)
                     .flex()
                     .items_center()
@@ -1390,7 +1395,20 @@ impl Launcher {
                     };
                     chip = chip.child(blocks::badge(status_label, status_color, &t));
                 }
-                list = list.child(chip);
+                if let Some(provider) = provider {
+                    let dep_id = SharedString::from(format!("mods-dep-{}", dep.id));
+                    list = list.child(
+                        keyboard(chip.id(dep_id), &t)
+                            .cursor_pointer()
+                            .hover(|s| s.border_color(t.accent))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.mods_open(provider.clone());
+                                cx.notify();
+                            })),
+                    );
+                } else {
+                    list = list.child(chip);
+                }
             }
         }
         section.child(list)

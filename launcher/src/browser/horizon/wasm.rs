@@ -280,11 +280,15 @@ mod tests {
     }
 
     fn registry_with_internals(dir: &Path, internals: bool) -> index::Index {
+        registry_of(dir, internals, [("2.0.0", NEW), ("1.0.0", OLD)])
+    }
+
+    fn registry_of(dir: &Path, internals: bool, versions: [(&str, &str); 2]) -> index::Index {
         let mut index = sample();
         let mut p = index.project("coords_hud").unwrap().clone();
         p.key = None;
         let module = wasm_importing("ClientHost::example#00000000000000ff");
-        p.versions = [("2.0.0", NEW), ("1.0.0", OLD)]
+        p.versions = versions
             .map(|(version, sdk)| {
                 let mut v = p.versions[0].clone();
                 let mut manifest = format!(
@@ -398,6 +402,82 @@ built_with = "test"
             assert_eq!(install(Err("changed".into())).unwrap_err(), "changed");
             assert!(!home.join("horizon-mods/coords_hud.hmod").exists());
             assert_eq!(install(Ok(())).unwrap()[0].version, "1.0.0");
+        });
+    }
+
+    #[test]
+    fn a_mod_is_not_offered_when_its_dependency_does_not_fit_the_installed_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut index = registry(dir.path());
+        for (v, sdk) in index.projects[0].versions.iter_mut().zip([NEW, OLD]) {
+            v.wasm = Some(index::Wasm {
+                sdk: Some(sdk.into()),
+                ..Default::default()
+            });
+        }
+        let mut app = index.projects[0].clone();
+        app.id = "app".into();
+        app.name = "App".into();
+        app.versions.truncate(1);
+        app.versions[0].wasm = None;
+        app.versions[0].dependencies = vec![index::Requirement {
+            id: "coords_hud".into(),
+            version: "^2".into(),
+            sha256: String::new(),
+        }];
+        index.projects.push(app);
+        let app = |index: &index::Index| index.project("app").unwrap().clone();
+        on_build(dir.path(), OLD, || {
+            assert!(installable(&index, &app(&index)).is_none());
+            let why = project_of(&index, &app(&index)).unwrap();
+            let crate::browser::Support::No(why) = why.support() else {
+                panic!("offered, though the installer refuses its dependency");
+            };
+            assert!(why.contains("HUD") && why.contains("^2"), "{why}");
+        });
+        on_build(dir.path(), NEW, || {
+            assert!(installable(&index, &app(&index)).is_some());
+        });
+        // Any version will do: the older build fits the older game.
+        index.projects[1].versions[0].dependencies[0].version = String::new();
+        on_build(dir.path(), OLD, || {
+            assert!(installable(&index, &app(&index)).is_some());
+        });
+    }
+
+    /// The offer is remembered for a run of the launcher, but not past what is published since
+    /// for its dependencies.
+    #[test]
+    fn an_update_shows_as_soon_as_its_dependency_is_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut index = registry_of(dir.path(), false, [("2.0.0", NEW), ("1.0.0", NEW)]);
+        let mut core = index.projects[0].clone();
+        core.id = "core".into();
+        core.name = "Core".into();
+        core.versions.truncate(1);
+        core.versions[0].version = "1.0.0".into();
+        index.projects[0].versions[0].dependencies = vec![index::Requirement {
+            id: "core".into(),
+            version: "^1".into(),
+            sha256: String::new(),
+        }];
+        let home = dir.path().join("profile");
+        fs::create_dir_all(&home).unwrap();
+        let target = Target::new(Some("an-update-shows".into()));
+        assert!(target.game.set(Some(game(dir.path(), NEW))).is_ok());
+        crate::game_shader_api::tests::with_target(&[], Rc::new(target), || {
+            assert!(game_tag().is_some(), "the offer is remembered");
+            let p = &index.projects[0];
+            install_version(&index, &Files::LOCAL, p, &p.versions[1], &home, &|_, _| {}).unwrap();
+            let entry = installed::Installed::load(&home).unwrap().entries[0].clone();
+            assert_eq!(entry.version, "1.0.0");
+            let offer = |index: &index::Index| {
+                let offer = update_from(index, &Files::LOCAL, &home, &entry).unwrap();
+                offer.map(|v| v.number)
+            };
+            assert_eq!(offer(&index), None);
+            index.projects.push(core);
+            assert_eq!(offer(&index).as_deref(), Some("2.0.0"));
         });
     }
 

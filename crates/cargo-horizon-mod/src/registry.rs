@@ -221,7 +221,11 @@ pub fn main(args: &[String]) -> Result<(), String> {
                     .transpose()
             };
             let (notes, signature) = (read("--notes")?, read("--signature")?);
-            let entry = entry_of(checkout, id)?;
+            let (entries, revoked) = registry::load(Path::new(checkout)).map_err(lines)?;
+            let entry = entries
+                .iter()
+                .find(|e| e.id == *id && e.repo.is_some())
+                .ok_or_else(|| format!("{id}: no entry with a repo"))?;
             let path = Path::new(file);
             let cache = registry::Cache::read(Path::new(checkout), id)?;
             let entry = entry.resolved(&cache.page);
@@ -255,6 +259,12 @@ pub fn main(args: &[String]) -> Result<(), String> {
                     signature: signature.as_deref(),
                 },
                 path,
+            )?;
+            registry::check_release_dependencies(
+                Path::new(checkout),
+                &entries,
+                &revoked,
+                &version,
             )?;
             println!(
                 "{}",

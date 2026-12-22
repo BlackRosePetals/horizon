@@ -666,6 +666,37 @@ pub fn update_for(
         .cloned())
 }
 
+/// What [`update_for`] found for an installed mod or pack, as its row shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    pub number: String,
+    /// An older version, for a build the game refuses: the player goes back to it by that name.
+    /// Update all and `mods update` leave it alone.
+    pub back: bool,
+}
+
+impl Offer {
+    pub fn new(entry: &Entry, version: &Version) -> Self {
+        let parse = horizon_platform::mod_package::dependencies::parse_version;
+        // Only the registry's versions have an order: elsewhere the source says what is newer.
+        let back = entry.source == SourceId::Horizon
+            && matches!((parse(&version.id), parse(&entry.version)), (Ok(v), Ok(now)) if v < now);
+        Offer {
+            number: version.number.clone(),
+            back,
+        }
+    }
+
+    /// Its button.
+    pub fn label(&self) -> String {
+        let version = [("version", self.number.as_str())];
+        match self.back {
+            true => crate::i18n::trf("Go back to {version}", &version),
+            false => crate::i18n::trf("Update to {version}", &version),
+        }
+    }
+}
+
 /// Downloads a modpack's file, checked, into `folder` (kept there: the import reads it).
 pub fn fetch_modpack(
     source: &dyn Source,

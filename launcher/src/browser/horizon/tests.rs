@@ -3105,6 +3105,64 @@ fn version_picker_skips_incompatible_wasm_and_install_checks_legacy_index_downlo
 }
 
 #[test]
+fn project_and_versions_explain_releases_blocked_by_missing_dependency_build() {
+    let mut index = sample();
+    let template = index.project("coords_hud").unwrap().clone();
+
+    let mut lib = template.clone();
+    lib.id = "core_lib".into();
+    lib.name = "Core Lib".into();
+    lib.versions[0].version = "2.0.0".into();
+    lib.versions[0].game = "26.1".into(); // no build for GAME
+
+    let mut app = template.clone();
+    app.id = "dep_app".into();
+    app.name = "Dep App".into();
+    app.downloads = 10;
+    app.versions[0].version = "1.0.0".into();
+    app.versions[0].game = GAME.into();
+    app.versions[0].dependencies = vec![index::Requirement {
+        id: "core_lib".into(),
+        version: "^2.0".into(),
+        sha256: String::new(),
+    }];
+
+    index.projects = vec![template, lib, app];
+
+    // With "Works with my build" enabled, the blocked mod is hidden from search results.
+    let works_query = Query::new("", Kind::Mod);
+    let visible: Vec<String> = search(&index, &works_query)
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    assert!(!visible.iter().any(|id| id == "dep_app"), "{visible:?}");
+
+    // With "Works with my build" off, it appears last with the missing-dependency explanation.
+    let mut unfiltered = Query::new("", Kind::Mod);
+    unfiltered.filters.works_on = false;
+    let all = search(&index, &unfiltered);
+    let card = all.iter().find(|p| p.id == "dep_app").unwrap();
+    match card.support() {
+        crate::browser::Support::No(reason) => {
+            assert!(reason.contains("Core Lib"), "{reason}");
+            assert!(reason.contains("^2.0"), "{reason}");
+        }
+        other => panic!("expected Support::No for missing dependency build, got {other:?}"),
+    }
+
+    // Both `newest` and `version_of` explain the missing dependency and disable install.
+    let app_ref = index.project("dep_app").unwrap();
+    let err = newest(&index, app_ref).unwrap_err();
+    assert!(err.contains("Core Lib") && err.contains("^2.0"), "{err}");
+    let ver = version_of(&index, app_ref, &app_ref.versions[0]);
+    let blocked = ver.blocked.as_deref().expect("release must be blocked");
+    assert!(
+        blocked.contains("Core Lib") && blocked.contains("^2.0"),
+        "{blocked}"
+    );
+}
+
+#[test]
 fn staged_install_activates_mod_with_dependency_or_leaves_previous_set_untouched() {
     let dir = scratch("staged-mod-deps");
     let home = dir.join("home");
@@ -3306,6 +3364,133 @@ fn plan_install_accepts_dependency_targeting_previous_game() {
         .collect();
     assert_eq!(ids, ["core_prev", "app_curr"]);
     let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn update_never_offers_an_older_version_in_place_of_one_that_still_runs() {
+    let dir = scratch("update-older");
+    let home = dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let mut index = sample();
+    let mut template = index.project("coords_hud").unwrap().clone();
+    template.key = None;
+    template.versions.truncate(1);
+    let version = |id: &str, version: &str, dependencies: Vec<index::Requirement>| {
+        let mut manifest = format!(
+            "id = \"{id}\"\nname = \"{id}\"\nversion = \"{version}\"\napi = \"{}\"\ncapabilities = [\"registries\"]\n",
+            horizon_platform::mod_package::manifest::API
+        );
+        if !dependencies.is_empty() {
+            manifest.push_str("[dependencies]\n");
+        }
+        for d in &dependencies {
+            manifest.push_str(&format!("{} = \"{}\"\n", d.id, d.version));
+        }
+        let bytes = horizon_platform::mod_package::Package::write_files(&manifest, &[]).unwrap();
+        let path = dir.join(format!("{id}-{version}.hmod"));
+        fs::write(&path, &bytes).unwrap();
+        let mut v = template.versions[0].clone();
+        v.version = version.into();
+        v.api = horizon_platform::mod_package::manifest::API.into();
+        v.side = Some(mod_vocab::Side::Client);
+        v.capabilities = vec![horizon_platform::mod_package::Capability::Registries].into();
+        v.game = GAME.into();
+        v.requires.clear();
+        v.dependencies = dependencies;
+        v.wasm = None;
+        v.file = index::File {
+            name: format!("{id}-{version}.hmod"),
+            url: format!("file://{}", path.display()),
+            size: bytes.len() as u64,
+            sha256: index::sha256(&bytes),
+            signature: None,
+        };
+        v
+    };
+    let needs = |id: &str| {
+        vec![index::Requirement {
+            id: id.into(),
+            version: "^1".into(),
+            sha256: String::new(),
+        }]
+    };
+    let project = |id: &str, versions: Vec<index::Version>| {
+        let mut p = template.clone();
+        p.id = id.into();
+        p.name = id.into();
+        p.versions = versions;
+        p
+    };
+    index.projects = vec![
+        project(
+            "app",
+            vec![
+                version("app", "2.0.0", needs("core")),
+                version("app", "1.0.0", vec![]),
+            ],
+        ),
+        project("core", vec![version("core", "1.0.0", vec![])]),
+    ];
+    let app = project_of(&index, &index.projects[0]).unwrap();
+    install_from(&index, &Files::LOCAL, &app, &home, &|_, _| {}).unwrap();
+    let entry = installed::Installed::load(&home)
+        .unwrap()
+        .find(SourceId::Horizon, "app")
+        .unwrap()
+        .clone();
+    assert_eq!(entry.version, "2.0.0");
+    let offer = |index: &Index| {
+        update_from(index, &Files::LOCAL, &home, &entry)
+            .unwrap()
+            .map(|v| v.number)
+    };
+    assert_eq!(offer(&index), None);
+
+    // Its dependency was taken down: a new install takes 1.0.0, but 2.0.0 still runs here.
+    let taken_down = |index: &Index, id: &str, version: usize| index::Revoked {
+        id: id.into(),
+        sha256: Some(
+            index.project(id).unwrap().versions[version]
+                .file
+                .sha256
+                .clone(),
+        ),
+        reason: "broken".into(),
+        date: "2026-12-22".into(),
+    };
+    let revoked = taken_down(&index, "core", 0);
+    index.revoked.push(revoked);
+    assert_eq!(
+        installable(&index, &index.projects[0]).unwrap().version,
+        "1.0.0"
+    );
+    assert_eq!(offer(&index), None);
+    // Nor in place of a file changed by hand.
+    let file = home.join(&entry.file);
+    let ours = fs::read(&file).unwrap();
+    fs::write(&file, b"changed by hand").unwrap();
+    assert_eq!(offer(&index), None);
+    fs::write(&file, ours).unwrap();
+
+    // A newer one is still offered.
+    let mut newer = index.clone();
+    newer.projects[0]
+        .versions
+        .insert(0, version("app", "3.0.0", vec![]));
+    assert_eq!(offer(&newer).as_deref(), Some("3.0.0"));
+
+    // Nor for a native mod.
+    let mut native = index.clone();
+    native.projects[0].kind = index::Kind::NativeMod;
+    let listed = installable(&native, &native.projects[0]);
+    assert_eq!(listed.unwrap().version, "1.0.0");
+    assert_eq!(offer(&native), None);
+
+    // The installed build itself was taken down: the one that works stands in for it.
+    let revoked = taken_down(&index, "app", 0);
+    index.revoked.push(revoked);
+    assert_eq!(offer(&index).as_deref(), Some("1.0.0"));
+    let _ = fs::remove_dir_all(&dir);
 }
 
 pub(super) fn wasm_importing(import: &str) -> Vec<u8> {
