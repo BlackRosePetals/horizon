@@ -330,10 +330,9 @@ pub(crate) fn game_tree(project: &Path) -> Result<Option<PathBuf>, String> {
         return Ok(None);
     };
     let Some(root) = dependency
-        .ends_with("crates/horizon-mod-api")
-        .then(|| dependency.parent().and_then(Path::parent))
-        .flatten()
-        .filter(|root| project.starts_with(root))
+        .ancestors()
+        .nth(2)
+        .filter(|root| dependency.ends_with("crates/horizon-mod-api") && project.starts_with(root))
     else {
         return Ok(None);
     };
