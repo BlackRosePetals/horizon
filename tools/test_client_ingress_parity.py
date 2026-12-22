@@ -35,6 +35,7 @@ def main():
     client = lab.ROOT / 'crates/horizon-client/src'
     sources = [Path(__file__).resolve(), oracle, client / 'net.rs', client / 'net/ingress.rs',
                client / 'game/runtime/client_tick_steps.rs', client / 'game/network/remote_chunks.rs',
+               client / 'game/network/remote_chunks/tests.rs',
                client / 'game/network/remote/raw_ingress.rs', client / 'game/network/remote/polling.rs']
     hashes = base.source_hashes(sources)
     with tempfile.TemporaryDirectory(prefix='horizon-client-ingress-') as tmp:
