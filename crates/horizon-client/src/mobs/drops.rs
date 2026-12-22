@@ -918,11 +918,17 @@ pub fn drops_experience(m: &Mob) -> bool {
         _ => !m.is_baby(),
     }
 }
-/// `getBaseExperienceReward` (no vanilla enchantment changes mob experience).
+/// The largest experience reward a content type's multiplier can produce.
+/// Matches the direct-award API's limit so a death and a sculk catalyst do a
+/// bounded amount of work.
+pub const MAX_EXPERIENCE_REWARD: i32 = 1_000_000;
+/// `getBaseExperienceReward` (no vanilla enchantment changes mob experience),
+/// times a content type's `experience_multiplier`, truncated as Java's cast
+/// to `int` does and capped at [`MAX_EXPERIENCE_REWARD`].
 pub fn base_experience(m: &mut Mob) -> i32 {
     use Species as S;
     let s = m.species();
-    match s {
+    let reward = match s {
         // Chicken.getBaseExperienceReward.
         S::Chicken if m.extra.jockey => 10,
         S::SulfurCube if m.is_baby() => 0,
@@ -952,7 +958,14 @@ pub fn base_experience(m: &mut Mob) -> i32 {
                 reward
             }
         }
-    }
+    };
+    let multiplier = m.kind.experience_multiplier;
+    let multiplied = if multiplier == 1.0 {
+        f64::from(reward)
+    } else {
+        f64::from(reward) * multiplier
+    };
+    multiplied.min(f64::from(MAX_EXPERIENCE_REWARD)) as i32
 }
 
 #[cfg(test)]
@@ -1520,6 +1533,16 @@ mod slot_tests {
         assert_eq!(drops.len(), 1);
         assert_eq!(drops[0].item.as_ref(), "minecraft:iron_helmet");
         assert_eq!(m.extra.slot_stack(horizon_items::equipment::HEAD), None);
+    }
+
+    #[test]
+    fn a_huge_experience_multiplier_is_capped() {
+        let mut creeper = mob("minecraft:creeper", Species::Creeper);
+        Arc::make_mut(&mut creeper.kind).experience_multiplier = f64::MAX;
+        assert_eq!(base_experience(&mut creeper), MAX_EXPERIENCE_REWARD);
+        let mut normal = mob("minecraft:creeper", Species::Creeper);
+        Arc::make_mut(&mut normal.kind).experience_multiplier = 2.5;
+        assert_eq!(base_experience(&mut normal), 12);
     }
 }
 

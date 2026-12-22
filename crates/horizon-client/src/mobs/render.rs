@@ -1512,6 +1512,25 @@ fn enderman_render_offset(m: &Mob, alpha: f32) -> glam::DVec3 {
     let z = random.next_gaussian() * d;
     glam::DVec3::new(x, 0.0, z)
 }
+/// A content type with `baby: true` copying a species with no baby model of its
+/// own (`Baby::None`, such as a creeper or skeleton) draws its template's
+/// adult model at the species' baby scale (`getAgeScale`). Natural baby models
+/// already carry their baby geometry, and sulfur cubes use `Baby::None` for
+/// their box while their renderer selects the small baby model and size, so
+/// they keep their own transform.
+fn builtin_age_scale(m: &Mob) -> f32 {
+    if m.kind.always_baby
+        && m.species() != Species::SulfurCube
+        && matches!(
+            super::species::def(m.species()).baby,
+            super::species::Baby::None
+        )
+    {
+        m.kind.baby_scale as f32
+    } else {
+        1.0
+    }
+}
 /// `base_transform` from a pose of the entity's origin (`EntityRenderDispatcher.submit`
 /// under a pose stack, as `SpawnerRenderer` draws the mob inside a spawner).
 pub fn base_transform_at(m: &Mob, alpha: f32, origin: glam::Mat4) -> glam::Mat4 {
@@ -1571,9 +1590,10 @@ pub fn base_transform_at(m: &Mob, alpha: f32, origin: glam::Mat4) -> glam::Mat4 
     // every living entity, after the sleeping offset and before
     // setupRotations, so a pose translation scales with the model but the bed
     // it lies in does not.
+    let age_scale = builtin_age_scale(m);
     let mut base = origin
         * sleep_offset
-        * glam::Mat4::from_scale(glam::Vec3::splat(m.model_scale()))
+        * glam::Mat4::from_scale(glam::Vec3::splat(m.model_scale() * age_scale))
         * pufferfish_bob(m, alpha)
         * rotation;
     if m.death_time > 0 && !super::creaking::tearing_down(m) {
@@ -1590,7 +1610,7 @@ pub fn base_transform_at(m: &Mob, alpha: f32, origin: glam::Mat4) -> glam::Mat4 
         // `setupRotations`: translate `(boundingBoxHeight + 0.1F) / scale` (the stack is
         // already scaled and `height()` is scaled, so the world lift stays `height() + 0.1`),
         // then 180 around Z. Sleeping is checked first in vanilla, so sleepers never flip.
-        let lift = (m.height() + 0.1) / m.model_scale();
+        let lift = (m.height() + 0.1) / (m.model_scale() * age_scale);
         base *= glam::Mat4::from_translation(glam::Vec3::new(0.0, lift, 0.0))
             * glam::Mat4::from_rotation_z(PI);
     }
@@ -4278,6 +4298,45 @@ mod tests {
         );
     }
 
+    #[test]
+    fn fallback_age_scale_keeps_sulfur_cubes_and_scales_always_baby_creepers() {
+        let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        kind.id = "minecraft:sulfur_cube".into();
+        kind.species = Species::SulfurCube;
+        kind.baby_scale = 0.5;
+        let mut natural = crate::mobs::Mob::new(
+            1,
+            std::sync::Arc::new(kind.clone()),
+            horizon_core::geometry::Vec3::ZERO,
+            0.0,
+        );
+        natural.extra.age = -1;
+        assert!(natural.is_baby());
+        assert_eq!(builtin_age_scale(&natural), 1.0);
+        kind.always_baby = true;
+        let always = crate::mobs::Mob::new(
+            2,
+            std::sync::Arc::new(kind),
+            horizon_core::geometry::Vec3::ZERO,
+            0.0,
+        );
+        assert!(always.is_baby());
+        assert_eq!(builtin_age_scale(&always), 1.0);
+
+        let mut creeper = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        creeper.id = "minecraft:creeper".into();
+        creeper.species = Species::Creeper;
+        creeper.baby_scale = 0.5;
+        creeper.always_baby = true;
+        let creeper = crate::mobs::Mob::new(
+            3,
+            std::sync::Arc::new(creeper),
+            horizon_core::geometry::Vec3::ZERO,
+            0.0,
+        );
+        assert_eq!(builtin_age_scale(&creeper), 0.5);
+    }
+
     /// A zombie whose model is a humanoid built here (head with its hat, body, arms, legs: one
     /// face each), and empty mob data: what the posed-parts tests draw, without `.local`.
     fn humanoid_zombie() -> (Mob, MobData) {
@@ -4705,6 +4764,8 @@ mod tests {
             water_slowdown: 0.8,
             air_speed: 0.02,
             baby_scale: 0.5,
+            always_baby: false,
+            experience_multiplier: 1.0,
             head_rot_speed: 10.0,
             max_head_x_rot: 40.0,
             max_head_y_rot: 75.0,

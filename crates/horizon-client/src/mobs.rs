@@ -278,6 +278,10 @@ pub struct MobType {
     /// Air speed for travelFlying mobs (ghast 0.02, phantom 0.2).
     pub air_speed: f32,
     pub baby_scale: f64,
+    /// A content type with `baby: true`: `is_baby()` is always true.
+    pub always_baby: bool,
+    /// A content type's `experience_multiplier`; 1.0 when omitted.
+    pub experience_multiplier: f64,
     pub head_rot_speed: f32,
     pub max_head_x_rot: f32,
     pub max_head_y_rot: f32,
@@ -590,6 +594,8 @@ impl MobTypes {
                     water_slowdown: def.water_slowdown(),
                     air_speed: def.air_speed(),
                     baby_scale: def.baby_scale(),
+                    always_baby: t["baby"].as_bool().unwrap_or(false),
+                    experience_multiplier: t["experience_multiplier"].as_f64().unwrap_or(1.0),
                     head_rot_speed: def.head_rot_speed(),
                     max_head_x_rot: def.max_head_x_rot(),
                     max_head_y_rot: def.max_head_y_rot(),
@@ -6332,6 +6338,8 @@ pub(crate) mod sensor_scan_tests {
             water_slowdown: 0.8,
             air_speed: 0.02,
             baby_scale: 0.5,
+            always_baby: false,
+            experience_multiplier: 1.0,
             head_rot_speed: 10.0,
             max_head_x_rot: 40.0,
             max_head_y_rot: 75.0,

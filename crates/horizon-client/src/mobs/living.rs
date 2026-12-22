@@ -721,13 +721,16 @@ impl Mob {
             }
         }
     }
-    /// `AgeableMob.isBaby`: `canBeABaby() && getAge() < 0`. The age alone is
-    /// not enough — a frog, a parrot, a zombie nautilus, a camel husk, a slime,
-    /// a magma cube, a piglin brute, a tadpole, or anything that is not an
-    /// `AgeableMob` at all is an adult whatever `Age` says, so its box, voice,
-    /// breeding, growth, drops and goals stay an adult's.
+    /// `AgeableMob.isBaby`: `canBeABaby() && getAge() < 0`, or a content type
+    /// with `baby: true`, which is always a baby whatever its age. The age
+    /// alone is not enough — a frog, a parrot, a zombie nautilus, a camel
+    /// husk, a slime, a magma cube, a piglin brute, a tadpole, or anything that
+    /// is not an `AgeableMob` at all is an adult whatever `Age` says, so its
+    /// box, voice, breeding, growth, drops and goals stay an adult's — unless
+    /// the type is always a baby.
     pub fn is_baby(&self) -> bool {
-        self.extra.age < 0 && super::species::can_be_a_baby(self.kind.species)
+        self.kind.always_baby
+            || (self.extra.age < 0 && super::species::can_be_a_baby(self.kind.species))
     }
     pub fn fluid_jump_threshold(&self) -> f64 {
         // Breeze.getFluidJumpThreshold: its eye height.

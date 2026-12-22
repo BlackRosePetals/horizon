@@ -59,8 +59,10 @@ pub struct SculkSpreader {
 }
 impl SculkSpreader {
     /// `addCursors`: charge in chunks of at most 1000, at most 32 cursors.
+    /// Once full, the remaining charge is discarded as before, without looping
+    /// over it.
     pub fn add_cursors(&mut self, start: BlockPos, mut charge: i32) {
-        while charge > 0 {
+        while charge > 0 && self.cursors.len() < MAX_CURSORS {
             let current = charge.min(MAX_CHARGE);
             self.add_cursor(ChargeCursor::new(start, current));
             charge -= current;
@@ -895,5 +897,27 @@ impl Behaviours {
     ) {
         self.sim(level, ticks)
             .sculk_update_cursors(spreader, origin, spread_veins);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn add_cursors_stops_when_the_cursor_list_is_full() {
+        let mut spreader = SculkSpreader::default();
+        spreader.add_cursors(BlockPos::new(0, 0, 0), i32::MAX);
+        assert_eq!(spreader.cursors.len(), MAX_CURSORS);
+        assert!(spreader.cursors.iter().all(|c| c.charge == MAX_CHARGE));
+
+        let mut partial = SculkSpreader::default();
+        for _ in 1..MAX_CURSORS {
+            partial.add_cursor(ChargeCursor::new(BlockPos::new(0, 0, 0), 1));
+        }
+        partial.add_cursors(BlockPos::new(1, 2, 3), 40);
+        assert_eq!(partial.cursors.len(), MAX_CURSORS);
+        assert_eq!(partial.cursors[MAX_CURSORS - 1].charge, 40);
+        assert_eq!(partial.cursors[MAX_CURSORS - 1].pos, BlockPos::new(1, 2, 3));
     }
 }

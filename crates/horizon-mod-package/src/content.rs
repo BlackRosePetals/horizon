@@ -1186,34 +1186,114 @@ pub const DYE_COLORS: [&str; 16] = [
 /// the vanilla entity types a mod's type may copy: thrown item
 /// projectiles (`ThrowableItemProjectile`), then living mobs
 /// ([`LIVING_TEMPLATES`]).
-pub const ENTITY_TEMPLATES: [&str; 9] = [
+pub const ENTITY_TEMPLATES: [&str; 47] = [
     "minecraft:snowball",
+    "minecraft:blaze",
+    "minecraft:bogged",
+    "minecraft:breeze",
     "minecraft:cat",
+    "minecraft:cave_spider",
+    "minecraft:creaking",
+    "minecraft:creeper",
     "minecraft:drowned",
+    "minecraft:elder_guardian",
+    "minecraft:enderman",
+    "minecraft:endermite",
+    "minecraft:evoker",
+    "minecraft:frostbite",
+    "minecraft:ghast",
+    "minecraft:giant",
+    "minecraft:guardian",
+    "minecraft:hoglin",
+    "minecraft:husk",
+    "minecraft:illusioner",
+    "minecraft:magma_cube",
+    "minecraft:parched",
     "minecraft:parrot",
+    "minecraft:phantom",
+    "minecraft:piglin",
+    "minecraft:piglin_brute",
+    "minecraft:pillager",
+    "minecraft:ravager",
+    "minecraft:shulker",
+    "minecraft:silverfish",
     "minecraft:skeleton",
+    "minecraft:slime",
+    "minecraft:spider",
+    "minecraft:stray",
+    "minecraft:vex",
     "minecraft:villager",
+    "minecraft:vindicator",
     "minecraft:wandering_trader",
+    "minecraft:warden",
+    "minecraft:witch",
+    "minecraft:wither",
+    "minecraft:wither_skeleton",
     "minecraft:wolf",
+    "minecraft:zoglin",
     "minecraft:zombie",
+    "minecraft:zombie_villager",
+    "minecraft:zombified_piglin",
 ];
 
 /// the [`ENTITY_TEMPLATES`] that are living mobs: a type copying one is a mob
 /// of its template's class (NeoForge's `EntityType.Builder.of(Zombie::new,
 /// ...)`), with its own default attributes (`EntityAttributeCreationEvent`).
-/// The wandering trader is the neutral one whose behaviour is all goals,
-/// which a native mod can replace (`register_goals`); a villager's is its
-/// brain. The cat, the parrot and the wolf are the tameable ones
-/// (`TamableAnimal`): a type copying one tames, sits and follows its owner.
-pub const LIVING_TEMPLATES: [&str; 8] = [
+/// Every hostile mob template is here — every vanilla `Monster` (`creeper`,
+/// `enderman`, `stray`, `bogged`, `wither_skeleton`, `parched`, zombies,
+/// skeletons, spiders, raiders, guardians and the rest) plus the other hostile
+/// mobs (`ghast`, `hoglin`, `phantom`, `shulker`, `slime`, `magma_cube`) —
+/// beside the neutral wandering trader (whose behaviour is all goals, which a
+/// native mod can replace with `register_goals`) and villager (whose is its
+/// brain), and the tameable cat, parrot and wolf (`TamableAnimal`): a type
+/// copying one tames, sits and follows its owner.
+pub const LIVING_TEMPLATES: [&str; 46] = [
+    "minecraft:blaze",
+    "minecraft:bogged",
+    "minecraft:breeze",
     "minecraft:cat",
+    "minecraft:cave_spider",
+    "minecraft:creaking",
+    "minecraft:creeper",
     "minecraft:drowned",
+    "minecraft:elder_guardian",
+    "minecraft:enderman",
+    "minecraft:endermite",
+    "minecraft:evoker",
+    "minecraft:frostbite",
+    "minecraft:ghast",
+    "minecraft:giant",
+    "minecraft:guardian",
+    "minecraft:hoglin",
+    "minecraft:husk",
+    "minecraft:illusioner",
+    "minecraft:magma_cube",
+    "minecraft:parched",
     "minecraft:parrot",
+    "minecraft:phantom",
+    "minecraft:piglin",
+    "minecraft:piglin_brute",
+    "minecraft:pillager",
+    "minecraft:ravager",
+    "minecraft:shulker",
+    "minecraft:silverfish",
     "minecraft:skeleton",
+    "minecraft:slime",
+    "minecraft:spider",
+    "minecraft:stray",
+    "minecraft:vex",
     "minecraft:villager",
+    "minecraft:vindicator",
     "minecraft:wandering_trader",
+    "minecraft:warden",
+    "minecraft:witch",
+    "minecraft:wither",
+    "minecraft:wither_skeleton",
     "minecraft:wolf",
+    "minecraft:zoglin",
     "minecraft:zombie",
+    "minecraft:zombie_villager",
+    "minecraft:zombified_piglin",
 ];
 
 pub mod entity_sounds;
@@ -2176,6 +2256,7 @@ impl Content {
                     }
                 }
                 file.validate_box(&name)?;
+                file.validate_baby_and_experience(&name)?;
                 self.entity_types.push(EntityType { id: kind, ..file });
                 continue;
             }

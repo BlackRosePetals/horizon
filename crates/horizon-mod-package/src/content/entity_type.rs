@@ -12,7 +12,8 @@ pub struct EntityType {
     /// `<mod id>:<path>`.
     #[serde(skip)]
     pub id: String,
-    /// one of [`super::ENTITY_TEMPLATES`].
+    /// one of [`super::ENTITY_TEMPLATES`]: a thrown projectile or a living
+    /// mob, including every hostile mob template.
     pub template: String,
     /// Renderer shadow overrides; omitted values inherit the template.
     #[serde(default, deserialize_with = "deserialize_shadow")]
@@ -52,6 +53,17 @@ pub struct EntityType {
     /// thrown types cannot set it.
     #[serde(default, deserialize_with = "deserialize_allowed_in_peaceful")]
     pub allowed_in_peaceful: Option<bool>,
+    /// Whether a living type is always a baby: `Mob.isBaby()` answers true
+    /// whatever the mob's age. Omitted or false is not always a baby; `null`
+    /// and non-booleans are refused, and thrown types cannot set it.
+    #[serde(default, deserialize_with = "deserialize_baby")]
+    pub baby: Option<bool>,
+    /// A living type's experience reward multiplier (`getExperienceReward`),
+    /// applied to the template's reward, truncated to an integer and capped at
+    /// 1,000,000. Omitted is 1.0; finite and 0 or more. Thrown types cannot set
+    /// it.
+    #[serde(default, deserialize_with = "deserialize_experience_multiplier")]
+    pub experience_multiplier: Option<f64>,
 }
 
 fn deserialize_passenger_attachments<'de, D: serde::Deserializer<'de>>(
@@ -135,6 +147,18 @@ impl EntityType {
                 self.template
             ));
         }
+        if self.baby.is_some() {
+            return Err(format!(
+                "{name}: only a living type has baby (its template is {})",
+                self.template
+            ));
+        }
+        if self.experience_multiplier.is_some() {
+            return Err(format!(
+                "{name}: only a living type has experience_multiplier (its template is {})",
+                self.template
+            ));
+        }
         Ok(())
     }
 
@@ -162,6 +186,19 @@ impl EntityType {
     pub fn eye_height(&self) -> Option<f32> {
         self.width.and(self.height).map(|height| height * 0.85)
     }
+
+    /// A living type's always-baby and experience multiplier numbers: the
+    /// multiplier is finite and zero or above.
+    pub(super) fn validate_baby_and_experience(&self, name: &str) -> Result<(), String> {
+        if let Some(multiplier) = self.experience_multiplier
+            && !(multiplier.is_finite() && multiplier >= 0.0)
+        {
+            return Err(format!(
+                "{name}: experience_multiplier is a finite number 0 or more"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// A box side read as a number of any size and narrowed to `f32` as `sized` takes it, so
@@ -188,6 +225,21 @@ fn deserialize_allowed_in_peaceful<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<bool>, D::Error> {
     let value = bool::deserialize(d).map_err(|e| {
         serde::de::Error::custom(format!("allowed_in_peaceful is not a boolean: {e}"))
+    })?;
+    Ok(Some(value))
+}
+
+fn deserialize_baby<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    let value = bool::deserialize(d)
+        .map_err(|e| serde::de::Error::custom(format!("baby is not a boolean: {e}")))?;
+    Ok(Some(value))
+}
+
+fn deserialize_experience_multiplier<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<f64>, D::Error> {
+    let value = f64::deserialize(d).map_err(|e| {
+        serde::de::Error::custom(format!("experience_multiplier is not a number: {e}"))
     })?;
     Ok(Some(value))
 }
@@ -323,6 +375,104 @@ capabilities = ["registries"]
                 let error = Content::read(&path, &package.manifest).unwrap_err();
                 assert!(error.contains(name), "{error}");
             }
+        }
+    }
+
+    /// Every living template loads, including the hostile mob templates the
+    /// content mods ask for (creeper, enderman, stray, wither skeleton, bogged,
+    /// parched and every other hostile mob).
+    #[test]
+    fn hostile_mob_templates_are_living_and_include_creeper_enderman_and_skeletons() {
+        for template in [
+            "minecraft:creeper",
+            "minecraft:enderman",
+            "minecraft:stray",
+            "minecraft:wither_skeleton",
+            "minecraft:bogged",
+            "minecraft:parched",
+            "minecraft:spider",
+            "minecraft:blaze",
+            "minecraft:zombified_piglin",
+            "minecraft:warden",
+        ] {
+            let content = read(&format!(r#"{{"template": "{template}"}}"#)).unwrap();
+            let t = &content.entity_types[0];
+            assert!(t.is_living(), "{template}");
+            assert_eq!(t.template, template);
+        }
+        for template in crate::content::LIVING_TEMPLATES {
+            assert!(
+                crate::content::ENTITY_TEMPLATES.contains(&template),
+                "{template}"
+            );
+            let content = read(&format!(r#"{{"template": "{template}"}}"#)).unwrap();
+            assert!(content.entity_types[0].is_living(), "{template}");
+        }
+    }
+
+    #[test]
+    fn a_living_type_can_be_always_a_baby_with_an_experience_multiplier() {
+        let content = read(
+            r#"{"template": "minecraft:creeper", "baby": true, "width": 0.3, "height": 0.85, "experience_multiplier": 2.5}"#,
+        )
+        .unwrap();
+        let t = &content.entity_types[0];
+        assert_eq!(t.baby, Some(true));
+        assert_eq!(t.experience_multiplier, Some(2.5));
+        assert_eq!(t.eye_height(), Some(0.85f32 * 0.85f32));
+
+        let plain = read(r#"{"template": "minecraft:creeper"}"#).unwrap();
+        let plain = &plain.entity_types[0];
+        assert_eq!((plain.baby, plain.experience_multiplier), (None, None));
+        let adult = read(r#"{"template": "minecraft:creeper", "baby": false}"#).unwrap();
+        assert_eq!(adult.entity_types[0].baby, Some(false));
+        let zero =
+            read(r#"{"template": "minecraft:creeper", "experience_multiplier": 0}"#).unwrap();
+        assert_eq!(zero.entity_types[0].experience_multiplier, Some(0.0));
+    }
+
+    #[test]
+    fn baby_and_experience_multiplier_refuse_bad_values_and_thrown_types() {
+        let name = "data/bird/horizon/entity_type/mob.json";
+        let creeper = |rest: &str| format!(r#"{{"template": "minecraft:creeper"{rest}}}"#);
+        let snowball = |rest: &str| {
+            format!(r#"{{"template": "minecraft:snowball", "item": "bird:gem"{rest}}}"#)
+        };
+        for (file, why) in [
+            (creeper(r#", "baby": null"#), "baby is not a boolean"),
+            (creeper(r#", "baby": "true""#), "baby is not a boolean"),
+            (creeper(r#", "baby": 1"#), "baby is not a boolean"),
+            (
+                creeper(r#", "experience_multiplier": null"#),
+                "experience_multiplier is not a number",
+            ),
+            (
+                creeper(r#", "experience_multiplier": "2.5""#),
+                "experience_multiplier is not a number",
+            ),
+            (
+                creeper(r#", "experience_multiplier": -1"#),
+                "experience_multiplier is a finite number 0 or more",
+            ),
+            (
+                creeper(r#", "experience_multiplier": 1e999"#),
+                "experience_multiplier",
+            ),
+            (snowball(r#", "baby": true"#), "only a living type has baby"),
+            (
+                snowball(r#", "baby": false"#),
+                "only a living type has baby",
+            ),
+            (
+                snowball(r#", "experience_multiplier": 2.5"#),
+                "only a living type has experience_multiplier",
+            ),
+        ] {
+            let error = read(&file).unwrap_err();
+            assert!(
+                error.contains(name) && error.contains(why),
+                "{file}: {error}"
+            );
         }
     }
 

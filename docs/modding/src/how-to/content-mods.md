@@ -869,7 +869,7 @@ baby age scaling and the template's extra baby factors; cube sizes, pufferfish a
 their renderer rules. The usual visibility, 32-block radius cap and distance fade still apply.
 
 A living type copies a mob, the way NeoForge's `EntityType.Builder.of(Zombie::new, ...)` makes a type of a vanilla
-class: `minecraft:zombie`, `minecraft:skeleton`, `minecraft:drowned`, `minecraft:villager`, `minecraft:wandering_trader`, or one of the tameable mobs
+class. Its template can be any hostile mob template — every vanilla `Monster` (`minecraft:creeper`, `minecraft:enderman`, `minecraft:stray`, `minecraft:wither_skeleton`, `minecraft:bogged`, `minecraft:parched`, `minecraft:skeleton`, `minecraft:zombie`, `minecraft:husk`, `minecraft:drowned`, `minecraft:zombie_villager`, `minecraft:zombified_piglin`, `minecraft:piglin`, `minecraft:piglin_brute`, `minecraft:spider`, `minecraft:cave_spider`, `minecraft:blaze`, `minecraft:breeze`, `minecraft:witch`, `minecraft:evoker`, `minecraft:vindicator`, `minecraft:pillager`, `minecraft:illusioner`, `minecraft:ravager`, `minecraft:guardian`, `minecraft:elder_guardian`, `minecraft:silverfish`, `minecraft:endermite`, `minecraft:vex`, `minecraft:warden`, `minecraft:wither`, `minecraft:zoglin`, `minecraft:creaking`, `minecraft:frostbite`, `minecraft:giant`, and others) plus the other hostile mobs (`minecraft:ghast`, `minecraft:hoglin`, `minecraft:phantom`, `minecraft:shulker`, `minecraft:slime`, `minecraft:magma_cube`) — or the neutral `minecraft:wandering_trader` or `minecraft:villager`, or one of the tameable mobs
 (`TamableAnimal`), `minecraft:wolf`, `minecraft:cat` and `minecraft:parrot`. A tameable type tames with its template's
 item, then sits, follows and teleports to its owner, and fights for it, as its template does. Its owner, sitting state
 and its template's own fields (a wolf's collar, a cat's or a parrot's variant) save and load under the type's id. A
@@ -895,6 +895,26 @@ does:
 ```json
 { "template": "minecraft:zombie", "width": 0.6, "height": 1.8 }
 ```
+
+A living type can set `baby` to `true` to be always a baby: `Mob.isBaby()` (`MobRef::is_baby`) answers true whatever
+the mob's age, so baby dimensions, voice pitch, shadow age scaling and baby behaviour apply. Left out or `false` is
+not always a baby; `null` and non-booleans are refused, and thrown types cannot set the key. A template with no baby
+model of its own (a creeper, enderman or skeleton, for example) draws its adult model at the species' baby scale
+unless the type registers its own entity renderer; declare half-size `width` and `height` for its box and use
+`MobRef::set_baby` only to keep it a baby (`false` is refused, `true` succeeds).
+
+A living type can set `experience_multiplier` to a finite number 0 or more; omitted is 1.0, and thrown types cannot
+set it. The mob's experience reward (`getExperienceReward`, after its template's own bonus) is multiplied by it,
+truncated to an integer, and capped at 1,000,000 (the direct-award API's bound): `min((base * multiplier) as i32,
+1_000_000)` (a creeper's 5 with 2.5 gives 12). The cap keeps a death's orbs and a sculk catalyst's cursors bounded:
+
+```json
+{ "template": "minecraft:creeper", "baby": true, "width": 0.3, "height": 0.85, "experience_multiplier": 2.5 }
+```
+
+The hostile mob templates and the `baby` and `experience_multiplier` keys are additions to content API `0.2`
+(2026-12-22, #26614). A package that uses them needs a Horizon build from that date or later; an older `0.2` reader
+rejects the package's content, so test the package against that build or newer.
 
 A living type can set optional `allowed_in_peaceful` to `true` or `false` (`EntityType.isAllowedInPeaceful`). Left out,
 it inherits its template's Peaceful eligibility; `null` and non-booleans are refused, and thrown types cannot set the

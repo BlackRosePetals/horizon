@@ -2546,13 +2546,13 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                 self.ageable(m, g.or(Some(Group::Ageable(Ageable::babies(false)))))
             }
             S::Hoglin => {
-                if self.float() < 0.2 {
+                if m.kind.always_baby || self.float() < 0.2 {
                     set_baby(m, true);
                 }
                 self.ageable(m, g)
             }
             S::Zoglin => {
-                if self.float() < 0.2 {
+                if m.kind.always_baby || self.float() < 0.2 {
                     set_baby(m, true);
                 }
                 self.mob(m, g)

@@ -36,6 +36,10 @@ fn fixture(run: impl FnOnce(&MobTypes)) {
             "data/bird/horizon/entity_type/walker.json",
             br#"{"template": "minecraft:zombie"}"#,
         ),
+        (
+            "data/bird/horizon/entity_type/baby_creeper.json",
+            br#"{"template": "minecraft:creeper", "baby": true, "width": 0.3, "height": 0.85, "experience_multiplier": 2.5}"#,
+        ),
     ];
     std::fs::write(&path, Package::write_files(manifest, files).unwrap()).unwrap();
     let package = Package::read(&path).unwrap();
@@ -108,5 +112,40 @@ fn a_template_type_without_a_box_keeps_its_templates() {
             (zombie.width, zombie.height, zombie.eye_height),
             (0.6, 1.95, 1.74)
         );
+    });
+}
+
+/// A hostile template with `baby: true` is always a baby at any age, uses its
+/// declared half-size box, gets the baby built-in model scale and truncates
+/// its experience reward by `experience_multiplier` (5 * 2.5 = 12).
+#[test]
+#[ignore = "daily"]
+fn a_hostile_template_type_can_be_always_a_baby_with_multiplied_experience() {
+    fixture(|types| {
+        let kind = &types.types["bird:baby_creeper"];
+        assert_eq!(kind.species, crate::mobs::Species::Creeper);
+        assert!(kind.always_baby);
+        assert_eq!(kind.experience_multiplier, 2.5);
+        let mut baby = mob(types, "bird:baby_creeper");
+        assert!(baby.is_baby());
+        baby.extra.age = 24_000;
+        assert!(baby.is_baby(), "stays a baby at a positive age");
+        assert_eq!(
+            baby.dims(),
+            (
+                f64::from(0.3_f32),
+                f64::from(0.85_f32),
+                f64::from(0.85_f32 * 0.85_f32)
+            )
+        );
+        assert_eq!(crate::mobs::drops::base_experience(&mut baby), 12);
+        let scale = |m: &Mob| {
+            let t = crate::mobs::render::base_transform_at(m, 0.0, glam::Mat4::IDENTITY);
+            glam::Vec3::new(t.x_axis.x, t.x_axis.y, t.x_axis.z).length()
+        };
+        assert!((scale(&baby) - 0.5).abs() < 1e-5, "{}", scale(&baby));
+        let adult = mob(types, "minecraft:creeper");
+        assert!(!adult.is_baby());
+        assert!((scale(&adult) - 1.0).abs() < 1e-5);
     });
 }

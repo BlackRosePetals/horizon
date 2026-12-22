@@ -18,6 +18,8 @@ fn a_living_mod_types_row_is_its_templates_with_its_attributes() {
         width: None,
         height: None,
         allowed_in_peaceful: None,
+        baby: None,
+        experience_multiplier: None,
     };
     let modded = ghoul(&[("minecraft:max_health", 40.0)], &[[0.0, 0.7, -0.1]]);
     let written: serde_json::Value =
@@ -57,6 +59,8 @@ fn a_living_mod_types_declared_box_replaces_its_templates() {
         width,
         height,
         allowed_in_peaceful: None,
+        baby: None,
+        experience_multiplier: None,
     };
     let text = |t: &EntityType| String::from_utf8(mod_entity_row(&row, t).unwrap()).unwrap();
     let template_row = zombie.replace(
@@ -95,4 +99,15 @@ fn a_living_mod_types_declared_box_replaces_its_templates() {
     assert_eq!(forbidden["allowed_in_peaceful"], serde_json::json!(false));
     let inherited: serde_json::Value = serde_json::from_str(&text(&raider(None, None))).unwrap();
     assert!(inherited.get("allowed_in_peaceful").is_none());
+    let mut baby = raider(Some(0.3), Some(0.85));
+    baby.baby = Some(true);
+    baby.experience_multiplier = Some(2.5);
+    let baby: serde_json::Value = serde_json::from_str(&text(&baby)).unwrap();
+    assert_eq!(baby["baby"], serde_json::json!(true));
+    assert_eq!(baby["experience_multiplier"], serde_json::json!(2.5));
+    // An explicit `false` stays out of the row (its default), and the
+    // template's own row remains byte for byte when nothing asks for the keys.
+    let mut not_baby = raider(None, None);
+    not_baby.baby = Some(false);
+    assert_eq!(text(&not_baby), template_row);
 }

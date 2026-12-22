@@ -59,6 +59,15 @@ pub(super) fn mod_entity_row(
             to_raw_value(&allowed).map_err(fail)?,
         );
     }
+    if t.baby == Some(true) {
+        fields.insert("baby".into(), to_raw_value(&true).map_err(fail)?);
+    }
+    if let Some(multiplier) = t.experience_multiplier {
+        fields.insert(
+            "experience_multiplier".into(),
+            to_raw_value(&multiplier).map_err(fail)?,
+        );
+    }
     if t.sounds != Default::default() {
         fields.insert("sounds".into(), to_raw_value(&t.sounds).map_err(fail)?);
     }

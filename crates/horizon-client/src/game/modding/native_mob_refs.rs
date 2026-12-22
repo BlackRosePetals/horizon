@@ -541,6 +541,14 @@ impl Game<'_> {
         let Some(mob) = self.mobs.iter_mut().find(|m| m.id == id) else {
             return false;
         };
+        if mob.kind.always_baby {
+            // Always a baby: true keeps it so (and sets a template's own baby
+            // state, such as a zombie's age), false cannot make it an adult.
+            if baby {
+                mobs::finalize::set_baby(mob, true);
+            }
+            return baby;
+        }
         if !mobs::species::can_be_a_baby(mob.species()) {
             return false;
         }
