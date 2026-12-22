@@ -596,6 +596,47 @@ impl Launcher {
                 cx.notify();
             }))
         });
+        // The default instance was removed: the way back to its worlds, where a player who
+        // misses it looks to add one.
+        let removed = self.instances.removed.clone();
+        let restore = removed
+            .filter(|_| editing.is_none() && import.is_some())
+            .map(|name| {
+                keyboard(
+                    div()
+                        .id("instance-restore")
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .p(px(8.))
+                        .rounded(px(radius::CONTROL))
+                        .cursor_pointer()
+                        .child(ui::back_tint(radius::CONTROL, white(fill::ROW_HOVER)))
+                        .child(ui::icon("refresh", 18., white(ink::BODY)).relative())
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .child(
+                                    ui::text(14., FontWeight::NORMAL, ink::FULL)
+                                        .truncate()
+                                        .child(trf("Restore {name}", &[("name", &name)])),
+                                )
+                                .child(
+                                    ui::text(12.5, FontWeight::NORMAL, ink::NOTE)
+                                        .child(tr("You removed it. Its worlds are still here.")),
+                                ),
+                        ),
+                    &t,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.restore_default();
+                    cx.notify();
+                }))
+            });
         div()
             .id("instance-aside")
             .flex()
@@ -657,6 +698,7 @@ impl Launcher {
                     .children(cards),
             )
             .child(div().flex_1().min_h(px(32.)))
+            .children(restore)
             .children(import)
     }
 }

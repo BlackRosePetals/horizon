@@ -491,13 +491,21 @@ MCP: `instance_rename`.
 
 ## `horizon-launcher instance delete`
 
-Delete an instance: its folder (worlds, options, packs) goes to the Trash, where you can get it back. Horizon's own instance stays.
+Delete an instance: its folder (worlds, options, packs) goes to the Trash, where you can get it back. Horizon's own instance is only taken off the list, once you have another: its worlds stay on disk, and `instance restore` brings it back.
 
     horizon-launcher instance delete <INSTANCE>
 
 - `INSTANCE`
 
 MCP: `instance_delete`.
+
+## `horizon-launcher instance restore`
+
+Put Horizon's own instance back on the list after it was removed, with its worlds, version, name and launch options.
+
+    horizon-launcher instance restore
+
+MCP: `instance_restore`.
 
 ## `horizon-launcher instance icon`
 

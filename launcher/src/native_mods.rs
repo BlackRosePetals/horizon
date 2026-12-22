@@ -3221,7 +3221,7 @@ pub fn build_then<R>(
         check_cancelled()?;
         // A version or channel the player saved while this built wins: the build stays
         // available, the instance keeps their choice.
-        instances::edit(&instance.id, |meta| {
+        instances::edit_id(&instance.id, |meta| {
             let unchanged = meta.version == instance.version
                 && meta.channel.unwrap_or_default() == instance.channel;
             if unchanged {

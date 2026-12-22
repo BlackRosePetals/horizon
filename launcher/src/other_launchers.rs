@@ -686,11 +686,11 @@ pub fn import(found: &Found, name: &str, minecraft: Option<&str>) -> Result<Inst
     let version = versions.find(minecraft)?.id.clone();
     let instance = instances::create_java(name, &version)?;
     if let Err(e) = copy_game(found, &instance.home) {
-        let _ = instances::delete(&instance.id);
+        let _ = instances::delete_id_with_selection(&instance.id);
         return Err(format!("Could not copy {}: {e}", found.game.display()));
     }
     match loader(found) {
-        Some(l) => instances::edit(&instance.id, |m| {
+        Some(l) => instances::edit_id(&instance.id, |m| {
             m.java.get_or_insert_with(Default::default).loader = Some(l)
         }),
         None => Ok(instance),

@@ -202,7 +202,7 @@ pub fn migrate_native_consents(settings: &mut backend::Settings) -> bool {
     if settings.native_consents_migrated {
         return false;
     }
-    let mut homes: Vec<PathBuf> = crate::instances::list()
+    let mut homes: Vec<PathBuf> = crate::instances::list_with_removed()
         .into_iter()
         .map(|instance| instance.home)
         .collect();

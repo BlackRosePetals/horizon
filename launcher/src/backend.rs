@@ -4306,9 +4306,11 @@ fn install_tag_with(
     let target = if as_update {
         None
     } else {
-        let id = Settings::load_checked()?
+        let settings = Settings::load_checked()?;
+        let id = settings
             .instance
-            .unwrap_or_else(|| crate::instances::DEFAULT.into());
+            .clone()
+            .unwrap_or_else(|| crate::instances::selected_with(&settings).id);
         Some(crate::instances::manual_install_target(id)?)
     };
     let releases = releases()?;

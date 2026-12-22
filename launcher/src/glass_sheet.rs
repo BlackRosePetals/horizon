@@ -887,13 +887,22 @@ impl Launcher {
                                 .flex_1()
                                 .min_w_0()
                                 .child(
-                                    ui::text(14.5, FontWeight::SEMIBOLD, ink::FULL)
-                                        .child(tr("Delete this instance")),
+                                    ui::text(14.5, FontWeight::SEMIBOLD, ink::FULL).child(
+                                        if editing.kind == InstanceKind::Default {
+                                            tr("Remove this instance")
+                                        } else {
+                                            tr("Delete this instance")
+                                        },
+                                    ),
                                 )
                                 .child(
-                                    ui::text(13., FontWeight::NORMAL, ink::NOTE).mt(px(2.)).child(
-                                        tr("Its mods, settings and worlds go to the Trash. Back up worlds you want to keep first."),
-                                    ),
+                                    ui::text(13., FontWeight::NORMAL, ink::NOTE)
+                                        .mt(px(2.))
+                                        .child(if editing.kind == InstanceKind::Default {
+                                            tr("Takes it off the launcher's list. Its worlds, mods and settings stay on disk.")
+                                        } else {
+                                            tr("Its mods, settings and worlds go to the Trash. Back up worlds you want to keep first.")
+                                        }),
                                 ),
                         )
                         .child(delete),
@@ -910,8 +919,8 @@ impl Launcher {
         }
         let source = from.clone();
         let task = cx.background_spawn(async move {
-            let made = instances::create(&name, Some(&from))?;
-            instances::edit(&made.id, |m| m.name = Some(name))
+            let made = instances::create(&name, Some(&instances::find_id(&from)?))?;
+            instances::edit_id(&made.id, |m| m.name = Some(name))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;

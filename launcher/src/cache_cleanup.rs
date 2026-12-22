@@ -415,8 +415,17 @@ pub(crate) fn delete_game_unit_in(
 
 /// An exclusive claim on the instance folder `home`, refused as busy while a launch holds it.
 fn claim_instance(home: &Path) -> Result<crate::run_leases::Claim, Error> {
+    claim_instance_in(home, &crate::backend::data_dir())
+}
+
+/// [`claim_instance`] by the leases kept in the launcher's data folder `data`.
+pub(crate) fn claim_instance_in(
+    home: &Path,
+    data: &Path,
+) -> Result<crate::run_leases::Claim, Error> {
+    use horizon_platform::mod_package::locks::Release;
     let directory = Dir::open_ambient_dir(home, cap_std::ambient_authority())?;
-    crate::run_leases::Registry::open()?
+    crate::run_leases::Registry::with_release(data, Release::Unlock)?
         .lock(&directory, LockMode::Exclusive)
         .map_err(|error| error.on(home))
 }

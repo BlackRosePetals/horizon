@@ -74,6 +74,8 @@ pub(super) struct InstanceDialog {
 #[derive(Default)]
 pub(super) struct Instances {
     pub(super) list: Vec<Instance>,
+    /// The default instance's name while it is removed: the new-instance dialog offers it back.
+    pub(super) removed: Option<String>,
     pub(super) dialog: Option<InstanceDialog>,
     /// A new-instance dialog just closed, drawn on while it eases out ([`Instances::close_dialog`]).
     pub(super) leaving: Option<InstanceDialog>,
@@ -105,6 +107,7 @@ impl Instances {
 impl Launcher {
     pub(super) fn reload_instances(&mut self) {
         self.instances.list = instances::list();
+        self.instances.removed = instances::removed_default();
         // A picture may have come or gone with the change.
         self.instances
             .icons
@@ -551,7 +554,7 @@ impl Launcher {
             };
             // Finish fallible picture work before committing the edited metadata and commands.
             if let Some(png) = picture {
-                let instance = instances::find(&id)?;
+                let instance = instances::find_id(&id)?;
                 instances::set_picture(
                     &instance.home,
                     png.as_deref(),
@@ -1029,17 +1032,22 @@ impl Launcher {
 }
 
 impl Launcher {
-    /// Delete…, for every instance but Horizon's own (the game's home); not while a game runs.
+    /// Delete…, for every instance (and Horizon's own once another instance exists); not while a game runs.
     pub(super) fn delete_button(
         &self,
         instance: &Instance,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        if instance.kind == InstanceKind::Default {
+        if instance.kind == InstanceKind::Default && self.instances.list.len() <= 1 {
             return None;
         }
         let t = self.theme;
-        let delete = button("instance-delete", "Delete…", Kind::Ghost, &t);
+        let label = if instance.kind == InstanceKind::Default {
+            "Remove…"
+        } else {
+            "Delete…"
+        };
+        let delete = button("instance-delete", label, Kind::Ghost, &t);
         if self.client.is_some() || self.starting_client.is_some() {
             return Some(disabled(delete));
         }
@@ -1064,12 +1072,19 @@ impl Launcher {
         }
         let t = self.theme;
         let id = instance.id.clone();
+        let is_default = instance.kind == InstanceKind::Default;
         let line = match &self.instances.delete_error {
             Some(e) => e.clone(),
+            None if is_default => removal_note(&instance.name),
             None => trf(
                 "Move {name} to the Trash, with its worlds and settings? You can get it back from there.",
                 &[("name", &instance.name)],
             ),
+        };
+        let confirm_label = if is_default {
+            "Remove"
+        } else {
+            "Move to Trash"
         };
         Some(
             div()
@@ -1089,7 +1104,7 @@ impl Launcher {
                     )),
                 )
                 .child(
-                    button("instance-trash", "Move to Trash", Kind::Secondary, &t).on_click(
+                    button("instance-trash", confirm_label, Kind::Secondary, &t).on_click(
                         cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.delete_instance(&id);
                             cx.notify();
@@ -1109,16 +1124,27 @@ impl Launcher {
             .iter()
             .find(|i| i.id == id)
             .map(|i| i.name.clone());
-        match instances::delete_with_selection(id) {
-            Ok((_, store_saved, _selection_saved)) => {
+        match instances::delete_id_with_selection(id) {
+            Ok((gone, store_saved, _selection_saved)) => {
                 if let Some(name) = name {
-                    crate::glass_toast::say(trf("Deleted {name}", &[("name", &name)]));
+                    let message = if gone.kind == InstanceKind::Default {
+                        trf("Removed {name}", &[("name", &name)])
+                    } else {
+                        trf("Deleted {name}", &[("name", &name)])
+                    };
+                    crate::glass_toast::say(message);
                 }
                 self.instances.confirm_delete = None;
                 self.instances.delete_error = None;
-                // Play starts Horizon again; the window's copy of the settings says so too.
-                if self.settings.instance.as_deref() == Some(id) {
-                    self.settings.instance = None;
+                let was_selected = self.settings.instance.as_deref() == Some(id)
+                    || (gone.kind == InstanceKind::Default && self.settings.instance.is_none());
+                self.reload_instances();
+                if was_selected {
+                    self.settings.instance = self
+                        .instances
+                        .list
+                        .first()
+                        .and_then(|i| (i.kind != InstanceKind::Default).then(|| i.id.clone()));
                     self.save_settings();
                     // save_settings just reported its own outcome; a failed
                     // store save is separate news (the selection save's
@@ -1129,11 +1155,38 @@ impl Launcher {
                 } else if let Err(error) = store_saved {
                     self.settings_save_error = Some(error);
                 }
-                self.reload_instances();
             }
             Err(e) => self.instances.delete_error = Some(e),
         }
     }
+}
+
+impl Launcher {
+    /// Puts the removed default instance back and selects it, so its worlds show at once.
+    pub(super) fn restore_default(&mut self) {
+        match instances::restore_default() {
+            Ok(back) => {
+                self.instances.close_dialog();
+                self.reload_instances();
+                self.select_instance(&back);
+                self.go(Page::Play);
+                crate::glass_toast::say(trf("{name} is back", &[("name", &back.name)]));
+            }
+            Err(e) => {
+                if let Some(d) = &mut self.instances.dialog {
+                    d.error = Some(e);
+                }
+            }
+        }
+    }
+}
+
+/// What removing the default instance keeps, and how it comes back.
+pub(super) fn removal_note(name: &str) -> String {
+    trf(
+        "Its worlds stay on disk. To bring it back: Add instance, then Restore {name}.",
+        &[("name", name)],
+    )
 }
 
 /// "3 h 05 min in total · last played today", or "Not played yet".

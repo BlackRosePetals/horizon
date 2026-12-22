@@ -493,7 +493,7 @@ impl Storage {
             }
         }
         let data = Root::configured(&backend::data_dir())?;
-        let played: HashSet<_> = instances::list()
+        let played: HashSet<_> = instances::list_with_removed()
             .into_iter()
             .filter_map(|instance| instance.resolve_version(None).ok())
             .collect();
@@ -537,7 +537,7 @@ impl Storage {
         for relative in ["cache/github", "mod-browser", "profile-heads"] {
             add(&mut entries, &data, relative, Category::OtherCaches)?;
         }
-        for instance in instances::list() {
+        for instance in instances::list_with_removed() {
             // A missing version cannot prove that the instance is idle. Keep its caches.
             let Ok(version) = instance.resolve_version(None) else {
                 continue;
@@ -583,7 +583,7 @@ impl Storage {
         let mut revisions = HashSet::new();
         let mut unknown_revision = false;
         let mut native_enabled = false;
-        for instance in instances::list() {
+        for instance in instances::list_with_removed() {
             for bundle in crate::native_status::bundles_on(&instance.home) {
                 if let Some(native) = bundle.manifest.native {
                     native_enabled = true;

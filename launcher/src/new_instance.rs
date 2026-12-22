@@ -133,6 +133,7 @@ impl Launcher {
             .list
             .iter()
             .map(|i| i.name.as_str())
+            .chain(self.instances.removed.as_deref())
             .collect();
         Some(free_name(base, &taken))
     }
@@ -528,7 +529,7 @@ pub(super) fn create_java(
         .transpose()?;
     let made = instances::create_java(name, minecraft)?;
     match loader {
-        Some(loader) => instances::edit(&made.id, |m| {
+        Some(loader) => instances::edit_id(&made.id, |m| {
             m.java.get_or_insert_with(Default::default).loader = Some(loader)
         }),
         None => Ok(made),
