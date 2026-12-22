@@ -31,6 +31,17 @@ impl Game<'_> {
             .as_ref()
             .is_some_and(|p| p.backdrop == Backdrop::Panorama)
     }
+    /// Map the client's loading reason to the mod API value.
+    pub(super) fn dimension_transition_reason(
+        reason: horizon_client::level_loading::Reason,
+    ) -> mod_api::DimensionTransitionReason {
+        use horizon_client::level_loading::Reason;
+        match reason {
+            Reason::NetherPortal => mod_api::DimensionTransitionReason::NetherPortal,
+            Reason::EndPortal => mod_api::DimensionTransitionReason::EndPortal,
+            Reason::Other => mod_api::DimensionTransitionReason::Other,
+        }
+    }
     /// Draw the presentation retained by the existing load tracker, if one matched at entry.
     pub(super) fn draw_dimension_transition_screen(
         &self,
@@ -44,12 +55,7 @@ impl Game<'_> {
         else {
             return false;
         };
-        use horizon_client::level_loading::Reason;
-        let reason = match tracker.reason {
-            Reason::NetherPortal => mod_api::DimensionTransitionReason::NetherPortal,
-            Reason::EndPortal => mod_api::DimensionTransitionReason::EndPortal,
-            Reason::Other => mod_api::DimensionTransitionReason::Other,
-        };
+        let reason = Self::dimension_transition_reason(tracker.reason);
         self.native_dimension_transition_screen_draw(screen, reason, progress, batch);
         true
     }

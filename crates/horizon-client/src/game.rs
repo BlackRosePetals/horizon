@@ -8656,6 +8656,14 @@ impl Game<'_> {
             let progress = Some(starting.handle.load_view())
                 .filter(|v| v.has_progress())
                 .map(|v| v.server_progress());
+            let view = starting.handle.load_view().clone();
+            let drawn_progress = view.has_progress().then_some(self.loading_progress);
+            let mut style = mod_api::LevelLoadingStyle::new();
+            self.native_level_loading_style(
+                mod_api::DimensionTransitionReason::Other,
+                drawn_progress,
+                &mut style,
+            );
             horizon_client::widgets::begin_screen(|| {
                 screen_info::level_loading(progress, &screen_info::tr)
             });
@@ -8675,20 +8683,13 @@ impl Game<'_> {
                     false,
                 );
                 // The chunk map and progress are the server thread's.
-                let view = self
-                    .integrated_starting
-                    .as_ref()
-                    .map(|s| s.handle.load_view().clone());
-                let status = |x: i32, z: i32| view.as_ref().and_then(|v| v.status(x, z));
-                let progress = view
-                    .as_ref()
-                    .is_some_and(|v| v.has_progress())
-                    .then_some(self.loading_progress);
+                let status = |x: i32, z: i32| view.status(x, z);
                 horizon_client::level_loading::draw(
                     &mut hud,
                     &self.gui.atlas,
                     Some(&status),
-                    progress,
+                    drawn_progress,
+                    &style,
                 );
                 pr.lap("pr_loading");
                 drop(prepare);

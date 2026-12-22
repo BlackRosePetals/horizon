@@ -41,6 +41,11 @@ pub trait ClientOptionsClientHost {
     /// [`Self::gui_options`], whose wire layout never changes for a new option.
     #[access(ClientSetup)]
     fn damage_tilt_strength(&self) -> f64;
+    /// `Options.darkMojangStudiosBackground`: the dark loading screen theme
+    /// (when false, the stock branded overlay and loading screens stay bright).
+    /// Read it from `level_loading_style` to match the option at render time.
+    #[access(ClientSetup)]
+    fn dark_mojang_studios_background(&self) -> bool;
     /// Side: client.
     /// A snapshot of the current chat preferences.
     #[access(ClientSetup)]

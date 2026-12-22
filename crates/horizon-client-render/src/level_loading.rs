@@ -1,6 +1,6 @@
 //! LevelLoadingScreen: "Loading terrain..." over the chunk status map and
 //! the server's load progress while a world opens or a portal is crossed.
-use mod_api::{LoadingOverlayLogo, LoadingOverlayStyle};
+use mod_api::{LevelLoadingStyle, LoadingOverlayLogo, LoadingOverlayStyle};
 
 use crate::{
     hud::{Blend, HudAtlas, HudBatch},
@@ -395,7 +395,18 @@ pub fn draw(
     atlas: &HudAtlas,
     status: Option<&dyn Fn(i32, i32) -> Option<Status>>,
     progress: Option<f32>,
+    style: &LevelLoadingStyle,
 ) {
+    if let Some(background) = style.background {
+        batch.fill(
+            atlas,
+            0.0,
+            0.0,
+            batch.width,
+            batch.height,
+            swap_red_blue(background),
+        );
+    }
     let (x_center, y_center) = ((batch.width as i32) / 2, (batch.height as i32) / 2);
     let text_top = match status {
         Some(status) => {
@@ -426,9 +437,16 @@ pub fn draw(
     if let Some(progress) = progress {
         // drawProgressBar(xCenter - 100, textTop + 12, 200, 2).
         let (left, top) = ((x_center - 100) as f32, (text_top + 9 + 3) as f32);
-        batch.fill(atlas, left, top, 200.0, 2.0, opaque(0));
+        batch.fill(
+            atlas,
+            left,
+            top,
+            200.0,
+            2.0,
+            swap_red_blue(style.bar_background),
+        );
         let done = (progress * 200.0).round();
-        batch.fill(atlas, left, top, done, 2.0, opaque(0x00FF00));
+        batch.fill(atlas, left, top, done, 2.0, swap_red_blue(style.bar_fill));
     }
 }
 
@@ -1066,6 +1084,24 @@ mod tests {
     fn file_fixer_cancel_sits_below_the_centre() {
         assert_eq!(file_fixer_cancel(427.0, 240.0), (113.0, 220.0));
         assert_eq!(file_fixer_cancel(426.0, 241.0), (113.0, 220.0));
+    }
+
+    #[test]
+    fn level_loading_style_colours_the_background_and_bar() {
+        let atlas = HudAtlas::build(&crate::resource_source::ResourceSource::directory(
+            "/nonexistent/horizon-test-assets".into(),
+        ))
+        .unwrap();
+        let mut batch = HudBatch::scratch([320, 240]);
+        let mut style = LevelLoadingStyle::new();
+        style.background = Some(0xFF11_2233);
+        style.bar_background = 0xFF44_5566;
+        style.bar_fill = 0xFF77_8899;
+        draw(&mut batch, &atlas, None, Some(0.5), &style);
+        let colors: Vec<u32> = batch.vertices.iter().map(|v| v.color).collect();
+        assert!(colors.contains(&crate::hud::rgba(0x11, 0x22, 0x33, 0xFF)));
+        assert!(colors.contains(&crate::hud::rgba(0x44, 0x55, 0x66, 0xFF)));
+        assert!(colors.contains(&crate::hud::rgba(0x77, 0x88, 0x99, 0xFF)));
     }
 
     #[test]

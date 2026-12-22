@@ -113,13 +113,28 @@ impl Game<'_> {
             }
             self.draw_level_loading_background(batch, r.level_load.reason);
             let atlas = &self.gui.atlas;
-            match self.integrated.as_ref().map(|i| i.load_view()) {
+            let view = self.integrated.as_ref().map(|i| i.load_view());
+            let progress = view
+                .filter(|v| v.has_progress())
+                .map(|_| self.loading_progress);
+            let mut style = mod_api::LevelLoadingStyle::new();
+            self.native_level_loading_style(
+                Self::dimension_transition_reason(r.level_load.reason),
+                progress,
+                &mut style,
+            );
+            match view {
                 Some(view) => {
                     let status = |x: i32, z: i32| view.status(x, z);
-                    let progress = view.has_progress().then_some(self.loading_progress);
-                    horizon_client::level_loading::draw(batch, atlas, Some(&status), progress);
+                    horizon_client::level_loading::draw(
+                        batch,
+                        atlas,
+                        Some(&status),
+                        progress,
+                        &style,
+                    );
                 }
-                None => horizon_client::level_loading::draw(batch, atlas, None, None),
+                None => horizon_client::level_loading::draw(batch, atlas, None, None, &style),
             }
             return true;
         }

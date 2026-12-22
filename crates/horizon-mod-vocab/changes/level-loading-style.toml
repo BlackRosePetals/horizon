@@ -1,0 +1,3 @@
+ids = ["hook:level_loading_style", "method:prelude::ClientOptionsClientHost::dark_mojang_studios_background", "type:LevelLoadingStyle"]
+why = "Lets a native client mod style the vanilla world-joining, dimension-transition and respawn loading screen (background, progress-bar track and fill) and read the dark loading screen theme option at render time."
+migrate = "Additive. Without a listener the stock loading screen is unchanged; the hook and option read are not available to Wasm."

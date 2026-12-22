@@ -54,6 +54,10 @@ impl Game<'_> {
     pub(in crate::game) fn damage_tilt_strength(&self) -> f64 {
         damage_tilt_strength_snapshot(&self.settings)
     }
+    /// `Options.darkMojangStudiosBackground`: the dark loading screen theme.
+    pub(in crate::game) fn dark_mojang_studios_background(&self) -> bool {
+        dark_mojang_studios_background_snapshot(&self.settings)
+    }
     /// A snapshot of the current chat preferences.
     pub(in crate::game) fn chat_options(&self) -> ClientChatOptions {
         let s = &self.settings;
@@ -247,6 +251,13 @@ fn damage_tilt_strength_snapshot(s: &horizon_client::settings::Settings) -> f64 
     s.file.double("damageTiltStrength")
 }
 
+/// The current `darkMojangStudiosBackground` option.
+fn dark_mojang_studios_background_snapshot(
+    s: &horizon_client::settings::Settings,
+) -> bool {
+    s.file.bool("darkMojangStudiosBackground")
+}
+
 /// `Window.getGuiScale` for a framebuffer (`None` without a window): the
 /// window's own `GuiSize` resolution, the same one it draws with.
 fn resolved_gui_scale(framebuffer: Option<[u32; 2]>, gui_scale: u32, unicode: bool) -> Option<u32> {
@@ -304,6 +315,19 @@ mod tests {
                 horizon_client::options_file::V::Double(strength),
             );
             assert_eq!(damage_tilt_strength_snapshot(&settings), strength);
+        }
+    }
+
+    #[test]
+    fn dark_mojang_studios_background_follows_the_option() {
+        let mut settings = horizon_client::settings::Settings::default();
+        assert!(!dark_mojang_studios_background_snapshot(&settings));
+        for enabled in [true, false, true] {
+            settings.file.set(
+                "darkMojangStudiosBackground",
+                horizon_client::options_file::V::Bool(enabled),
+            );
+            assert_eq!(dark_mojang_studios_background_snapshot(&settings), enabled);
         }
     }
 

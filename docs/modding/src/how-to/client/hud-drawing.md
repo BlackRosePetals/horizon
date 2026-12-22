@@ -205,7 +205,8 @@ In a `gui_paint` buffer the same call is `GuiDraw::Triangles(Vec<[GuiVertex; 3]>
 Implement `ModHooks::loading_overlay_style` to change the branded startup,
 resource-pack reload, or settings preview. `LoadingOverlayStyleEvent` carries the
 phase, normalized progress, and the mutable style for that frame. The hook is
-not called for the unbranded bootstrap or world-joining screens.
+not called for the unbranded bootstrap or world-joining screens; use
+`level_loading_style` for world-joining screens.
 
 ```rust,ignore
 fn loading_overlay_style(&self, event: &mut LoadingOverlayStyleEvent<'_>) {
@@ -232,6 +233,36 @@ show the same overlay with synthetic progress. It returns `false` when a preview
 cannot start, for example when a real reload is underway. Its lifetime is
 bounded; Escape or the controller's Back action dismisses it and returns to the
 underlying settings screen. A preview does not reload resources or save settings.
+
+## World loading screen (native client)
+
+Implement `ModHooks::level_loading_style` to change the vanilla loading screen
+shown while a world opens, a dimension transition runs, or a respawn loads.
+`LevelLoadingStyleEvent` carries the `reason`, the normalized `progress` when one
+is shown, and the mutable `LevelLoadingStyle` for that frame. The default is
+`LevelLoadingStyle::new()`: the reason's stock background (panorama, portal
+overlay or dark end fill), a black progress-bar track and a green fill. Colors
+are straight-alpha ARGB; `background = Some(color)` covers the stock background
+before the map, text and bar paint. A custom screen from
+`dimension_transition_screen_draw` draws itself and does not call this hook; the
+saving-world progress screen is not styled here either. Client only, not Wasm.
+
+Read `host.dark_mojang_studios_background()` for `Options.darkMojangStudiosBackground`
+at render time:
+
+```rust,ignore
+fn level_loading_style(
+    &self,
+    host: &dyn ClientHost,
+    event: &mut LevelLoadingStyleEvent<'_>,
+) {
+    if host.dark_mojang_studios_background() {
+        event.style.background = Some(0xFF10_1420);
+        event.style.bar_background = 0xFF1A_2234;
+        event.style.bar_fill = 0xFF85_D7FF;
+    }
+}
+```
 
 ## Drawing over the crosshair
 
