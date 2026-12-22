@@ -5578,7 +5578,6 @@ pub(super) mod tests {
             .default_state("minecraft:air")
             .unwrap();
         // Exercise the generated typed boundary, not only the native engine-input helpers.
-        use crate::game::api_values::TryIntoApi;
         let api_stone: mod_api::BlockState = stone.try_into_api().unwrap();
         let invalid: mod_api::BlockState =
             mod_api::BlockStateRecord::new(api_stone.block(), u16::MAX).into();
