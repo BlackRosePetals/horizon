@@ -2829,6 +2829,15 @@ fn mods(action: ModsCmd, as_json: bool) -> Result<(), String> {
                     None => installed::update_for(&*source, &home, e)?,
                 };
                 match newer {
+                    None if e.source == SourceId::Horizon && horizon::newer_listed(&home, e) => {
+                        println!(
+                            "{}",
+                            trf(
+                                "{mod} {version}: the newest version for this build is installed.",
+                                &[("mod", &e.title), ("version", &e.number)],
+                            )
+                        )
+                    }
                     None => println!("{} {}: up to date.", e.title, e.number),
                     // Going back is for the player to ask for, by its own command.
                     Some(v) if installed::Offer::new(e, &v).back => println!(

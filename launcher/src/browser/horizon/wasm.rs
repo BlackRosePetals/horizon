@@ -357,7 +357,11 @@ mod tests {
         registry_of(dir, internals, [("2.0.0", NEW), ("1.0.0", OLD)])
     }
 
-    fn registry_of(dir: &Path, internals: bool, versions: [(&str, &str); 2]) -> index::Index {
+    fn registry_of<const N: usize>(
+        dir: &Path,
+        internals: bool,
+        versions: [(&str, &str); N],
+    ) -> index::Index {
         let mut index = sample();
         let mut p = index.project("coords_hud").unwrap().clone();
         p.key = None;
@@ -618,6 +622,70 @@ built_with = "test"
         });
         on_build(dir.path(), NEW, || {
             assert_eq!(offer().unwrap().as_deref(), Some("2.0.0"));
+        });
+    }
+
+    #[test]
+    fn automatic_updates_only_report_what_the_player_can_act_on() {
+        use crate::browser::horizon::auto::{run_with, Context, Report};
+        let dir = tempfile::tempdir().unwrap();
+        let index = registry(dir.path());
+        let p = &index.projects[0];
+        let home = dir.path().join("profile");
+        fs::create_dir_all(&home).unwrap();
+        let run = || {
+            let ctx = Context { in_pack: false };
+            run_with(&index, &Files::LOCAL, &home, &ctx, &|_, _| {})
+        };
+        on_build(dir.path(), OLD, || {
+            install_version(&index, &Files::LOCAL, p, &p.versions[1], &home, &|_, _| {}).unwrap();
+            // 2.0.0 is for a newer game and 1.0.0 runs: nothing is wrong.
+            assert_eq!(run(), Report::default());
+        });
+        on_build(dir.path(), NEW, || {
+            let report = run();
+            assert!(report.failed.is_empty(), "{report:?}");
+            assert!(report.held[0].contains("2.0.0 waits for you"), "{report:?}");
+            // A download that breaks is a real failure.
+            fs::write(dir.path().join(&p.versions[0].file.name), b"corrupt").unwrap();
+            assert_eq!(run().failed.len(), 1);
+        });
+        let entries = installed::Installed::load(&home).unwrap().entries;
+        assert_eq!(entries[0].version, "1.0.0");
+    }
+
+    #[test]
+    fn automatic_updates_keep_their_rules_for_the_version_that_loads() {
+        use crate::browser::horizon::auto::{run_with, Context, Report};
+        let dir = tempfile::tempdir().unwrap();
+        let mut index = registry_of(
+            dir.path(),
+            false,
+            [("2.0.0", NEW), ("1.5.0", OLD), ("1.0.0", OLD)],
+        );
+        // This build loads it, but it was made for the Minecraft before.
+        index.projects[0].versions[1].game = "26.4".into();
+        let p = &index.projects[0];
+        let home = dir.path().join("profile");
+        fs::create_dir_all(&home).unwrap();
+        on_build(dir.path(), OLD, || {
+            let old = &p.versions[2];
+            install_version(&index, &Files::LOCAL, p, old, &home, &|_, _| {}).unwrap();
+            let entry = installed::Installed::load(&home).unwrap().entries.remove(0);
+            let offered = update_from(&index, &Files::LOCAL, &home, &entry).unwrap();
+            assert_eq!(offered.unwrap().id, "1.5.0");
+            let ctx = Context { in_pack: false };
+            let report = run_with(&index, &Files::LOCAL, &home, &ctx, &|_, _| {});
+            assert_eq!(report, Report::default());
+        });
+        // Nor does a file that can't be kept pass for a version that doesn't load.
+        index.projects[0].versions[1].game = crate::browser::horizon::GAME.into();
+        fs::create_dir_all(home.join("mod-browser")).unwrap();
+        fs::write(home.join("mod-browser/replaced"), "in the way").unwrap();
+        on_build(dir.path(), OLD, || {
+            let ctx = Context { in_pack: false };
+            let report = run_with(&index, &Files::LOCAL, &home, &ctx, &|_, _| {});
+            assert_eq!(report.failed.len(), 1, "{report:?}");
         });
     }
 

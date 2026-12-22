@@ -852,6 +852,7 @@
   "Native build {version} has a missing or invalid native-mods.json record. Rebuild it from an installed Horizon version.": "Native build {version} has a missing or invalid native-mods.json record. Rebuild it from an installed Horizon version.",
   "Native build {version} has an invalid base version {base} in native-mods.json.": "Native build {version} has an invalid base version {base} in native-mods.json.",
   "Native build {version} points to a base folder outside versions/ ({base}).": "Native build {version} points to a base folder outside versions/ ({base}).",
+  "{mod} {version}: the newest version for this build is installed.": "{mod} {version}: the newest version for this build is installed.",
   "Native build · {version}": "Native build · {version}",
   "Native code: it is built into the game and runs with full access to your computer. Its source was reviewed before it was listed": "Native code: it is built into the game and runs with full access to your computer. Its source was reviewed before it was listed",
   "Native compilation outputs were kept because their executable completeness cannot be proven.": "Native compilation outputs were kept because their executable completeness cannot be proven.",

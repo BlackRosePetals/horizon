@@ -5,7 +5,8 @@
 //!
 //! - a game folder inside a modpack's profile: the pack pins its mods by SHA-256 and updates as a
 //!   whole, when the player asks;
-//! - code mods, which update only when the player asks;
+//! - code mods, which update only when the player asks: a newer version the game loads is named,
+//!   and nothing is said when the installed one is the newest it loads;
 //! - a data pack: it lives in a world, not in the browser's list;
 //! - a version for another Minecraft than the one installed, and anything older than what is installed;
 //! - a version that needs another mod installed, turned on or changed, or that a mod turned on here
@@ -100,17 +101,22 @@ pub fn decide<'a>(index: &'a Index, entry: &installed::Entry, ctx: &Context) -> 
     let Some(target) = super::installable(index, p) else {
         return Decision::Skip;
     };
+    match moves(p, entry, target) {
+        true => Decision::Update(target),
+        false => Decision::Skip,
+    }
+}
+
+/// Whether automatic updates may move `entry` to `target`, a version of its project `p`: a newer
+/// one for the same Minecraft, never a native mod.
+fn moves(p: &index::Project, entry: &installed::Entry, target: &index::Version) -> bool {
     // Versions are newest first: only forward, from a version the index still lists.
     let at = |version: &str| p.versions.iter().position(|v| v.version == version);
     let (Some(now), Some(next)) = (at(&entry.version), at(&target.version)) else {
-        return Decision::Skip;
+        return false;
     };
     let same_game = p.versions[now].game == target.game;
-    let native_next = p.kind == index::Kind::NativeMod;
-    if next >= now || !same_game || native_next {
-        return Decision::Skip;
-    }
-    Decision::Update(target)
+    next < now && same_game && p.kind != index::Kind::NativeMod
 }
 
 /// The blocks, items, entities, effects, menus and creative tabs a content mod adds.
@@ -513,6 +519,16 @@ fn run_until(
             continue;
         };
         let p = index.project(&entry.project).expect("decide found it");
+        // Only a version with code, or made for another Minecraft, can turn out not to load: what
+        // loads is asked before anything is tried, so every failure after it is a real one.
+        let mut v = v;
+        if v.wasm.is_some() || v.game != super::GAME || runs_code(home, &entry) {
+            match better(index, files, p, &entry, home) {
+                Better::None => continue,
+                Better::Newer(next) => v = next,
+                Better::Unknown => {}
+            }
+        }
         match update(index, files, p, v, &entry, home, progress) {
             Ok(None) => {
                 report.updated.push(format!("{} {}", p.name, v.version));
@@ -525,6 +541,47 @@ fn run_until(
         }
     }
     report
+}
+
+/// What there is to update an installed mod to, going by the files themselves.
+enum Better<'a> {
+    /// No newer version loads that automatic updates may take: nothing to do, nothing to say.
+    None,
+    /// The newest version that loads.
+    Newer(&'a index::Version),
+    /// The installed version doesn't load either, or that can't be told: trying says why.
+    Unknown,
+}
+
+fn better<'a>(
+    index: &Index,
+    files: &Files,
+    p: &'a index::Project,
+    entry: &installed::Entry,
+    home: &Path,
+) -> Better<'a> {
+    let Ok(next) = super::update_from(index, files, home, entry) else {
+        return Better::Unknown;
+    };
+    let Some(next) = next else {
+        return Better::None;
+    };
+    match p.versions.iter().find(|v| v.version == next.id) {
+        Some(v) if moves(p, entry, v) => Better::Newer(v),
+        // The installed version doesn't load, and only going back would help.
+        _ if super::goes_back(entry, &next.id) => Better::Unknown,
+        _ => Better::None,
+    }
+}
+
+/// Whether the installed `entry` is a mod with WebAssembly code.
+fn runs_code(home: &Path, entry: &installed::Entry) -> bool {
+    entry.file.ends_with(".hmod")
+        && entry
+            .path(home)
+            .filter(|path| path.is_file())
+            .and_then(|path| horizon_platform::mod_package::Package::read(&path).ok())
+            .is_some_and(|package| package.manifest.wasm.is_some())
 }
 
 /// The mods turned on in `home` that work with the installed `current` of `p`, by what their own

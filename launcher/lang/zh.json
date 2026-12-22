@@ -2092,6 +2092,7 @@
   "Invalid research-lock.json: version targets Minecraft {version}, but its base targets {base}.": "research-lock.json 无效：该版本面向 Minecraft {version}，但其基础版本面向 {base}。",
   "Native build {version} has an invalid base version {base} in native-mods.json.": "原生构建 {version} 的 native-mods.json 中包含无效的基础版本 {base}。",
   "Native build {version} points to a base folder outside versions/ ({base}).": "原生构建 {version} 指向了 versions/ 之外的基础目录（{base}）。",
+  "{mod} {version}: the newest version for this build is installed.": "{mod} {version}：已安装适合此构建的最新版本。",
   "Server programs are already set up for Minecraft {current}; Horizon {tag} uses Minecraft {version}. Choose a Horizon version for Minecraft {current} to refresh the game files.": "服务端程序已设置为 Minecraft {current}；Horizon {tag} 使用 Minecraft {version}。请选择与 Minecraft {current} 对应的 Horizon 版本以刷新游戏文件。",
   "Stable": "稳定版",
   "follows the newest {channel} build": "跟随最新的 {channel} 构建",
