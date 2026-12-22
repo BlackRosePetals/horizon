@@ -2847,7 +2847,7 @@ fn mob_from_nbt_at(
         read_villager(&mut m, tag);
         let xp = number(tag.get("Xp")).unwrap_or(0) as i32;
         if xp != 0 {
-            m.extra.trade.get_or_insert_with(Default::default).xp = xp;
+            m.extra.trade.get_or_insert_default().xp = xp;
         }
         crate::mobs::zombie_villager::read_nbt(&mut m, tag);
     }
