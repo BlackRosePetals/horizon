@@ -1055,11 +1055,12 @@ impl Package {
             entries.push((name.clone(), entry.size(), entry.is_dir()));
             // Every entry, a content-only package's too: a reader that takes `\` for `/` (the
             // resource loader does) must see the same names the checks below saw.
-            if let Some(why) = path_problem(name.strip_suffix('/').unwrap_or(&name)) {
+            let path = name.strip_suffix('/').unwrap_or(&name);
+            if let Some(why) = path_problem(path) {
                 return Err(format!("invalid package path: {name:?}: {why}; rename it"));
             }
             // One file where case is ignored (Windows, macOS): staging writes one over the other.
-            if !folded.insert(name.strip_suffix('/').unwrap_or(&name).to_ascii_lowercase()) {
+            if !folded.insert(path.to_ascii_lowercase()) {
                 return Err(format!("duplicate package path, ignoring case: {name}"));
             }
             let first = name.split('/').next().unwrap_or("");
