@@ -2729,10 +2729,8 @@ fn check_wall_pairs(blocks: &[&Block]) -> Result<(), String> {
         };
         let form = if primary.template.ends_with("_hanging_sign") {
             Some("_wall_hanging_sign")
-        } else if primary.template.ends_with("_sign") {
-            Some("_wall_sign")
         } else {
-            None
+            primary.template.ends_with("_sign").then_some("_wall_sign")
         };
         if let Some(form) = form
             && !block.template.ends_with(form)
