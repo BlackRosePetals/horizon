@@ -2326,6 +2326,10 @@ impl SecretStore for Layered {
     fn persistent(&self) -> bool {
         true
     }
+    // The keyring's: without it, two launcher processes on Linux both renew one sign-in.
+    fn lock_file(&self) -> Option<PathBuf> {
+        self.keychain.lock_file()
+    }
 }
 
 /// The OS keychain if it answers, else why not.

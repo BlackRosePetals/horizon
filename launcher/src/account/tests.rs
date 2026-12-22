@@ -2869,6 +2869,73 @@ fn refresh_serializes_with_sign_out_and_cannot_restore_a_deleted_credential() {
     assert!(store.get(UUID).unwrap().is_none());
 }
 
+/// A keyring that names an account lock file, as the system's does; what it keeps is in a file,
+/// so that processes share it.
+struct SystemLike(FileStore, PathBuf);
+
+impl SecretStore for SystemLike {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        self.0.get(key)
+    }
+    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
+        self.0.set(key, secret)
+    }
+    fn delete(&self, key: &str) -> Result<(), String> {
+        self.0.delete(key)
+    }
+    fn persistent(&self) -> bool {
+        true
+    }
+    fn lock_file(&self) -> Option<PathBuf> {
+        Some(self.1.clone())
+    }
+}
+
+/// The Linux launcher's store over such a keyring, its files in `dir`.
+fn linux_launcher(dir: &Path) -> Layered {
+    let keyring = SystemLike(
+        FileStore::new(dir.join("keyring").join(SECRETS_FILE)),
+        dir.join("account-session.lock"),
+    );
+    Layered::new(Box::new(keyring), FileStore::new(dir.join(SECRETS_FILE)))
+}
+
+#[test]
+fn launcher_processes_take_turns_at_an_account() {
+    // The other process is this test again, told the folder and whether to find the account busy.
+    const OTHER: &str = "HORIZON_TEST_OTHER_LAUNCHER";
+    if let Ok(spec) = std::env::var(OTHER) {
+        let (busy, dir) = spec.split_once(':').unwrap();
+        let launcher = linux_launcher(Path::new(dir));
+        let taken = session::lock_within(&launcher, Some(Duration::ZERO));
+        assert_eq!(
+            taken.err().as_deref(),
+            (busy == "busy").then_some(session::BUSY)
+        );
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let other = |busy: &str| {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--include-ignored",
+                "--exact",
+                "account::tests::launcher_processes_take_turns_at_an_account",
+            ])
+            .env(OTHER, format!("{busy}:{}", dir.path().display()))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    };
+    let launcher = linux_launcher(dir.path());
+    // Held as a renewal, a sign-out or a launch holds it.
+    let renewing = session::lock(&launcher).unwrap();
+    other("busy");
+    drop(renewing);
+    other("free");
+}
+
 #[test]
 fn a_damaged_saved_sign_in_is_not_overwritten_or_exposed() {
     let store = MemoryStore::default();
