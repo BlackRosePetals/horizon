@@ -49,6 +49,25 @@ impl std::fmt::Display for LimboEntityReadError {
 
 impl std::error::Error for LimboEntityReadError {}
 
+/// A level's chunk tickets that could not be saved. The rest of the level still is, and the save
+/// then fails with this, so a close never drops the live tickets as saved.
+#[derive(Debug)]
+pub(super) struct TicketSaveError(pub String);
+
+impl std::fmt::Display for TicketSaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "failed to save the chunk tickets: {}", self.0)
+    }
+}
+
+impl std::error::Error for TicketSaveError {}
+
+/// Whether a level's save failed only in part: what doesn't depend on it is still to be saved
+/// before the error is surfaced.
+pub(super) fn is_partial_save(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.is::<LimboEntityReadError>() || error.is::<TicketSaveError>()
+}
+
 use super::{FallingBlock, Game};
 use horizon_client::{
     Result,

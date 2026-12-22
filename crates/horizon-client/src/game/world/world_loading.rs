@@ -424,6 +424,7 @@ impl WorldRequest {
             None,
             &alias,
             level.world_gen_settings.as_ref(),
+            None,
         )?;
         drop(streaming_step);
         streaming.radius = if options.execution_role.is_dedicated_server() {
@@ -1304,6 +1305,7 @@ pub(super) fn make_streaming(
     // The level's chunk alias, asked of the hook once per level open and given to the world too.
     alias: &horizon_core::chunk_alias::LevelAlias,
     gen_settings: Option<&horizon_core::nbt::Tag>,
+    startup_mod_tickets: Option<&[horizon_core::nbt::Tag]>,
 ) -> Result<(
     Streaming,
     Arc<SaveDir>,
@@ -1689,10 +1691,17 @@ pub(super) fn make_streaming(
     };
     // The forced chunks below are kept by stored chunk.
     streaming.set_alias(alias.clone());
+    let slot_of = |id: &str| mod_api::TicketController::from_id(id).map(|c| c.slot());
     streaming.load_forced(
         save.load_forced_chunks(),
-        save.load_mod_tickets(|id| mod_api::TicketController::from_id(id).map(|c| c.slot())),
+        match startup_mod_tickets {
+            Some(records) => save.adopt_mod_tickets(records, slot_of),
+            None => save.load_mod_tickets(slot_of),
+        },
     );
+    if save.carries_mod_tickets().is_none() {
+        streaming.track_released_mod_tickets();
+    }
     streaming.radius = if options.execution_role.is_dedicated_server() {
         -1
     } else {

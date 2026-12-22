@@ -19,11 +19,13 @@ const TERRAIN_FOLDERS: [&str; 3] = ["region", "entities", "poi"];
 /// Files of a level's `data/` that belong to its terrain: the raids, the chunk tickets of its forced chunks and of
 /// the mods', the dragon fight (the End's) and the mods' attachments. Its world border is the world's setting, not
 /// the terrain's, and stays.
-const TERRAIN_DATA: [&str; 5] = [
+const TERRAIN_DATA: [&str; 6] = [
     "data/minecraft/raids.dat",
     "data/minecraft/chunk_tickets.dat",
     "data/minecraft/ender_dragon_fight.dat",
     "data/horizon/attachments.dat",
+    // Before the file it backs up, which it stands in for when that one is missing.
+    "data/horizon/mod_chunk_tickets.dat_old",
     "data/horizon/mod_chunk_tickets.dat",
 ];
 
@@ -349,6 +351,8 @@ mod tests {
             "poi/r.0.0.mca",
             "data/minecraft/raids.dat",
             "data/minecraft/chunk_tickets.dat",
+            "data/horizon/mod_chunk_tickets.dat",
+            "data/horizon/mod_chunk_tickets.dat_old",
             "data/minecraft/world_border.dat",
         ] {
             write(&overworld.join(file));
@@ -361,6 +365,8 @@ mod tests {
             "poi/r.0.0.mca",
             "data/minecraft/raids.dat",
             "data/minecraft/chunk_tickets.dat",
+            "data/horizon/mod_chunk_tickets.dat",
+            "data/horizon/mod_chunk_tickets.dat_old",
         ] {
             assert!(!overworld.join(file).exists(), "{file} should be gone");
             assert!(nether.join(file).exists(), "the nether's {file} stays");

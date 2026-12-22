@@ -921,8 +921,8 @@ impl Game<'_> {
     /// scoped by (controller, owner, chunk), so two owners in one chunk, or
     /// two controllers, release separately. They are saved in
     /// `data/horizon/mod_chunk_tickets.dat` under the controller's id; when
-    /// the world loads, those of a controller no loaded mod registers are
-    /// discarded. False outside a mod's hook, for another mod's controller, on
+    /// the world loads, those of a controller no loaded mod registers stay
+    /// in the file and force nothing. False outside a mod's hook, for another mod's controller, on
     /// a client, for a chunk outside the world and for a level the server has
     /// not opened.
     pub(super) fn chunk_set_mod_forced(
@@ -3831,6 +3831,144 @@ mod tests {
                 game.validate_mod_chunk_tickets(game.dim);
                 assert!(game.streaming.forced.contains(&(7, 7)));
             });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn saved_tickets_open_unopened_dimensions_on_startup() {
+        mod_platform::testing::with_mods(mods(), || {
+            with_game(|game| {
+                let (mod_dim, forced_dim) = match game.dim {
+                    Dim::Overworld => (Dim::Nether, Dim::End),
+                    Dim::Nether => (Dim::End, Dim::Overworld),
+                    _ => (Dim::Nether, Dim::Overworld),
+                };
+                let back = game.dim;
+                let world_dir = tempfile::tempdir().unwrap();
+                let world = world_dir.path().to_path_buf();
+                game.world_root = world.clone();
+                // An unregistered controller alone must not open its dimension.
+                let mod_save = horizon_client::save::SaveDir::new(
+                    horizon_client::save::dimension_dir(&world, mod_dim.id()),
+                    mod_dim.shape(),
+                );
+                let mut dead = horizon_client::mod_chunk_tickets::ModTickets::default();
+                dead.insert(ModTicket {
+                    controller: 0,
+                    owner: TicketOwner::Block([1, 64, 1]),
+                    chunk: (5, 5),
+                    natural_spawning: false,
+                });
+                mod_save
+                    .save_mod_tickets(&dead, |_| Some("missing:controller"))
+                    .unwrap();
+                game.open_saved_portal_levels().unwrap();
+                assert!(!game.levels.parked.contains_key(&mod_dim));
+                assert!(!game.levels.parked.contains_key(&forced_dim));
+                // Saved registered mod tickets and /forceload chunks both open
+                // their dimensions, validate mod tickets, and schedule ticks.
+                let mut tickets = horizon_client::mod_chunk_tickets::ModTickets::default();
+                tickets.insert(saved("machines:quarry", [1, 64, 1], (7, 7)));
+                tickets.insert(saved("machines:quarry", [9, 64, 9], (8, 8)));
+                let absent = ModTicket {
+                    controller: u32::MAX,
+                    owner: TicketOwner::Entity(42),
+                    chunk: (5, 5),
+                    natural_spawning: true,
+                };
+                tickets.insert(absent.clone());
+                mod_save
+                    .save_mod_tickets(&tickets, |slot| {
+                        if slot == u32::MAX {
+                            Some("missing:controller")
+                        } else {
+                            TicketController::from_slot(slot).map(TicketController::id)
+                        }
+                    })
+                    .unwrap();
+                let forced_save = horizon_client::save::SaveDir::new(
+                    horizon_client::save::dimension_dir(&world, forced_dim.id()),
+                    forced_dim.shape(),
+                );
+                forced_save
+                    .save_chunk_tickets(&std::collections::HashSet::from([(3, 4)]), &[])
+                    .unwrap();
+                SEEN.take();
+                game.open_saved_portal_levels().unwrap();
+                assert_eq!(game.dim, back);
+                let mod_parked = game.levels.parked_streaming_of(mod_dim.id()).unwrap();
+                assert!(!mod_parked.forced.contains(&(5, 5)));
+                assert!(!mod_parked.forced.contains(&(7, 7)));
+                assert!(mod_parked.forced.contains(&(8, 8)));
+                let forced_parked = game.levels.parked_streaming_of(forced_dim.id()).unwrap();
+                assert!(forced_parked.commanded().contains(&(3, 4)));
+                assert!(forced_parked.forced.contains(&(3, 4)));
+                let seen = SEEN.take();
+                assert!(seen.contains(&("machines:quarry", vec![[1, 64, 1], [9, 64, 9]])));
+                let ticking = game.levels_to_tick();
+                assert!(ticking.contains(&mod_dim));
+                assert!(ticking.contains(&forced_dim));
+                // Saving the automatically opened level keeps an absent mod's
+                // tickets exactly once, but doesn't revive a rejected ticket.
+                game.enter_level(mod_dim).unwrap();
+                game.save_chunk_tickets().unwrap();
+                game.save_chunk_tickets().unwrap();
+                assert_eq!(
+                    mod_save.load_mod_tickets(known_slot),
+                    [saved("machines:quarry", [9, 64, 9], (8, 8))]
+                );
+                assert_eq!(
+                    mod_save
+                        .load_mod_tickets(|id| (id == "missing:controller").then_some(u32::MAX)),
+                    [absent]
+                );
+                game.enter_level(back).unwrap();
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_failed_ticketed_level_does_not_block_the_next_one() {
+        with_game(|game| {
+            let world = tempfile::tempdir().unwrap();
+            game.world_root = world.path().to_path_buf();
+            let back = game.dim;
+            assert_eq!(back, Dim::Overworld);
+            for dim in [Dim::Nether, Dim::End] {
+                let save = horizon_client::save::SaveDir::new(
+                    horizon_client::save::dimension_dir(world.path(), dim.id()),
+                    dim.shape(),
+                );
+                save.save_chunk_tickets(&std::collections::HashSet::from([(1, 2)]), &[])
+                    .unwrap();
+                if dim == Dim::Nether {
+                    let journal = horizon_world::world_storage::DIMENSION_CONVERT_JOURNALS[0];
+                    std::fs::write(save.root.join(journal), []).unwrap();
+                    assert!(game.open_level(dim).is_err());
+                }
+            }
+            game.open_saved_portal_levels().unwrap();
+            assert_eq!(game.dim, back);
+            assert!(!game.levels.parked.contains_key(&Dim::Nether));
+            assert!(game.levels_to_tick().contains(&Dim::End));
+
+            // A built-in level with portal tickets has to open.
+            let nether = horizon_client::save::SaveDir::new(
+                horizon_client::save::dimension_dir(world.path(), Dim::Nether.id()),
+                Dim::Nether.shape(),
+            );
+            let portal = horizon_client::ticket_levels::PortalTicket {
+                chunk: (1, 2),
+                level: 30,
+                ticks_left: 300,
+            };
+            nether
+                .save_chunk_tickets(&Default::default(), &[portal])
+                .unwrap();
+            assert!(game.open_saved_portal_levels().is_err());
+            assert_eq!(game.dim, back);
         });
     }
 

@@ -124,6 +124,7 @@ horizon-client game::levels::tests::a_ticket_while_an_idle_close_waits_keeps_the
 horizon-client game::levels::tests::a_write_after_a_close_is_listed_keeps_the_level lib daily resources
 horizon-client game::levels::tests::a_write_while_an_idle_close_waits_keeps_the_level_for_its_save lib daily resources
 horizon-client game::levels::tests::an_idle_close_keeps_the_level_until_its_save_is_on_disk lib daily resources
+horizon-client game::levels::tests::an_idle_level_whose_tickets_cannot_be_saved_stays_open lib daily resources
 horizon-client game::machines::brewing_fuel_transfer_tests::a_hopper_catches_an_item_on_its_outer_rim lib daily resources
 horizon-client game::machines::brewing_fuel_transfer_tests::a_hopper_takes_a_lower_sections_item_before_one_that_joined_first lib daily resources
 horizon-client game::machines::brewing_fuel_transfer_tests::a_hopper_takes_one_sections_items_in_the_order_they_entered_it lib daily resources

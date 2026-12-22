@@ -4656,6 +4656,14 @@ impl Streaming {
     pub fn take_loaded_tickets(&mut self) -> Vec<ModTicket> {
         self.mod_tickets.take_loaded()
     }
+    /// The level's saved mod tickets did not read (`ModTickets::track_released`).
+    pub fn track_released_mod_tickets(&mut self) {
+        self.mod_tickets.track_released();
+    }
+    /// A save has read the level's mod tickets (`ModTickets::forget_released`).
+    pub fn forget_released_mod_tickets(&mut self, carried: bool) {
+        self.mod_tickets.forget_released(carried);
+    }
     /// The `/forceload`ed chunks.
     pub fn commanded(&self) -> &HashSet<(i32, i32)> {
         &self.commanded

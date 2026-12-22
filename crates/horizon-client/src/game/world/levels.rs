@@ -591,6 +591,9 @@ pub(super) struct Levels {
     /// The levels a mod asked to have saved (`level_request_save`), each once, saved at the start
     /// of the next server tick.
     requested_saves: Vec<Dim>,
+    /// The mod ticket records `open_saved_portal_levels` read for the level it is opening, which
+    /// takes them instead of reading the file again.
+    startup_mod_tickets: Option<(Dim, Vec<horizon_core::nbt::Tag>)>,
     /// The levels mods opened while the server runs, and the requests waiting to be applied.
     pub(super) runtime: super::runtime_levels::RuntimeTable,
 }
@@ -1020,6 +1023,9 @@ impl Game<'_> {
             Some(&self.save),
             &alias,
             self.level.world_gen_settings.as_ref(),
+            (self.levels.startup_mod_tickets.as_ref())
+                .filter(|(level, _)| *level == dim)
+                .map(|(_, records)| records.as_slice()),
         )?;
         save.install_profession_snapshot(self.stations().professions.clone());
         self.share_emergency(&streaming);
@@ -1111,14 +1117,17 @@ impl Game<'_> {
     }
 
     /// `MinecraftServer.prepareLevels` activates every level's saved tickets:
-    /// a level holding saved `PORTAL` tickets opens with the world and ticks
-    /// while they hold it (`shouldKeepDimensionActive`).
+    /// a level holding saved `PORTAL` tickets, `/forceload` chunks or
+    /// registered native-mod chunk tickets opens with the world so its
+    /// `level_load` and `validate_tickets` hooks fire, `prepare_levels` loads
+    /// the surviving chunks, and the level ticks while they hold it
+    /// (`shouldKeepDimensionActive`).
     pub(super) fn open_saved_portal_levels(&mut self) -> Result<()> {
         if self.options.execution_role.is_client() {
             return Ok(());
         }
         let back = self.dim;
-        for dim in [Dim::Overworld, Dim::Nether, Dim::End] {
+        for dim in Dim::all() {
             if dim == back || self.levels.parked.contains_key(&dim) {
                 continue;
             }
@@ -1126,10 +1135,26 @@ impl Game<'_> {
                 horizon_client::save::dimension_dir(&self.world_root, dim.id()),
                 self.level_shapes.get(dim.id()),
             );
-            if !save.load_portal_tickets().is_empty() {
-                self.enter_level(dim)?;
-                self.enter_level(back)?;
+            let (active, records) =
+                save.startup_mod_tickets(|id| mod_api::TicketController::from_id(id).is_some());
+            let portal = !save.load_portal_tickets().is_empty();
+            if !active && !portal && save.load_forced_chunks().is_empty() {
+                continue;
             }
+            self.levels.startup_mod_tickets = records.map(|records| (dim, records));
+            let opened = self.enter_level(dim);
+            self.levels.startup_mod_tickets = None;
+            // Opening can fail only before the swap. A built-in level with portal
+            // tickets must open; any other is left on disk for a later retry
+            // without blocking healthy levels.
+            if let Err(error) = opened {
+                if portal && matches!(dim, Dim::Overworld | Dim::Nether | Dim::End) {
+                    return Err(error);
+                }
+                log::error!("could not open {} for saved tickets: {error}", dim.id());
+                continue;
+            }
+            self.enter_level(back)?;
         }
         Ok(())
     }
@@ -2320,9 +2345,22 @@ impl Game<'_> {
         let saved = self.save_level_queued();
         // Whatever the save did, the level in place is the one before.
         self.enter_level(back)?;
-        saved?;
+        let tickets_failed = match saved {
+            Err(error) if error.is::<super::persist::TicketSaveError>() => {
+                log::error!("{error}; the level stays open and its next close tries again");
+                true
+            }
+            saved => {
+                saved?;
+                false
+            }
+        };
         if let Some(p) = self.levels.parked.get_mut(&dim) {
-            p.closing = true;
+            if tickets_failed {
+                p.not_closing();
+            } else {
+                p.closing = true;
+            }
         }
         Ok(())
     }
@@ -2562,9 +2600,9 @@ impl Game<'_> {
                 notify_regions,
                 terminal_shutdown,
             ) {
-                if error.is::<super::persist::LimboEntityReadError>() {
+                if super::persist::is_partial_save(error.as_ref()) {
                     log::warn!(
-                        "regions: parked level {} had unreadable limbo entity chunks: {error}",
+                        "regions: parked level {} was saved in part: {error}",
                         dim.id()
                     );
                     if limbo_error.is_none() {
@@ -3526,6 +3564,37 @@ mod tests {
         unload_extra(&mut game, extra);
     }
 
+    /// A ticket file that can't be written keeps its idle level open and the server running.
+    #[test]
+    #[ignore = "daily"]
+    fn an_idle_level_whose_tickets_cannot_be_saved_stays_open() {
+        if isolated_level_case() {
+            return;
+        }
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let home = std::path::PathBuf::from(std::env::var_os("HORIZON_HOME").unwrap())
+            .join("idle-level-tickets");
+        let _ = std::fs::remove_dir_all(&home);
+        let world = home.join("saves/idle-level-tickets");
+        let mut resources = None;
+        let mut game = open_game(&mut resources, &root, &home, &world);
+        let extra = idle_level(&mut game, "idle:tickets");
+        // A folder in the file's place can be neither read nor set aside.
+        let file = horizon_client::save::dimension_dir(&world, extra.id())
+            .join("data/horizon/mod_chunk_tickets.dat");
+        std::fs::create_dir_all(&file).unwrap();
+        game.levels.parked_mut(extra).unwrap().idle = IDLE_TICKS - 1;
+        game.close_idle_levels().unwrap();
+        let parked = &game.levels.parked[&extra];
+        assert!(!parked.closing && parked.idle == 0);
+        // Once the file can be written, the level closes.
+        std::fs::remove_dir(&file).unwrap();
+        game.levels.parked_mut(extra).unwrap().idle = IDLE_TICKS - 1;
+        game.close_idle_levels().unwrap();
+        assert!(game.levels.parked[&extra].closing);
+        unload_extra(&mut game, extra);
+    }
+
     /// A level whose close is queued is saved and closed in two passes, and something can still
     /// reach it in between: a mod's raid, a forced chunk, another level's save hook. Such a
     /// write cancels the close, so the level is not dropped with the save of the first pass, and
@@ -3886,6 +3955,114 @@ mod tests {
         world: &std::path::Path,
     ) -> Game<'a> {
         open_game_limited(resources, root, home, world, None)
+    }
+
+    /// Nobody enters the Nether after restart. Its chunk must already be
+    /// resident when the server delivers the first level tick to the mod.
+    #[test]
+    #[ignore = "daily"]
+    fn saved_tickets_tick_the_nether_after_restart() {
+        use mod_api::{
+            Hooks, HostSide, LevelLoadEvent, LevelTickPostEvent, ModEntry, Registrar, ServerHost,
+        };
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        const CASE: &str = "HORIZON_TICKET_RESTART";
+        if crate::game::native_entity_refs::tests::run_fresh_cases(
+            std::thread::current().name().unwrap(),
+            CASE,
+            &["forceload", "controller"],
+        ) {
+            return;
+        }
+        struct Probe {
+            hold_once: AtomicBool,
+            ticks: Arc<AtomicUsize>,
+        }
+        #[mod_api::__subscriptions]
+        impl Hooks for Probe {
+            fn register(&self, r: &mut dyn Registrar, _: &mod_api::RegistrationContext) {
+                r.register_ticket_controller("anchor", false);
+            }
+            fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
+                if event.dimension == Dim::Nether.id()
+                    && self.hold_once.swap(false, Ordering::SeqCst)
+                {
+                    let level = host.level(event.dimension).unwrap();
+                    let chunk = level.chunk_ref(host, [0, 0]).unwrap();
+                    let controller = mod_api::TicketController::from_id("probe:anchor").unwrap();
+                    assert!(chunk.set_mod_forced(
+                        host,
+                        controller,
+                        mod_api::TicketOwner::Block([8, 64, 8]),
+                        true,
+                        false,
+                    ));
+                }
+            }
+            fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
+                if let HostSide::Server(host) = host
+                    && event.level.dimension_id() == Dim::Nether.id()
+                    && host.chunk(event.level, [0, 0]).is_some()
+                {
+                    self.ticks.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        }
+        let case = std::env::var(CASE).unwrap();
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let probe = Probe {
+            hold_once: AtomicBool::new(case == "controller"),
+            ticks: ticks.clone(),
+        };
+        let mods = vec![ModEntry::new("probe", Box::new(probe))].into();
+        mod_platform::testing::with_mods(mods, || {
+            let home = tempfile::tempdir().unwrap();
+            let world = home.path().join("world");
+            let root =
+                std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+            {
+                let mut resources = None;
+                let mut game = open_game(&mut resources, &root, home.path(), &world);
+                game.native_lifecycle
+                    .begin_open(mod_api::Authority::IntegratedServer);
+                game.tick_world(true).unwrap();
+                if case == "controller" {
+                    game.enter_level(Dim::Nether).unwrap();
+                    assert!(game.streaming.mod_tickets().holds((0, 0)));
+                    game.enter_level(Dim::Overworld).unwrap();
+                } else {
+                    assert!(
+                        game.run_command("execute in minecraft:the_nether run forceload add 8 8")
+                    );
+                }
+                game.save_game().unwrap();
+            }
+            let mut resources = None;
+            let mut game = open_game(&mut resources, &root, home.path(), &world);
+            game.native_lifecycle
+                .begin_open(mod_api::Authority::IntegratedServer);
+            assert_eq!(game.dim, Dim::Overworld);
+            let nether = &game.levels.parked[&Dim::Nether];
+            assert_eq!(
+                nether.streaming.commanded().contains(&(0, 0)),
+                case == "forceload"
+            );
+            assert_eq!(
+                nether.streaming.mod_tickets().holds((0, 0)),
+                case == "controller"
+            );
+            game.prepare_levels().unwrap();
+            ticks.store(0, Ordering::SeqCst);
+            for _ in 0..3 {
+                game.tick_server(false).unwrap();
+            }
+            let count = ticks.load(Ordering::SeqCst);
+            eprintln!(
+                "{case}: restarted in Overworld, Nether (0,0) loaded on {count}/3 server ticks"
+            );
+            assert_eq!(count, 3);
+        });
     }
 
     /// `open_game` with the dedicated server's `max-world-size` set before the world loads.

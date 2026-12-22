@@ -1,0 +1,3 @@
+horizon-client game::levels::tests::saved_tickets_tick_the_nether_after_restart lib daily resources
+horizon-client game::native_level_refs::tests::a_failed_ticketed_level_does_not_block_the_next_one lib daily resources
+horizon-client game::native_level_refs::tests::saved_tickets_open_unopened_dimensions_on_startup lib daily resources
