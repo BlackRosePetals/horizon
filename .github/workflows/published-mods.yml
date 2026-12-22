@@ -1,0 +1,58 @@
+name: published-mods
+# Compiles a fixed list of published native mods (tools/ci/published-mods.toml) against a pull request's mod API, and
+# fails when one that compiled before the change doesn't now, naming the mod and the call. verify's mod API part compares
+# the two APIs' surfaces, where a change with a note passes: this shows what it does to real mods. It is not part of
+# `verify`, so a break that is meant can still merge. Mods broken before the change never fail it.
+# It runs only when a crate that native mods compile changes. The mods and the crates they need are other people's code,
+# and those crates' build scripts and macros run: nothing they could have written is kept. The one cache holds the
+# downloaded mods, is saved before anything compiles and is checked by hash again when it is read. The compile step
+# runs last, with none of the job's environment, and the job has no secrets.
+on:
+  pull_request:
+    paths: &api
+      - 'crates/horizon-core/**'
+      - 'crates/horizon-mod-api/**'
+      - 'crates/horizon-mod-api-gen/**'
+      - 'crates/horizon-mod-api-macros/**'
+      - 'crates/horizon-mod-runtime/**'
+      - 'crates/horizon-mod-vocab/**'
+      - 'tools/ci/published*mods.*'
+      - '.github/workflows/published-mods.yml'
+  # Main's pushes keep the downloaded mods for pull requests.
+  push:
+    branches: [main]
+    paths: *api
+permissions:
+  contents: read
+concurrency:
+  group: published-mods-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  published-mods:
+    name: published native mods compile
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The base, for the mods that don't compile.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-11
+        with:
+          toolchain: stable
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: mods
+        with:
+          path: target/published-mods/packages
+          key: published-mods-${{ hashFiles('tools/ci/published-mods.toml') }}
+          restore-keys: published-mods-
+      - name: Download the mods the cache lacks
+        run: python3 tools/ci/published_mods.py --download-only
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.mods.outputs.cache-hit != 'true'
+        with:
+          path: target/published-mods/packages
+          key: ${{ steps.mods.outputs.cache-primary-key }}
+      - name: Compile the mods against this mod API
+        run: env -i PATH="$PATH" HOME="$HOME" GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" python3 tools/ci/published_mods.py

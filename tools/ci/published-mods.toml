@@ -1,0 +1,259 @@
+# Published native mods that a change to the mod API is compiled against (tools/ci/published_mods.py). Together they use
+# three quarters of the API items that the registry's native mods use. Each is one file of the registry, pinned by its
+# SHA-256: a mod's update never changes a check. Add a mod that a change broke unseen; a mod whose Rust crates are not in
+# Cargo.lock, or that has a build script or a proc macro, can't be listed.
+
+[[mod]]
+id = "accelerateddecay"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/accelerateddecay-0.2.4/accelerateddecay.hmod"
+sha256 = "50347a323109273a329cdbedab09bf47a2a295946c31b6c3666ad24ff67fd917"
+
+[[mod]]
+id = "allthearcanistgear"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/allthearcanistgear-0.1.4/allthearcanistgear.hmod"
+sha256 = "0c9a6771e84ca6a541e59f43097831b95b565f9eb7f38b10f5e58f680bae0250"
+
+[[mod]]
+id = "auto_fishing"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/auto_fishing-1.0.5/auto-fishing-1.0.5.hmod"
+sha256 = "4a38d9526789de56bb6ac113c0c5e452eebf8d2bed424da4064bc57d287b2290"
+
+[[mod]]
+id = "building_wand"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/building_wand-0.1.0/building_wand-0.1.0.hmod"
+sha256 = "e3c06ba684037602605d069f4993b038a1464fec10a900ff32c3daee4235d87c"
+
+[[mod]]
+id = "carryon"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/carryon-0.3.0/carryon.hmod"
+sha256 = "88bf321c3f88e46df8a2d8b93227ef572140a9a0744360c1078a0e9ae0de3013"
+
+[[mod]]
+id = "charginggadgets"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/charginggadgets-0.2.15/charginggadgets.hmod"
+sha256 = "e54e78b795dc52963e49b99a88f59d57de3ab6ee8ee973f86ad6a613164f299b"
+
+[[mod]]
+id = "chat_heads"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/chat_heads-0.1.1/chat_heads-0.1.1.hmod"
+sha256 = "8dac58292e99b764005a194b9e30485d430bb33af5850a27f7dae1526e93d1b8"
+
+[[mod]]
+id = "cloudglass"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/cloudglass-0.2.3/cloudglass.hmod"
+sha256 = "8b21c75aa48eaf5dd76f8948758ca5cfe48c53d43315026e1b3c4e6ce3dbc9e8"
+
+[[mod]]
+id = "coffin"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/coffin-0.1.0/coffin-0.1.0.hmod"
+sha256 = "06f71b625629f060010620566312f01eac5c27cc23c7a63b07a88b3fb8292630"
+
+[[mod]]
+id = "comforts"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/comforts-0.2.14/comforts.hmod"
+sha256 = "0b73e5eccbad6adde39a495b4912257a76c257e0878f32cd6cbe62f48ee7bd0b"
+
+[[mod]]
+id = "cropsloverain"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/cropsloverain-0.4.0/cropsloverain.hmod"
+sha256 = "6498105bba04fd7fc95f52b80444b8945720b9383f3b8de45749343d51c6dd4b"
+
+[[mod]]
+id = "data_exporter"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/data_exporter-0.2.0/data_exporter-0.2.0.hmod"
+sha256 = "12b7844c33630077596c01ccb622f0a870e92afaf87e6ba1f13aac10707cdbd0"
+
+[[mod]]
+id = "deepbore_quarry_native"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/deepbore_quarry_native-0.3.1/deepbore_quarry_native-0.3.1.hmod"
+sha256 = "62b0d8b13cc729b319c6f2d5ecac62c8166b5123e66d1b8191b9407086b07b50"
+
+[[mod]]
+id = "deeperdarker"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/deeperdarker-0.1.29/deeperdarker.hmod"
+sha256 = "90b8a3822d5f05d9fd312b6a90b35608e53600d695e8f5e1eb7e03c8c268b1d5"
+
+[[mod]]
+id = "dynamicfps"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/dynamicfps-0.2.2/dynamicfps-0.2.2.hmod"
+sha256 = "4333e46f2c2ba8a3884f88a2ad66b52639168e9f5f908ef7a77c2098ef3958a7"
+
+[[mod]]
+id = "elytra_contrails"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/elytra_contrails-0.1.2/elytra_contrails-0.1.2.hmod"
+sha256 = "0f12ed57985a9aff4348092f1b60fa89bbe87574187bc8608dd1668f42a0821b"
+
+[[mod]]
+id = "ender_undertow_cinematic"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/ender_undertow_cinematic-0.1.0-beta.2/ender_undertow_cinematic.hmod"
+sha256 = "482d2af5617ff24b19b7a0ee541ff17d0810c88d420e44e4b3390b31b8850fc6"
+
+[[mod]]
+id = "enderstorage"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/enderstorage-0.2.23/enderstorage.hmod"
+sha256 = "1c484641cbc670945bf4ce553638ae439a8d0c7a960bab8fb75fca029f6686ea"
+
+[[mod]]
+id = "enemy_target_lock"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/enemy_target_lock-0.1.0/enemy_target_lock-0.1.0.hmod"
+sha256 = "565c0a24900c80dbe224d0aaeb7023fb10481b067c8181b01e0dcf6ec651e5af"
+
+[[mod]]
+id = "equipment_hud"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/equipment_hud-0.1.0/equipment_hud-0.1.0.hmod"
+sha256 = "72a9691bf7c792d698ce154419bd003b51c46847e0509b1c8d43a56b42985256"
+
+[[mod]]
+id = "first_person_body"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/first_person_body-3.0.1/first_person_body-3.0.1.hmod"
+sha256 = "a8db5bed8711f8b9d3f3b9ee8c4e7b5acc015851faea18ec72d1d148b0477957"
+
+[[mod]]
+id = "gliders"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/gliders-0.1.4/gliders-0.1.4.hmod"
+sha256 = "60d2ec40ed9df756d25ca424fdc867576208f701a0f3f1c9b12e0322800f6221"
+
+[[mod]]
+id = "horizon_ultimine"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/horizon_ultimine-1.0.0/Horizon-Ultimine-1.0.0.hmod"
+sha256 = "20f2453bc676ca4fcdc2c739d7eed99146d7ed4c526edcfa088fcfe39c3c6d01"
+
+[[mod]]
+id = "hub_authme"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/hub_authme-0.6.0/hub_authme-0.6.0.hmod"
+sha256 = "d7b96711791c30024e9f436a44fdb2ec9160859d26f0b635873e8050f28836ed"
+
+[[mod]]
+id = "imfast"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/imfast-0.2.3/imfast.hmod"
+sha256 = "dea58d1f648c986c300e3f24ecb4c2803428262269a09af96156f9b22cd91605"
+
+[[mod]]
+id = "inventory_trash"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/inventory_trash-0.1.0/inventory_trash-0.1.0.hmod"
+sha256 = "571f1bdf66e17549ae003ce64c5dd8ba3f110e35b1a3923dd2604cc50ba2b48e"
+
+[[mod]]
+id = "kidmode"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/kidmode-0.11.0/kidmode-0.11.0.hmod"
+sha256 = "d7246e5698ea0ed33cafb1f3260e2e4a7cdcbd1bf3dfca8632c6d8e62d5483b0"
+
+[[mod]]
+id = "laserbridges"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/laserbridges-0.2.6/laserbridges.hmod"
+sha256 = "ead302c40ed0bfff5f411043f99d4233ecc23b97504db41ceb7f1015f7edad45"
+
+[[mod]]
+id = "living_camera"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/living_camera-2.0.2/living_camera-2.0.2.hmod"
+sha256 = "534365ff05e2c47311c7188925a652b5a66d8fb61ed0a6edd972a76a6d36ddcc"
+
+[[mod]]
+id = "loi"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/loi-1.0.0/loi-1.0.0.hmod"
+sha256 = "2540a72eb4097c50eb7fa5999a6fbf41e3ab7675bebcc68b918ac8a3afd1fba6"
+
+[[mod]]
+id = "lootr"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/lootr-0.4.7/lootr-0.4.7.hmod"
+sha256 = "107da4bf62e3be1c2e5c7a66324addb76fd94a1507919dea4af86e92d689e04d"
+
+[[mod]]
+id = "mobs_arena"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/mobs_arena-0.1.0/mobs_arena-0.1.0.hmod"
+sha256 = "6dd549c1169ec6fbcd13e920d0a7cd756d977b6bba879f46c0836e1c0b20eee9"
+
+[[mod]]
+id = "mocreatures_horizon"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/mocreatures_horizon-0.11.1/mocreatures_horizon-0.11.1.hmod"
+sha256 = "524456d4b255ef71849d76130671c9fbf294c38c5fe0ffb6129fd051afc85989"
+
+[[mod]]
+id = "moredragoneggs"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/moredragoneggs-0.2.5/moredragoneggs.hmod"
+sha256 = "e292c0dbf02c5247eae993eb8b213ac45ad8bdfe184a466648a7e92cb2cce2eb"
+
+[[mod]]
+id = "mysticalagradditions"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/mysticalagradditions-0.2.13/mysticalagradditions.hmod"
+sha256 = "9e564902a348ae136c686228e852c7ff181f11adb392cea6fd4d9e96b37f2606"
+
+[[mod]]
+id = "navis_camera"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/navis_camera-0.1.0/navis_camera-0.1.0.hmod"
+sha256 = "5b9d30a0186d4512ba4018173cee865e46b744d147ca76d368e9d42950572ada"
+
+[[mod]]
+id = "navis_hotbar_keys"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/navis_hotbar_keys-0.1.0/navis_hotbar_keys-0.1.0.hmod"
+sha256 = "7d75fef9e144c846bc542b454790663b4494c590d160b4b08a6aed584c335f09"
+
+[[mod]]
+id = "navis_shulker_tooltips"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/navis_shulker_tooltips-0.2.1/navis_shulker_tooltips-0.2.1.hmod"
+sha256 = "3fd75827dc859b089a8a10343fa404e9262d11a58f31ecd58a085ed20455aa81"
+
+[[mod]]
+id = "oniricraft"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/oniricraft-0.1.0/oniricraft-0.1.0.hmod"
+sha256 = "6956cb63eaa30c4ce43aa0000f39efc9a255aa67f867ed0f4997b14b2ac6726b"
+
+[[mod]]
+id = "pluto_lib"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/pluto_lib-1.0.1/pluto_lib.hmod"
+sha256 = "3633c0fbe9084698d6b47996ac66aaa091522f643ee1a22111a7ad794db43c44"
+
+[[mod]]
+id = "server_flags"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/server_flags-2.1.0/server_flags-2.1.0.hmod"
+sha256 = "f35fbac3f2349827443f87fd91ba932fef627a117de1a3ca2a906dcdd4d3cb9b"
+
+[[mod]]
+id = "skinsrestorer"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/skinsrestorer-1.0.3/skinsrestorer-1.0.3.hmod"
+sha256 = "4a7a869dfb342004c5c3f5d97ff45af2df5a309ad88ef5fa0ce19e57192f4e77"
+
+[[mod]]
+id = "sophisticatedcore"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/sophisticatedcore-0.4.0/sophisticatedcore.hmod"
+sha256 = "0e8329267f7ba6dc35464310267eba10f697d138b6e624a863ec7aec81e5f8a6"
+
+[[mod]]
+id = "sound_physics"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/sound_physics-0.1.1/sound_physics-0.1.1.hmod"
+sha256 = "925db8298e38129a4879611928663ea86b4002a0d66715eeceaa197169722d38"
+
+[[mod]]
+id = "the_bumblezone"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/the_bumblezone-0.1.15/the_bumblezone.hmod"
+sha256 = "83c0cd64013a255f8df9bb0f37fa919d250f1dd08e5d8e80cbc6a58605492f3c"
+
+[[mod]]
+id = "torchmaster"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/torchmaster-0.2.18/torchmaster.hmod"
+sha256 = "457c6e4485ea4a5a6dc455c2da12fb987b8b089727899aa01449f097a8a9dc6e"
+
+[[mod]]
+id = "undergarden"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/undergarden-0.2.26/undergarden.hmod"
+sha256 = "85f740fc600907ee01e81f3bcce51e2a7ced191fc592c212c4734501645471cd"
+
+[[mod]]
+id = "useful_stuff"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/useful_stuff-0.0.1/useful-stuff-horizon-0.0.1-r2.hmod"
+sha256 = "69f9a2087f3cc9ac28d4bf038048f84d310fb2fb5eb0cc2cb8a147a5bba93981"
+
+[[mod]]
+id = "vanish"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/vanish-0.1.0/vanish.hmod"
+sha256 = "92675d3fa17cbd213fad6ff5590564258924f0946d5dd8f6c058d8f6b2f53287"
+
+[[mod]]
+id = "vastadventures"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/vastadventures-0.10.2/vastadventures-0.10.2.hmod"
+sha256 = "22456fe50109fdaed3cc38ca07b5036876cb89758b4df04e02326f5492ac24a2"
+
+[[mod]]
+id = "vastbackpacks"
+url = "https://github.com/horizon-rust/horizon-mods/releases/download/vastbackpacks-0.3.1/vastbackpacks-0.3.1.hmod"
+sha256 = "db2c5c1046e774483302f4d20a9174ced87b0cd75c4a57e265e63aaae3975300"
