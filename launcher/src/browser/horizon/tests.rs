@@ -761,6 +761,12 @@ fn executable_content_is_refused_without_installing_or_skipping_code() {
 
 #[test]
 fn installs_a_shader_pack_into_shaderpacks() {
+    // Said here: otherwise the folder goes by whichever game other tests, or an earlier run, left
+    // installed in the tests' shared home, and one that says no shader API gets no shader pack.
+    with_game(&["0.2"], installs_and_removes_a_shader_pack);
+}
+
+fn installs_and_removes_a_shader_pack() {
     let index = sample();
     let home = scratch("shader");
     let p = project_of(&index, index.project("glow").unwrap()).unwrap();

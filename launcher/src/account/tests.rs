@@ -2059,6 +2059,29 @@ impl SecretStore for Silent {
 /// How long the tests' keyrings get: short, the behaviour is the same as with [`KEYCHAIN_WAIT`].
 const SILENT_WAIT: Duration = Duration::from_millis(300);
 
+/// A launcher's store with an account lock of its own. [`Layered`] takes the process-wide one,
+/// which any test running beside this one can hold, and a Play behind a held lock says something
+/// else about a silent keyring than one that isn't.
+struct OwnLock(Layered, Mutex<()>);
+
+impl SecretStore for OwnLock {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        self.0.get(key)
+    }
+    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
+        self.0.set(key, secret)
+    }
+    fn delete(&self, key: &str) -> Result<(), String> {
+        self.0.delete(key)
+    }
+    fn persistent(&self) -> bool {
+        self.0.persistent()
+    }
+    fn operations(&self) -> &Mutex<()> {
+        &self.1
+    }
+}
+
 #[test]
 fn a_keyring_that_never_answers_ends_play_with_what_is_wrong() {
     let path = secrets_file("silent");
@@ -2069,10 +2092,11 @@ fn a_keyring_that_never_answers_ends_play_with_what_is_wrong() {
         hung: hung.clone(),
         asked: asked.clone(),
     };
-    let store = Arc::new(Layered::new(
+    let launcher = Layered::new(
         Box::new(Bounded::new(keyring, SILENT_WAIT)),
         FileStore::new(path.clone()),
-    ));
+    );
+    let store = Arc::new(OwnLock(launcher, Mutex::default()));
     let mut accounts = signed_in(&MemoryStore::default(), &secrets("mc-token", true));
     let started = Instant::now();
     // The window's sign-in check at start-up asks first, and holds the account lock meanwhile.
@@ -2121,6 +2145,7 @@ fn a_keyring_that_never_answers_ends_play_with_what_is_wrong() {
         )),
         FileStore::new(path.clone()),
     );
+    let restarted = OwnLock(restarted, Mutex::default());
     let mut accounts = signed_in(&MemoryStore::default(), &secrets("mc-token", true));
     let refused = launch(&offline(), Some("test-client"), &restarted, &mut accounts).unwrap_err();
     assert_eq!(
