@@ -655,15 +655,14 @@ fn dragon(phase: Phase) -> Dragon {
 fn a_perched_dragons_damage_survives_the_chunk_save() {
     let mut d = dragon(Phase::Flaming { ticks: 0 });
     d.sitting_damage = 12.5;
-    let tag = d.to_nbt([1, 2, 3, 4], None);
+    let mut tag = d.to_nbt([1, 2, 3, 4], None);
     let back = Dragon::from_nbt(&tag, 0).unwrap();
     assert_eq!(back.sitting_damage, 12.5);
     // No key at all reads as no damage accumulated.
-    let mut bare = tag.clone();
-    if let horizon_core::nbt::Tag::Compound(fields) = &mut bare {
+    if let horizon_core::nbt::Tag::Compound(fields) = &mut tag {
         fields.remove(&"sitting_damage_received".into());
     }
-    assert_eq!(Dragon::from_nbt(&bare, 0).unwrap().sitting_damage, 0.0);
+    assert_eq!(Dragon::from_nbt(&tag, 0).unwrap().sitting_damage, 0.0);
 }
 fn flying() -> Phase {
     Phase::Holding {
