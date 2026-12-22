@@ -7,7 +7,9 @@
 //!   whole, when the player asks;
 //! - code mods, which update only when the player asks;
 //! - a data pack: it lives in a world, not in the browser's list;
-//! - a version for another Minecraft than the one installed, and anything older than what is installed.
+//! - a version for another Minecraft than the one installed, and anything older than what is installed;
+//! - a version that needs another mod installed, turned on or changed, or that a mod turned on here
+//!   doesn't work with: the notice says which.
 //!
 //! Play doesn't wait for updates: a folder with no registry project installed fetches nothing, one
 //! updated in the last ten minutes isn't updated again, and the start's run in progress is stopped
@@ -19,8 +21,8 @@
 //! worlds): the notice says which. The file an update replaces is kept in
 //! `mod-browser/replaced/` until the next start: an update cut short (a crash between moving the
 //! file and saving the list) is rolled back from it then.
-use super::{install_version_guarded, Files, Index, Loaded};
-use crate::browser::{installed, Kind, SourceId};
+use super::{install_version_guarded, Files, Index, InstallPlanner, Loaded};
+use crate::browser::{installed, java, Kind, SourceId};
 use crate::i18n::trf;
 use horizon_platform::mod_package::index;
 use serde::{Deserialize, Serialize};
@@ -525,6 +527,84 @@ fn run_until(
     report
 }
 
+/// The mods turned on in `home` that work with the installed `current` of `p`, by what their own
+/// file (and, for the registry's, the index) says, but not with `v`.
+fn broken_by(
+    index: &Index,
+    home: &Path,
+    list: &installed::Installed,
+    current: &installed::Entry,
+    p: &index::Project,
+    v: &index::Version,
+) -> Vec<String> {
+    use horizon_platform::mod_package::{dependencies, manifest::Side, Package};
+    if p.kind != index::Kind::Mod {
+        return Vec::new();
+    }
+    let (Ok(now), Ok(next)) = (
+        dependencies::parse_version(&current.version),
+        dependencies::parse_version(&v.version),
+    ) else {
+        return Vec::new();
+    };
+    let breaks = |req: &semver::VersionReq| req.matches(&now) && !req.matches(&next);
+    let enabled = java::mods_list(home);
+    let mut broken = BTreeSet::new();
+    let folders = [java::MODS_DIR, crate::native_mods::INSTALLED];
+    let files = folders
+        .iter()
+        .filter_map(|f| fs::read_dir(home.join(f)).ok());
+    for file in files.flatten().flatten() {
+        let Ok(manifest) = Package::read(&file.path()).map(|package| package.manifest) else {
+            continue;
+        };
+        // The game turns a mod on by its manifest's id, whatever its file is called.
+        if manifest.id == p.id || !java::is_enabled_in(&enabled, &manifest.id) {
+            continue;
+        }
+        // An optional dependency counts too: it is installed, and the game checks its version.
+        let needs = dependencies::from_manifest(&manifest.dependencies, Side::Both);
+        let refuses = dependencies::rules(&manifest, Side::Both);
+        if needs.iter().any(|d| d.id == p.id && breaks(&d.requirement))
+            || refuses.iter().any(|r| {
+                let incompatible = r.kind == dependencies::RuleKind::Incompatible && r.id == p.id;
+                incompatible && r.requirement.matches(&next) && !r.requirement.matches(&now)
+            })
+        {
+            broken.insert(manifest.name);
+        }
+    }
+    // An entry of the index can pin one file, which no manifest says.
+    for entry in list
+        .entries
+        .iter()
+        .filter(|e| e.source == SourceId::Horizon)
+    {
+        let on = java::is_enabled_in(&enabled, &entry.project);
+        let project = index.project(&entry.project).filter(|_| on);
+        let Some((other, version)) = project.and_then(|other| {
+            let installed = other.versions.iter().find(|v| v.version == entry.version)?;
+            Some((other, installed))
+        }) else {
+            continue;
+        };
+        let pinned = version.requirements().iter().any(|r| {
+            r.id == p.id
+                && match r.sha256.as_str() {
+                    "" => semver::VersionReq::parse(&r.version).is_ok_and(|req| breaks(&req)),
+                    pin => {
+                        current.checksum.strip_prefix("SHA-256:") == Some(pin)
+                            && v.file.sha256 != pin
+                    }
+                }
+        });
+        if pinned {
+            broken.insert(other.name.clone());
+        }
+    }
+    broken.into_iter().collect()
+}
+
 /// Updates `entry` to `v`; Some(why) when it waits for the player instead.
 fn update(
     index: &Index,
@@ -542,6 +622,38 @@ fn update(
     };
     if current.version != entry.version {
         return Ok(None);
+    }
+    // The list is read again for each mod, so this counts the updates made before it.
+    let broken = broken_by(index, home, &list, current, p, v);
+    if !broken.is_empty() {
+        return Ok(Some(trf(
+            "{title} {version} waits for you: {mods} can't use that version.",
+            &[
+                ("title", &p.name),
+                ("version", &v.version),
+                ("mods", &broken.join(", ")),
+            ],
+        )));
+    }
+    // Only this mod is updated: what the new version needs besides is the player's to install.
+    let mut planner = InstallPlanner::new(index, home, &list);
+    if let Err(e) = planner.add(p, v, false, 0) {
+        return Ok(Some(trf(
+            "{title} wasn't updated: {error}",
+            &[("title", &p.name), ("error", &e)],
+        )));
+    }
+    let needed = planner.steps.iter().filter(|s| s.dependency);
+    let needed: Vec<_> = needed.map(|s| s.project.name.as_str()).collect();
+    if !needed.is_empty() {
+        return Ok(Some(trf(
+            "{title} {version} waits for you: it also needs {mods}. Update it on the Mods page when you're ready.",
+            &[
+                ("title", &p.name),
+                ("version", &v.version),
+                ("mods", &needed.join(", ")),
+            ],
+        )));
     }
     let old: Option<PathBuf> = entry.path(home).filter(|p| p.is_file());
     let held = RefCell::new(None);

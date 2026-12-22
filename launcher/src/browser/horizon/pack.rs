@@ -182,6 +182,10 @@ fn install_version_in(
                 p.name, m.id, m.version
             ));
         };
+        if let Some(dep) = super::missing_dependency_for(index, mp, mv) {
+            let why = super::missing_dependency_message(&dep);
+            return Err(format!("{}: {why}", mp.name));
+        }
         let was = before
             .iter()
             .any(|s| s.split(' ').next() == Some(m.id.as_str()))
@@ -608,6 +612,26 @@ mod tests {
                 .contains("not a modpack")
         );
         assert!(install_in(&index, &Files::LOCAL, "nope", &packs, &|_, _| {}).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_pack_whose_mod_misses_a_dependency_says_which_and_installs_nothing() {
+        let dir = scratch("missing-dependency");
+        let mut index = registry(&dir, true, "");
+        index.projects[0].versions[0].dependencies = vec![idx::Requirement {
+            id: "core".into(),
+            version: "^1".into(),
+            sha256: String::new(),
+        }];
+        let packs = dir.join("horizon-packs");
+        assert_eq!(
+            install_in(&index, &Files::LOCAL, "cozy", &packs, &|_, _| {}).unwrap_err(),
+            format!(
+                "Coordinates HUD: Requires core ^1, which has no installable build for Minecraft {GAME}."
+            )
+        );
+        assert!(!packs.join("cozy").exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 

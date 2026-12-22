@@ -3324,6 +3324,74 @@ fn staged_install_activates_mod_with_dependency_or_leaves_previous_set_untouched
 }
 
 #[test]
+fn a_mods_update_never_steps_an_installed_dependency_back() {
+    let base = sample();
+    let template = base.project("coords_hud").unwrap();
+    let sha = template.versions[0].file.sha256.clone();
+    let project = |id: &str, versions: &[(&str, Option<&str>)]| {
+        let mut p = template.clone();
+        (p.id, p.name) = (id.into(), id.into());
+        let version = |&(version, core): &(&str, Option<&str>)| index::Version {
+            version: version.into(),
+            requires: Vec::new(),
+            dependencies: core
+                .map(|range| index::Requirement {
+                    id: "core".into(),
+                    version: range.into(),
+                    sha256: String::new(),
+                })
+                .into_iter()
+                .collect(),
+            ..template.versions[0].clone()
+        };
+        p.versions = versions.iter().map(version).collect();
+        p
+    };
+    let mut index = base.clone();
+    index.projects = vec![
+        project("app", &[("2.0.0", Some("^1")), ("1.0.0", None)]),
+        project("core", &[("2.0.0", None), ("1.0.0", None)]),
+    ];
+    let home = scratch("dependency-back");
+    let folder = home.join(java::MODS_DIR);
+    fs::create_dir_all(&folder).unwrap();
+    let installed_at = |id: &str, version: &str| {
+        let file = format!("{id}.hmod");
+        fs::copy(fixtures().join("coords_hud-0.1.0.hmod"), folder.join(&file)).unwrap();
+        java::set_enabled(&home, id, true).unwrap();
+        installed::Entry {
+            source: SourceId::Horizon,
+            project: id.into(),
+            slug: id.into(),
+            title: id.into(),
+            kind: Kind::Mod,
+            version: version.into(),
+            number: version.into(),
+            file: format!("{}/{file}", java::MODS_DIR),
+            checksum: format!("SHA-256:{sha}"),
+            page: String::new(),
+            dependency: false,
+            verdict: None,
+            skipped: Vec::new(),
+            namespaces: Vec::new(),
+            required_deps: Vec::new(),
+            pinned_deps: Default::default(),
+        }
+    };
+    let installed = installed::Installed {
+        entries: vec![installed_at("app", "1.0.0"), installed_at("core", "2.0.0")],
+    };
+    let mut planner = InstallPlanner::new(&index, &home, &installed);
+    let app = index.project("app").unwrap();
+    let refused = planner.add(app, &app.versions[0], false, 0).unwrap_err();
+    assert!(
+        refused.contains("app needs core ^1") && refused.contains("core 2.0.0"),
+        "{refused}"
+    );
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
 fn plan_install_accepts_dependency_targeting_previous_game() {
     let Some(&(prev_game, _)) = index::PREVIOUS_GAMES.iter().find(|&&(_, to)| to == GAME) else {
         return;
