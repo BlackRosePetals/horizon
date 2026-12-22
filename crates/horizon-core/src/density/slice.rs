@@ -139,7 +139,7 @@ impl DensitySampler for SliceSampler {
             self.input.sample_volume(context, samples, reduced)?;
             spread(fixed, volume, reduced, samples, buffer);
             if let (Some(key), Some(planes)) = (plane, &mut context.planes) {
-                let mut stored = context.cache_buffers.pop().unwrap_or_default();
+                let mut stored = super::take_fitting(&mut context.cache_buffers, reduced.size());
                 stored.clear();
                 stored.extend_from_slice(&samples[..reduced.size()]);
                 planes.insert(key, stored);

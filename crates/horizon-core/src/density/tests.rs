@@ -1936,3 +1936,15 @@ fn surface_batching_handles_volumes_slices_and_interpolated_bit_identically() {
             .unwrap()
     }
 }
+
+#[test]
+fn pooled_buffers_go_to_the_requests_they_fit() {
+    let mut pool: Vec<Vec<f32>> = [8, 1000, 64].map(Vec::with_capacity).into();
+    let small = take_fitting(&mut pool, 10);
+    assert_eq!(small.capacity(), 64);
+    // None holds this: the largest grows, so no second large buffer appears.
+    let large = take_fitting(&mut pool, 5000);
+    assert_eq!(large.capacity(), 1000);
+    assert_eq!(take_fitting(&mut pool, 1).capacity(), 8);
+    assert_eq!(take_fitting(&mut pool, 1).capacity(), 0);
+}

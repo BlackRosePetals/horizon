@@ -287,13 +287,31 @@ pub struct LatticeSamples {
     volume: DensityVolume,
     values: Arc<[f32]>,
 }
+/// Takes the smallest buffer of `pool` that holds `size` values, else the largest (to grow
+/// it). Handing out whatever was returned last grows every pooled buffer to the largest size
+/// asked for, where only a few uses are that large.
+fn take_fitting(pool: &mut Vec<Vec<f32>>, size: usize) -> Vec<f32> {
+    let best = pool
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, buffer)| {
+            let capacity = buffer.capacity();
+            if capacity >= size {
+                (false, capacity)
+            } else {
+                (true, usize::MAX - capacity)
+            }
+        })
+        .map(|(index, _)| index);
+    best.map_or_else(Vec::new, |index| pool.swap_remove(index))
+}
 impl SamplerContext {
     fn with_buffer<T>(
         &mut self,
         size: usize,
         sample: impl FnOnce(&mut Self, &mut [f32]) -> Result<T, SampleError>,
     ) -> Result<T, SampleError> {
-        let mut buffer = self.scratch.pop().unwrap_or_default();
+        let mut buffer = take_fitting(&mut self.scratch, size);
         buffer.resize(size, 0.0);
         let result = sample(self, &mut buffer);
         self.scratch.push(buffer);
