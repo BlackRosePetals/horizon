@@ -234,7 +234,13 @@ impl Hub {
             if !uuids.is_empty() {
                 self.guests[i].send(&C::PlayerInfoRemove(play::PlayerInfoRemove { uuids }));
             }
-            if !entries.is_empty() {
+            // PlayerList.placeNewPlayer: a new list gets the others first, in a packet even when
+            // there are none, then the player's own entry.
+            if entries.last().is_some_and(|e| e.uuid == g.uuid) {
+                let own = entries.split_off(entries.len() - 1);
+                self.send_player_list(i, entries);
+                self.send_player_list(i, own);
+            } else if !entries.is_empty() {
                 self.send_player_list(i, entries);
             }
             drop(unchanged);

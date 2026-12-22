@@ -129,6 +129,19 @@ fn a_hidden_newcomer_is_sent_its_own_entry() {
     assert_eq!(list(&rx), set([7]));
 }
 
+/// `PlayerList.placeNewPlayer` sends the players already there, none here, before the newcomer.
+#[test]
+fn the_first_player_is_sent_an_empty_list_then_its_own_entry() {
+    let [mut hub, ..] = hubs();
+    let rx = join(&mut hub, 7, false);
+    let updates: Vec<Vec<u128>> = delivered(&rx)
+        .iter()
+        .filter(|packet| matches!(decoded(packet), Some(C::PlayerInfoUpdate(_))))
+        .map(|packet| added(packet))
+        .collect();
+    assert_eq!(updates, [vec![], vec![7]]);
+}
+
 /// The viewers' region has not taken the hide in, but reads the roster the newcomer is in.
 #[test]
 fn a_newcomer_hidden_elsewhere_is_named_to_no_one_before_the_hide_is_taken_in() {
