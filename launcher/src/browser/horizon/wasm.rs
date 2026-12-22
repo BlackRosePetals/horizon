@@ -169,6 +169,11 @@ impl Game {
         Ok(calls)
     }
 
+    /// Whether its description is on this machine.
+    fn described(&self) -> bool {
+        matches!(self.calls(&self.build, false), Ok(Some(_)))
+    }
+
     /// Whether the game loads mods by the calls they use, not by all they import. `None` while its
     /// description isn't at hand.
     fn loads_by_use(&self, fetch: bool) -> Result<Option<bool>, String> {
@@ -210,6 +215,25 @@ impl Game {
             )
         }))
     }
+}
+
+/// The installed version the running operation picks for, while its description isn't on this
+/// machine: until [`describe`] fetched it, [`listed`] shows a mod that may fit as one that doesn't.
+pub fn undescribed() -> Option<String> {
+    let target = crate::game_shader_api::wasm_target()?;
+    let described = target.game()?.described();
+    target.tag.clone().filter(|_| !described)
+}
+
+/// Fetches the description of installed version `version`, one small file. Workers only. True when
+/// the next operation will read it: asking again after a false would only fail the same way.
+pub fn describe(version: &str) -> bool {
+    describe_with(|| Target::new(Some(version.to_owned())))
+}
+
+fn describe_with(target: impl Fn() -> Target) -> bool {
+    let fetched = (target().game()).is_some_and(|game| game.calls(&game.build, true).is_ok());
+    fetched && target().game().is_some_and(Game::described)
 }
 
 /// No network while listing versions. Missing evidence leaves the runtime checks in force.
@@ -797,6 +821,52 @@ built_with = "test"
         fs::write(dir.path().join(&pin.sha256), vec![0; pin.size as usize]).unwrap();
         assert!(g.calls(NEW, false).unwrap().is_none());
         assert!(g.calls(NEW, true).is_err());
+    }
+
+    /// The browser asks again only after a fetch that worked, or it would ask forever.
+    #[test]
+    fn a_game_counts_as_described_only_once_its_file_is_there() {
+        use std::io::{BufRead, BufReader, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let cached = dir.path().join(&game(dir.path(), NEW).pins[NEW].sha256);
+        let body = fs::read(&cached).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/{{tag}}/{{file}}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                lines
+                    .take_while(|line| line.as_ref().is_ok_and(|line| !line.is_empty()))
+                    .count();
+                let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length:";
+                write!(stream, "{head} {}\r\n\r\n", body.len()).unwrap();
+                stream.write_all(&body).unwrap();
+            }
+        });
+        let _ = fs::remove_file(&cached);
+        let described = |bases: Vec<String>, cache: &Path| {
+            describe_with(|| {
+                // `game` writes what a fetch would leave: only what was there before counts.
+                let before = fs::read(&cached).ok();
+                let mut game = game(dir.path(), NEW);
+                match before {
+                    Some(bytes) => fs::write(&cached, bytes).unwrap(),
+                    None => fs::remove_file(&cached).unwrap(),
+                }
+                game.bases = bases.clone();
+                game.cache = cache.to_owned();
+                let target = Target::default();
+                assert!(target.game.set(Some(game)).is_ok());
+                target
+            })
+        };
+        assert!(!described(vec![], dir.path()), "offline");
+        let file = dir.path().join("a file, no folder");
+        fs::write(&file, b"").unwrap();
+        assert!(!described(vec![base.clone()], &file), "nowhere to keep it");
+        assert!(described(vec![base], dir.path()));
+        assert!(cached.exists());
     }
 
     /// Every mod of an older SDK imports the clipboard calls; only a game that loads mods by what

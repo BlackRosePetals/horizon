@@ -44,6 +44,8 @@ mod glass_mods;
 pub(super) enum Event {
     /// A search's answer, for the search it was (stale answers are dropped) at that offset.
     Found(u64, usize, Result<browser::SearchPage, String>),
+    /// The game's description arrived after that search went without it: the page is asked again.
+    Described(u64, usize),
     Progress(String, f32),
     Done(Result<String, String>, bool),
     ConfirmPack {
@@ -558,7 +560,12 @@ impl Mods {
         }
     }
 
+    /// Asks page `offset`, whatever asks: a check still running for an earlier request, this page's
+    /// or another's, may have judged without the game's description.
     fn begin_page(&mut self, offset: usize) -> Option<Query> {
+        self.submitted.as_ref()?;
+        self.forget_offers();
+        self.results_list.reset();
         let query = self.submitted.as_mut()?;
         query.offset = offset;
         self.asked = true;
@@ -577,9 +584,22 @@ impl Mods {
                 .is_some_and(|query| query.text.is_empty() && !query.everything)
     }
 
-    fn start_search(&mut self, keep: bool) {
+    /// Drops what the running check found and whatever it still sends.
+    fn forget_offers(&mut self) {
         self.discovery = Arc::default();
         self.about.clear();
+    }
+
+    /// One project's answer from the check started as `search`; a replaced check's is dropped.
+    fn found_about(&mut self, search: &Weak<()>, id: String, about: Option<horizon::fit::About>) {
+        if search.upgrade().is_some() {
+            self.about.insert(id, about);
+            self.results_list.reset();
+        }
+    }
+
+    fn start_search(&mut self, keep: bool) {
+        self.forget_offers();
         let query = self.new_query();
         self.page = 0;
         self.auto_scan = true;
@@ -641,9 +661,8 @@ impl Mods {
     }
 
     fn reset_search(&mut self) {
-        self.discovery = Arc::default();
+        self.forget_offers();
         self.asked = false;
-        self.about.clear();
         self.browse.open = None;
         self.world_picker_open = false;
         self.picked = None;
@@ -1066,6 +1085,7 @@ impl Launcher {
     ) -> bool {
         let mut changed = false;
         let mut next_page = None;
+        let mut described = None;
         let mut to_check = Vec::new();
         let mut loaded = Vec::new();
         let mut done = false;
@@ -1114,6 +1134,11 @@ impl Launcher {
                     }
                 }
                 Event::Found(..) => {}
+                Event::Described(search, offset) => {
+                    if search == m.search && !m.searching {
+                        described = Some(offset);
+                    }
+                }
                 Event::Progress(line, f) => {
                     if let Some(busy) = &mut m.busy {
                         busy.1 = line;
@@ -1199,12 +1224,7 @@ impl Launcher {
                     m.results_list.reset();
                 }
                 Event::Loaded(l) => loaded.push(l),
-                Event::About(search, id, about) => {
-                    if search.upgrade().is_some() {
-                        m.about.insert(id, about);
-                        m.results_list.reset();
-                    }
-                }
+                Event::About(search, id, about) => m.found_about(&search, id, about),
                 Event::AutoUpdated(lines) => {
                     if !lines.is_empty() {
                         m.report = Some(lines.join("\n"));
@@ -1243,7 +1263,7 @@ impl Launcher {
                 }
             }
         }
-        if let Some(offset) = next_page {
+        if let Some(offset) = next_page.or(described) {
             self.fetch_mods_page(offset);
         }
         self.mods_check(to_check);
@@ -1298,7 +1318,7 @@ impl Launcher {
         };
         let (tx, search) = (m.tx.clone(), m.search);
         let discovery = Arc::downgrade(&m.discovery);
-        let retained = (offset == 0 && source == SourceId::Horizon)
+        let retained = (source == SourceId::Horizon)
             .then(|| m.shown.as_ref().map(|p| p.id.clone()))
             .flatten();
         std::thread::spawn(move || {
@@ -1312,6 +1332,9 @@ impl Launcher {
             if let Some(i) = &instance {
                 query.for_instance(source, i);
             }
+            let undescribed = (source == SourceId::Horizon)
+                .then(horizon::wasm::undescribed)
+                .flatten();
             let result = browser::source(source)
                 .ok_or_else(|| trf("{source} isn't set up.", &[("source", source.label())]))
                 .and_then(|s| s.search_page(&query));
@@ -1326,10 +1349,17 @@ impl Launcher {
                 }
                 _ => Vec::new(),
             };
-            if tx.send(Event::Found(search, offset, result)).is_err()
-                || ids.is_empty()
-                || discovery.strong_count() == 0
-            {
+            let sent = tx.send(Event::Found(search, offset, result)).is_ok();
+            if let Some(version) = undescribed.filter(|_| sent) {
+                // Beside the page, which neither waits for it nor fails with it.
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    if horizon::wasm::describe(&version) {
+                        let _ = tx.send(Event::Described(search, offset));
+                    }
+                });
+            }
+            if !sent || ids.is_empty() || discovery.strong_count() == 0 {
                 return;
             }
             let browser = horizon::fit::Browser::new(
@@ -3688,6 +3718,35 @@ mod tests {
             mods.set_target(Some("other".into()), None, None);
             assert!(old.upgrade().is_none());
             assert!(mods.checking(&p));
+        });
+    }
+
+    #[gpui::test]
+    fn a_check_of_an_earlier_page_request_cannot_replace_the_new_offers(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            let mut mods = Mods::new(cx);
+            let p = project(PackKind::Mod, SourceId::Horizon);
+            mods.results.push(p.clone());
+            mods.submitted = Some(mods.new_query());
+            mods.begin_page(0).unwrap();
+            let slow = Arc::downgrade(&mods.discovery);
+            mods.found_about(&slow, p.id.clone(), None);
+            assert!(!mods.checking(&p));
+
+            // The same page again, as when the game's description arrives, and over another page.
+            for pages in [&[0][..], &[PAGE, 0]] {
+                for offset in pages {
+                    mods.begin_page(*offset).unwrap();
+                    assert!(mods.checking(&p), "the old answer is gone");
+                }
+                mods.found_about(&slow, p.id.clone(), None);
+                assert!(mods.checking(&p), "and the old check can't bring it back");
+                let new = Arc::downgrade(&mods.discovery);
+                mods.found_about(&new, p.id.clone(), None);
+                assert!(!mods.checking(&p));
+            }
         });
     }
 
