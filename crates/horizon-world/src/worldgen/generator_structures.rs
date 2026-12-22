@@ -1603,7 +1603,11 @@ pub(crate) fn tag_json(tag: &horizon_core::nbt::Tag) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::heightmap::HeightmapType;
+    use crate::worldgen::anchor::WorldGenerationContext;
     use crate::worldgen::structure::stronghold::{ring_positions, ring_searches};
+    use crate::worldgen::structure::{jigsaw::JigsawContext, start::NoiseColumnTarget};
+    use std::sync::mpsc;
 
     #[test]
     fn structure_biome_plain_lists_and_scalar_fields_keep_their_leniency() {
@@ -1833,9 +1837,6 @@ mod tests {
         }
     }
 
-    use crate::heightmap::HeightmapType;
-    use crate::worldgen::anchor::WorldGenerationContext;
-    use crate::worldgen::structure::{jigsaw::JigsawContext, start::NoiseColumnTarget};
     use crate::worldgen::structure_terrain::Provider;
 
     /// The seed [`Silent`] answers `NoStructures` for.
@@ -2730,93 +2731,79 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct StartProbe {
+        queried: Mutex<Vec<ChunkPos>>,
+        release: Mutex<Option<(ChunkPos, mpsc::Sender<()>)>>,
+    }
+    impl JigsawContext for StartProbe {
+        fn min_y(&self) -> i32 {
+            -64
+        }
+        fn max_y(&self) -> i32 {
+            320
+        }
+        fn base_height(&mut self, _x: i32, _z: i32, _kind: HeightmapType) -> i32 {
+            63
+        }
+        fn column_has_valid_biome(&mut self, _x: i32, _z: i32, _min_y: i32, _max_y: i32) -> bool {
+            true
+        }
+    }
+    impl StartContext for StartProbe {
+        fn is_old_chunk(&self, chunk: ChunkPos) -> bool {
+            self.queried.lock().unwrap().push(chunk);
+            if let Some((_, tx)) = self.release.lock().unwrap().take_if(|(at, _)| *at == chunk) {
+                let _ = tx.send(());
+            }
+            false
+        }
+        fn seed(&self) -> i64 {
+            12345
+        }
+        fn sea_level(&self) -> i32 {
+            63
+        }
+        fn base_column(&mut self, _x: i32, _z: i32, _kind: HeightmapType) -> Vec<bool> {
+            unimplemented!("not called when possible_sets is empty")
+        }
+        fn base_columns_by(
+            &mut self,
+            _x: i32,
+            _z: i32,
+            _count: usize,
+            _kind: &dyn Fn(usize) -> HeightmapType,
+        ) -> Vec<Vec<bool>> {
+            unimplemented!("not called when possible_sets is empty")
+        }
+        fn noise_column_into(&mut self, _x: i32, _z: i32, _column: &mut dyn NoiseColumnTarget) {
+            unimplemented!("not called when possible_sets is empty")
+        }
+        fn cold_enough_to_snow(&mut self, _biome: BiomeId, _pos: [i32; 3]) -> bool {
+            unimplemented!("not called when possible_sets is empty")
+        }
+        fn generation(&self) -> WorldGenerationContext {
+            WorldGenerationContext::new(-64, 384, 63)
+        }
+        fn noise_biome(&mut self, _quart: [i32; 3]) -> BiomeId {
+            unimplemented!("not called when possible_sets is empty")
+        }
+        fn noise_biomes(&mut self, _quarts: &[[i32; 3]]) -> Vec<BiomeId> {
+            unimplemented!("not called when possible_sets is empty")
+        }
+        fn set_valid_biomes(&mut self, _biomes: Option<&BTreeSet<BiomeId>>) {
+            unimplemented!("not called when possible_sets is empty")
+        }
+    }
+
     /// When one or more chunks in the 17×17 reference window are being built by
     /// another worker, the two-pass `deferred` path emits starts in the exact
     /// same grid order as the uncontended single-pass path (before the
     /// `LongOpenHashSet` per-structure reorder step runs).
     #[test]
     fn references_preserves_grid_order_across_busy_and_deferred_chunks() {
-        use crate::heightmap::HeightmapType;
-        use crate::worldgen::anchor::WorldGenerationContext;
-        use crate::worldgen::structure::{
-            StateTransforms, jigsaw::JigsawContext, mod_types::mod_structure_types,
-            start::NoiseColumnTarget,
-        };
+        use crate::worldgen::structure::{StateTransforms, mod_types::mod_structure_types};
         use horizon_core::bounding_box::BoundingBox;
-        use std::sync::mpsc;
-
-        struct ReleaseOnTrigger {
-            trigger: ChunkPos,
-            queried: Mutex<Vec<ChunkPos>>,
-            release: Mutex<Option<mpsc::Sender<()>>>,
-        }
-        impl JigsawContext for ReleaseOnTrigger {
-            fn min_y(&self) -> i32 {
-                -64
-            }
-            fn max_y(&self) -> i32 {
-                320
-            }
-            fn base_height(&mut self, _x: i32, _z: i32, _kind: HeightmapType) -> i32 {
-                63
-            }
-            fn column_has_valid_biome(
-                &mut self,
-                _x: i32,
-                _z: i32,
-                _min_y: i32,
-                _max_y: i32,
-            ) -> bool {
-                true
-            }
-        }
-        impl StartContext for ReleaseOnTrigger {
-            fn is_old_chunk(&self, chunk: ChunkPos) -> bool {
-                self.queried.lock().unwrap().push(chunk);
-                if chunk == self.trigger
-                    && let Some(tx) = self.release.lock().unwrap().take()
-                {
-                    let _ = tx.send(());
-                }
-                false
-            }
-            fn seed(&self) -> i64 {
-                12345
-            }
-            fn sea_level(&self) -> i32 {
-                63
-            }
-            fn base_column(&mut self, _x: i32, _z: i32, _kind: HeightmapType) -> Vec<bool> {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn base_columns_by(
-                &mut self,
-                _x: i32,
-                _z: i32,
-                _count: usize,
-                _kind: &dyn Fn(usize) -> HeightmapType,
-            ) -> Vec<Vec<bool>> {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn noise_column_into(&mut self, _x: i32, _z: i32, _column: &mut dyn NoiseColumnTarget) {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn cold_enough_to_snow(&mut self, _biome: BiomeId, _pos: [i32; 3]) -> bool {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn generation(&self) -> WorldGenerationContext {
-                WorldGenerationContext::new(-64, 384, 63)
-            }
-            fn noise_biome(&mut self, _quart: [i32; 3]) -> BiomeId {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn noise_biomes(&mut self, _quarts: &[[i32; 3]]) -> Vec<BiomeId> {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn set_valid_biomes(&mut self, _biomes: Option<&BTreeSet<BiomeId>>) {
-                unimplemented!("not called when possible_sets is empty")
-            }
-        }
 
         type CaseEntry<'a> = (ChunkPos, &'a [(usize, BoundingBox)]);
 
@@ -2928,10 +2915,9 @@ mod tests {
                     }
                     drop(guards);
                 });
-                let mut context = ReleaseOnTrigger {
-                    trigger,
-                    queried: Mutex::new(Vec::new()),
-                    release: Mutex::new(Some(tx_release)),
+                let mut context = StartProbe {
+                    release: Mutex::new(Some((trigger, tx_release))),
+                    ..Default::default()
                 };
                 rx_ready.recv().unwrap();
                 let out = state.references(&mut context, target);
@@ -2957,11 +2943,7 @@ mod tests {
 
             // Now all 289 chunks are cached and uncontended: the single-pass fast path
             // must produce the exact same order.
-            let mut idle = ReleaseOnTrigger {
-                trigger,
-                queried: Mutex::new(Vec::new()),
-                release: Mutex::new(None),
-            };
+            let mut idle = StartProbe::default();
             let uncontended = state.references(&mut idle, target);
             assert!(
                 idle.queried.into_inner().unwrap().is_empty(),
@@ -3082,78 +3064,7 @@ mod tests {
     /// for a chunk whose starts are already there.
     #[test]
     fn halo_helping_stays_off_below_the_gate_and_stops_at_the_cap() {
-        use crate::heightmap::HeightmapType;
-        use crate::worldgen::anchor::WorldGenerationContext;
-        use crate::worldgen::structure::{
-            StateTransforms, jigsaw::JigsawContext, mod_types::mod_structure_types,
-            start::NoiseColumnTarget,
-        };
-
-        struct Probe {
-            queried: Mutex<Vec<ChunkPos>>,
-        }
-        impl JigsawContext for Probe {
-            fn min_y(&self) -> i32 {
-                -64
-            }
-            fn max_y(&self) -> i32 {
-                320
-            }
-            fn base_height(&mut self, _x: i32, _z: i32, _kind: HeightmapType) -> i32 {
-                63
-            }
-            fn column_has_valid_biome(
-                &mut self,
-                _x: i32,
-                _z: i32,
-                _min_y: i32,
-                _max_y: i32,
-            ) -> bool {
-                true
-            }
-        }
-        impl StartContext for Probe {
-            fn is_old_chunk(&self, chunk: ChunkPos) -> bool {
-                self.queried.lock().unwrap().push(chunk);
-                false
-            }
-            fn seed(&self) -> i64 {
-                12345
-            }
-            fn sea_level(&self) -> i32 {
-                63
-            }
-            fn base_column(&mut self, _x: i32, _z: i32, _kind: HeightmapType) -> Vec<bool> {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn base_columns_by(
-                &mut self,
-                _x: i32,
-                _z: i32,
-                _count: usize,
-                _kind: &dyn Fn(usize) -> HeightmapType,
-            ) -> Vec<Vec<bool>> {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn noise_column_into(&mut self, _x: i32, _z: i32, _column: &mut dyn NoiseColumnTarget) {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn cold_enough_to_snow(&mut self, _biome: BiomeId, _pos: [i32; 3]) -> bool {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn generation(&self) -> WorldGenerationContext {
-                WorldGenerationContext::new(-64, 384, 63)
-            }
-            fn noise_biome(&mut self, _quart: [i32; 3]) -> BiomeId {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn noise_biomes(&mut self, _quarts: &[[i32; 3]]) -> Vec<BiomeId> {
-                unimplemented!("not called when possible_sets is empty")
-            }
-            fn set_valid_biomes(&mut self, _biomes: Option<&BTreeSet<BiomeId>>) {
-                unimplemented!("not called when possible_sets is empty")
-            }
-        }
+        use crate::worldgen::structure::{StateTransforms, mod_types::mod_structure_types};
 
         let names = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
         let blocks = default_blocks(&names);
@@ -3206,9 +3117,7 @@ mod tests {
 
         // Below the gate: nothing is built, whatever the cursor state.
         let state = make_state(HALO_HELP_GATE - 1);
-        let mut probe = Probe {
-            queried: Mutex::new(Vec::new()),
-        };
+        let mut probe = StartProbe::default();
         assert_eq!(
             state.help_halo(&mut probe, centre, at, &mut HaloCursor::new()),
             0
@@ -3223,9 +3132,7 @@ mod tests {
         // At the gate: builds in cursor order and stops at the cap, without
         // building the busy chunk itself.
         let state = make_state(HALO_HELP_GATE);
-        let mut probe = Probe {
-            queried: Mutex::new(Vec::new()),
-        };
+        let mut probe = StartProbe::default();
         let helped = state.help_halo(&mut probe, centre, at, &mut HaloCursor::new());
         assert_eq!(helped, HALO_HELP_CAP);
         let queried = probe.queried.into_inner().unwrap();
@@ -3241,9 +3148,7 @@ mod tests {
         state
             .starts
             .insert_first((at.x, at.z), Arc::new(Vec::new()));
-        let mut probe = Probe {
-            queried: Mutex::new(Vec::new()),
-        };
+        let mut probe = StartProbe::default();
         assert_eq!(
             state.help_halo(&mut probe, centre, at, &mut HaloCursor::new()),
             0
