@@ -1202,10 +1202,8 @@ impl Scoreboard {
         }
         self.remove_from_team(player);
         self.team_of.insert(player.to_owned(), team.to_owned());
-        match self.team_mut(team) {
-            Some(t) => t.players.insert(player),
-            None => false,
-        }
+        self.team_mut(team)
+            .is_some_and(|t| t.players.insert(player))
     }
     pub fn remove_from_team(&mut self, player: &str) -> bool {
         let Some(team) = self.team_of.remove(player) else {
