@@ -5,11 +5,13 @@
 //! yet; and one set after a start that never finished loading, which is how the launcher switches
 //! APIs after a crash (going back would crash and switch again, for ever). Offscreen, scripted,
 //! server and split-screen guest starts neither ask nor revert, and neither do starts whose API an
-//! environment variable or a watchdog hold picked.
+//! environment variable or a watchdog hold picked. An API picked while the game loads is noted
+//! ([`picked`]), so a quit before loading finishes doesn't make it look like such a switch.
 use crate::graphics::GraphicsApi;
 use std::path::Path;
 
-/// Beside `horizon-graphics.txt`: `accepted:<api>`, and `trying:<api>` while one is unconfirmed.
+/// Beside `horizon-graphics.txt`: `accepted:<api>`, `trying:<api>` while one is unconfirmed, and
+/// `picked:<api>` for one the player chose while the game loaded.
 pub const FILE: &str = "horizon-graphics-api.txt";
 
 /// An unconfirmed API and the one to go back to.
@@ -43,20 +45,32 @@ pub fn take_notice() -> Option<Start> {
     NOTICE.lock().ok()?.take()
 }
 
-/// The confirmed API and the one on trial.
-pub fn read(dir: &Path) -> (GraphicsApi, Option<GraphicsApi>) {
+#[derive(Default)]
+struct Record {
+    accepted: GraphicsApi,
+    trying: Option<GraphicsApi>,
+    picked: Option<GraphicsApi>,
+}
+
+fn read(dir: &Path) -> Record {
     let text = std::fs::read_to_string(dir.join(FILE)).unwrap_or_default();
     let field = |key: &str| {
         text.lines()
             .find_map(|line| GraphicsApi::from_name(line.strip_prefix(key)?))
     };
-    (field("accepted:").unwrap_or_default(), field("trying:"))
+    Record {
+        accepted: field("accepted:").unwrap_or_default(),
+        trying: field("trying:"),
+        picked: field("picked:"),
+    }
 }
 
-fn write(dir: &Path, accepted: GraphicsApi, trying: Option<GraphicsApi>) -> std::io::Result<()> {
-    let mut text = format!("accepted:{}\n", accepted.name());
-    if let Some(api) = trying {
-        text += &format!("trying:{}\n", api.name());
+fn write(dir: &Path, record: &Record) -> std::io::Result<()> {
+    let mut text = format!("accepted:{}\n", record.accepted.name());
+    for (key, api) in [("trying", record.trying), ("picked", record.picked)] {
+        if let Some(api) = api {
+            text += &format!("{key}:{}\n", api.name());
+        }
     }
     std::fs::write(dir.join(FILE), text)
 }
@@ -64,7 +78,11 @@ fn write(dir: &Path, accepted: GraphicsApi, trying: Option<GraphicsApi>) -> std:
 /// Takes `chosen`, the API the settings in `dir` ask for, into this start. `last_finished`:
 /// the previous start finished loading (options.txt `startedCleanly`).
 pub fn start(dir: &Path, chosen: GraphicsApi, last_finished: bool) -> Start {
-    let (accepted, trying) = read(dir);
+    let Record {
+        accepted,
+        trying,
+        picked,
+    } = read(dir);
     let trial = Trial {
         tried: chosen,
         previous: accepted,
@@ -75,16 +93,25 @@ pub fn start(dir: &Path, chosen: GraphicsApi, last_finished: bool) -> Start {
     if unrecorded
         || chosen == GraphicsApi::Auto
         || chosen == accepted
-        || (!on_trial && !last_finished)
+        || (!on_trial && !last_finished && picked != Some(chosen))
     {
-        if unrecorded || chosen != accepted || trying.is_some() {
+        if unrecorded || chosen != accepted || trying.is_some() || picked.is_some() {
             settle(dir, chosen);
         }
         Start::Settled
     } else if on_trial {
         settle(dir, accepted);
         Start::Reverted(trial)
-    } else if write(dir, accepted, Some(chosen)).is_ok() {
+    } else if write(
+        dir,
+        &Record {
+            accepted,
+            trying: Some(chosen),
+            picked: None,
+        },
+    )
+    .is_ok()
+    {
         Start::Ask(trial)
     } else {
         // A folder that can't be written would be asked about at every start.
@@ -92,9 +119,40 @@ pub fn start(dir: &Path, chosen: GraphicsApi, last_finished: bool) -> Start {
     }
 }
 
-/// `accepted` is the confirmed API and nothing is on trial: the player chose Keep, or went back.
+/// The player set `chosen` while the game loaded and `running` draws.
+pub fn picked(dir: &Path, chosen: GraphicsApi, running: GraphicsApi) {
+    let mut record = read(dir);
+    let picked = (chosen != running).then_some(chosen);
+    if record.picked == picked {
+        return;
+    }
+    if !dir.join(FILE).exists() {
+        record.accepted = running;
+    }
+    record.picked = picked;
+    if let Err(e) = write(dir, &record) {
+        log::warn!("Horizon renderer: {FILE} can't be written ({e})");
+    }
+}
+
+/// The player answered the question: `keep`, or go back. Returns the API to set again, only
+/// while `current`, the setting now, is still the one that was tried: a newer pick stays.
+pub fn answer(dir: &Path, keep: bool, current: GraphicsApi) -> Option<GraphicsApi> {
+    let Record {
+        accepted, trying, ..
+    } = read(dir);
+    let tried = trying?;
+    settle(dir, if keep { tried } else { accepted });
+    (!keep && current == tried).then_some(accepted)
+}
+
+/// `accepted` is the confirmed API and nothing is on trial.
 pub fn settle(dir: &Path, accepted: GraphicsApi) {
-    if let Err(e) = write(dir, accepted, None) {
+    let record = Record {
+        accepted,
+        ..Record::default()
+    };
+    if let Err(e) = write(dir, &record) {
         log::warn!("Horizon renderer: {FILE} can't be written ({e})");
     }
 }
@@ -152,6 +210,38 @@ mod tests {
         // Nobody answered anything, and every later start stays on it: no way back to the crash.
         assert_eq!(start(&dir, dx12, true), Start::Settled);
         assert_eq!(start(&dir, dx12, true), Start::Settled);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_pick_made_while_loading_is_still_asked_about_after_an_early_quit() {
+        let dir = folder("picked");
+        let (auto, gl) = (GraphicsApi::Auto, GraphicsApi::OpenGl);
+        assert_eq!(start(&dir, auto, true), Start::Settled);
+        picked(&dir, gl, auto);
+        let trial = Trial {
+            tried: gl,
+            previous: auto,
+        };
+        assert_eq!(start(&dir, gl, false), Start::Ask(trial));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn going_back_leaves_a_newer_pick_alone() {
+        let dir = folder("newer");
+        let (auto, gl, vk) = (GraphicsApi::Auto, GraphicsApi::OpenGl, GraphicsApi::Vulkan);
+        assert_eq!(start(&dir, auto, true), Start::Settled);
+        start(&dir, gl, true);
+        assert_eq!(answer(&dir, false, gl), Some(auto));
+        start(&dir, gl, true);
+        assert_eq!(answer(&dir, false, vk), None);
+        // The newer one is asked about in its turn.
+        let trial = Trial {
+            tried: vk,
+            previous: auto,
+        };
+        assert_eq!(start(&dir, vk, true), Start::Ask(trial));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

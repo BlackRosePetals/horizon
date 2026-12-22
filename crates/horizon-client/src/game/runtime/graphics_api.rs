@@ -35,7 +35,7 @@ impl Game<'_> {
     pub(crate) fn show_graphics_api_notice(&mut self) {
         // Behind the Options a failed resource pack opens at the start, the countdown would
         // run unseen: it waits until they close.
-        if self.screen == Screen::Options {
+        if self.screen == Screen::Options || self.title.is_none() {
             return;
         }
         let Some(start) = api_trial::take_notice() else {
@@ -85,15 +85,8 @@ impl Game<'_> {
         let Some(dir) = options.parent() else {
             return;
         };
-        let (accepted, trying) = api_trial::read(dir);
-        let Some(tried) = trying else {
-            return;
-        };
-        if keep {
-            api_trial::settle(dir, tried);
-        } else {
-            api_trial::settle(dir, accepted);
-            self.settings.horizon.api = accepted;
+        if let Some(api) = api_trial::answer(dir, keep, self.settings.horizon.api) {
+            self.settings.horizon.api = api;
             self.settings.save(&options);
         }
     }
