@@ -153,6 +153,51 @@ impl On<'_> {
     }
 }
 
+/// A pipeline [`together!`] is building.
+pub(super) enum Job<'scope, T> {
+    Done(T),
+    Running(std::thread::ScopedJoinHandle<'scope, T>),
+}
+impl<'scope, T: Send + 'scope> Job<'scope, T> {
+    /// `make`, on its own thread when `parallel` and the system gives one, else here and now.
+    pub(super) fn start<'env>(
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        parallel: bool,
+        make: impl FnOnce() -> T + Copy + Send + 'scope,
+    ) -> Self {
+        if !parallel {
+            return Self::Done(make());
+        }
+        std::thread::Builder::new()
+            .name("horizon-worker-pipeline".into())
+            // Drivers' shader compilers expect a main thread's stack.
+            .stack_size(8 << 20)
+            .spawn_scoped(scope, make)
+            .map_or_else(|_| Self::Done(make()), Self::Running)
+    }
+    pub(super) fn finish(self) -> T {
+        match self {
+            Self::Done(value) => value,
+            Self::Running(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        }
+    }
+}
+
+/// `let` bindings that don't read each other, each built on its own thread when `parallel`:
+/// a driver compiles independent pipelines side by side, and the device takes calls from
+/// any thread.
+macro_rules! together {
+    ($parallel:expr; $(let $name:ident = $make:expr;)+) => {
+        let ($($name,)+) = std::thread::scope(|scope| {
+            $(let $name = $crate::gfx::reuse::Job::start(scope, $parallel, || $make);)+
+            ($($name.finish(),)+)
+        });
+    };
+}
+pub(super) use together;
+
 #[cfg(test)]
 mod tests {
     use super::Kept;
