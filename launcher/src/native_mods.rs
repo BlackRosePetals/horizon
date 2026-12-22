@@ -1916,7 +1916,6 @@ pub(super) fn unpack_archive_until(
     limit: u64,
     stop: &dyn Fn() -> Result<(), String>,
 ) -> Result<PathBuf, String> {
-    use std::io::Read;
     stop()?;
     let _ = fs::remove_dir_all(partial);
     fs::create_dir_all(partial).map_err(|e| e.to_string())?;
@@ -1947,7 +1946,6 @@ pub(super) fn unpack_object_until(
     limit: u64,
     stop: &dyn Fn() -> Result<(), String>,
 ) -> Result<PathBuf, String> {
-    use std::io::Read;
     stop()?;
     let lists = lists();
     let snapshot = lists.as_ref().as_ref().map_err(String::clone)?;
