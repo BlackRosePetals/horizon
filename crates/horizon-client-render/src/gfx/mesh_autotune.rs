@@ -663,6 +663,17 @@ pub(in crate::gfx) fn resolve_mesh_tune(
     cache_path: &Path,
     directive: TuneDirective,
 ) -> Option<TuneOutcome> {
+    let unmeasured = |config, recommended_backend, source| TuneOutcome {
+        config,
+        recommended_backend,
+        mdi_baseline_ns: None,
+        flat_baseline_ns: None,
+        hiz_on_ns: None,
+        hiz_off_ns: None,
+        source,
+        calibration_ms: 0,
+        candidates: Vec::new(),
+    };
     let limits = device.limits();
     let mesh_enabled = super::mesh_shader::on(device);
     match directive {
@@ -678,17 +689,7 @@ pub(in crate::gfx) fn resolve_mesh_tune(
                 "Horizon mesh autotune: using config {} ({source})",
                 resolved.tag()
             );
-            return Some(TuneOutcome {
-                config: resolved,
-                recommended_backend: TerrainBackend::Mesh,
-                mdi_baseline_ns: None,
-                flat_baseline_ns: None,
-                hiz_on_ns: None,
-                hiz_off_ns: None,
-                source,
-                calibration_ms: 0,
-                candidates: Vec::new(),
-            });
+            return Some(unmeasured(resolved, TerrainBackend::Mesh, source));
         }
         TuneDirective::DefaultOnly => {
             let cfg = if mesh_enabled {
@@ -707,17 +708,7 @@ pub(in crate::gfx) fn resolve_mesh_tune(
                 "Horizon terrain autotune: using analytical default {} ({TUNE_ENV_VAR}=default)",
                 cfg.tag()
             );
-            return Some(TuneOutcome {
-                config: cfg,
-                recommended_backend: TerrainBackend::Mdi,
-                mdi_baseline_ns: None,
-                flat_baseline_ns: None,
-                hiz_on_ns: None,
-                hiz_off_ns: None,
-                source: "analytical-default",
-                calibration_ms: 0,
-                candidates: Vec::new(),
-            });
+            return Some(unmeasured(cfg, TerrainBackend::Mdi, "analytical-default"));
         }
         TuneDirective::Forced(_) | TuneDirective::Auto | TuneDirective::Rebench => {}
     }
@@ -785,17 +776,11 @@ pub(in crate::gfx) fn resolve_mesh_tune(
             "Horizon terrain autotune: TIMESTAMP_QUERY unavailable; using analytical default {}",
             cfg.tag()
         );
-        return Some(TuneOutcome {
-            config: cfg,
-            recommended_backend: TerrainBackend::Mdi,
-            mdi_baseline_ns: None,
-            flat_baseline_ns: None,
-            hiz_on_ns: None,
-            hiz_off_ns: None,
-            source: "no-timestamp-fallback",
-            calibration_ms: 0,
-            candidates: Vec::new(),
-        });
+        return Some(unmeasured(
+            cfg,
+            TerrainBackend::Mdi,
+            "no-timestamp-fallback",
+        ));
     }
 
     let t0 = Instant::now();
