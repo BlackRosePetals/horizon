@@ -1192,8 +1192,21 @@ no build and work with it on.")
     .to_string()
 }
 
-/// Whether `text` (a build's output, or the error starting one of its programs) is Windows
-/// refusing a program under an Application Control policy, Smart App Control's.
+/// What to do when Windows refused the game itself as it started (#10354). Os error 4551 is Smart
+/// App Control or an organization's own App Control policy; it doesn't say which.
+pub fn app_control_game() -> String {
+    crate::i18n::tr("Windows blocked the game (os error 4551). Smart App Control did it, or a rule of the organization \
+that manages this PC. On a work or school PC, ask its administrator. On your own PC, Smart App \
+Control may block this build because it isn't signed and Microsoft doesn't know it. One option is \
+to turn Smart App Control off in Windows Security > App & browser control > Smart App Control \
+settings, then press Play again. It protects the whole PC from every unknown program, not only \
+from this one, and turning it off ends that protection. On some Windows versions it can't be \
+turned back on without reinstalling Windows.")
+    .to_string()
+}
+
+/// Whether `text` (a build's output, or the error starting one of its programs or the game) is
+/// Windows refusing a program under an Application Control policy, Smart App Control's.
 pub fn blocked_by_app_control(text: &str) -> bool {
     text.contains("os error 4551")
 }

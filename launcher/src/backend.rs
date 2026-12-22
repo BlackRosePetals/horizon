@@ -5300,7 +5300,7 @@ pub struct Running {
 }
 
 pub use crate::run_leases::control::startup_cleanup;
-pub use play_log::{prepare_command, RuntimeGuard};
+pub use play_log::{prepare_command, starting, RuntimeGuard};
 
 /// Spawn a terminal-attached game through the same lifetime protocol as GUI launches.
 pub fn spawn_attached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
