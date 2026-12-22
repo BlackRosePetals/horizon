@@ -331,6 +331,31 @@ impl StartCache {
         write.put(key, found.clone());
         Some(found)
     }
+    /// Which of `keys` the newer generations hold with no start, reading each
+    /// shard once. Most chunks of a reference square have none, and asking for
+    /// them one by one takes a lock and a shared count for each.
+    fn empty_in_new<const N: usize>(&self, keys: &[(i32, i32); N]) -> [bool; N] {
+        // Each shard's keys, as a list threaded through `next`.
+        let mut head = [usize::MAX; START_SHARDS];
+        let mut next = [usize::MAX; N];
+        for (i, &key) in keys.iter().enumerate() {
+            let shard = shard_of(key, START_SHARDS);
+            next[i] = std::mem::replace(&mut head[shard], i);
+        }
+        let mut empty = [false; N];
+        for (shard, &first) in self.shards.iter().zip(&head) {
+            if first == usize::MAX {
+                continue;
+            }
+            let read = shard.read().unwrap();
+            let mut i = first;
+            while i != usize::MAX {
+                empty[i] = read.new.get(&keys[i]).is_some_and(|s| s.is_empty());
+                i = next[i];
+            }
+        }
+        empty
+    }
     /// Keeps `starts` unless another thread built the same chunk's first:
     /// everyone keeps the first, so placement state on its pieces is shared.
     fn insert_first(&self, key: (i32, i32), starts: Starts) -> Starts {
@@ -1328,10 +1353,13 @@ impl StructureState {
         let mut idx = 0usize;
         // With a chunk alias only stored chunks own starts (`StartContext::alias`).
         let alias = context.alias();
+        let empty = self.starts.empty_in_new::<289>(&std::array::from_fn(|i| {
+            (chunk.x - 8 + (i / 17) as i32, chunk.z - 8 + (i % 17) as i32)
+        }));
         for sx in chunk.x - 8..=chunk.x + 8 {
             for sz in chunk.z - 8..=chunk.z + 8 {
                 let at = ChunkPos::new(sx, sz);
-                if alias.chunk(sx, sz) != (sx, sz) {
+                if empty[idx] || alias.chunk(sx, sz) != (sx, sz) {
                     idx += 1;
                     continue;
                 }
@@ -2516,6 +2544,23 @@ mod tests {
         }
         cache.clear();
         assert!(cache.get((3, -4)).is_none());
+    }
+
+    /// The batched lookup marks only the chunks cached with no start: not the
+    /// ones holding a start, nor the ones never cached.
+    #[test]
+    fn start_cache_marks_the_cached_empty_chunks() {
+        let cache = StartCache::new();
+        let keys: [(i32, i32); 289] = std::array::from_fn(|i| (i as i32 / 17, i as i32 % 17));
+        for (i, &key) in keys.iter().enumerate() {
+            match i % 3 {
+                0 => cache.insert_first(key, Arc::new(Vec::new())),
+                1 => cache.insert_first(key, held(1)),
+                _ => continue,
+            };
+        }
+        let empty = cache.empty_in_new(&keys);
+        assert_eq!(empty, std::array::from_fn(|i| i % 3 == 0));
     }
 
     /// A full shard forgets the starts nobody asked for since it last filled,
