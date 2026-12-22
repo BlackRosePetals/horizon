@@ -3627,7 +3627,7 @@ mod tests {
             let mut chunk = Chunk::with_layout(x, 0, game.world.shape.column());
             chunk.set(1, 70, 2, gold.0);
             if x == 1 {
-                Arc::make_mut(chunk.saved.get_or_insert_with(Default::default))
+                Arc::make_mut(chunk.saved.get_or_insert_default())
                     .root
                     .insert("example:bad".into(), Tag::End);
             }
