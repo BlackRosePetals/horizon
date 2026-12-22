@@ -560,6 +560,7 @@
   "Made for Horizon {pin}, you play {yours}: choose matching mod versions or a matching Horizon version before building": "为 Horizon {pin} 制作，您游玩的是 {yours}：构建前请选择匹配的模组版本或匹配的 Horizon 版本",
   "Made for {made_for} only. This mod targets a different Minecraft version.": "仅适用于 {made_for}。此模组是为其他 Minecraft 版本制作的。",
   "More for {name}": "{name} 的更多信息",
+  "Not enough disk space in {folder}: {size} MB more is needed. Free some space and try again.": "{folder} 所在磁盘空间不足：还需要 {size} MB。请释放一些空间后重试。",
   "it targets a different Minecraft version": "它是为其他 Minecraft 版本制作的",
   "Made for an older Minecraft version. Confirm the compatibility warning before enabling it.": "为较早版本的 Minecraft 制作。启用前请确认兼容性警告。",
   "Made for an older Minecraft version. Some resources may look wrong.": "为较早版本的 Minecraft 制作。部分资源可能显示异常。",

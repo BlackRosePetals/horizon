@@ -455,6 +455,7 @@
   "Doesn't fit: {builds}": "Doesn't fit: {builds}",
   "Doesn't fit this game": "Doesn't fit this game",
   "Horizon couldn't verify this release against the selected build.": "Horizon couldn't verify this release against the selected build.",
+  "Not enough disk space in {folder}: {size} MB more is needed. Free some space and try again.": "Not enough disk space in {folder}: {size} MB more is needed. Free some space and try again.",
   "Selected build": "Selected build",
   "The mod or game build changed. Search again before installing.": "The mod or game build changed. Search again before installing.",
   "Unchecked": "Unchecked",

@@ -253,6 +253,83 @@ async fn segmented_transfers_validate_and_fallback_without_corrupt_output() {
         .any(|(p, r)| p == "/file" && r.is_some_and(|(a, _)| a > 0)));
 }
 #[tokio::test]
+async fn a_file_system_that_cannot_preallocate_gets_an_ordinary_download() {
+    use std::io::ErrorKind::{InvalidInput, Unsupported};
+    let body = data(128 << 10);
+    let server = Server::new(body.clone(), Duration::ZERO).await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Downloader::new(config()).unwrap();
+    for (name, kind) in [("unsupported", Unsupported), ("invalid", InvalidInput)] {
+        *engine.metrics.counters.set_len_error.lock().unwrap() = Some(kind);
+        let artifact = server.artifact(&dir.path().join(name), "/file", &body);
+        engine
+            .download(&artifact, &AtomicBool::new(false))
+            .await
+            .unwrap();
+        assert_eq!(fs::read(&artifact.path).await.unwrap(), body);
+    }
+}
+#[tokio::test]
+async fn a_full_disk_says_what_is_still_needed_and_keeps_the_part_for_a_resume() {
+    let body = data(3 << 20);
+    let server = Server::new(body.clone(), Duration::ZERO).await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Downloader::new(Config {
+        threshold: 16 << 20,
+        read_timeout: Duration::from_secs(10),
+        ..config()
+    })
+    .unwrap();
+    let artifact = server.artifact(&dir.path().join("file"), "/file", &body);
+    *engine.metrics.counters.disk_room.lock().unwrap() = Some(2 << 20);
+    let error = engine
+        .download(&artifact, &AtomicBool::new(false))
+        .await
+        .unwrap_err();
+    let said = format!(
+        "Not enough disk space in {}: 1 MB more is needed.",
+        dir.path().display()
+    );
+    assert!(error.contains(&said), "{error}");
+    let partial = PartialPaths::for_artifact(dir.path(), &artifact);
+    assert_eq!(fs::read(&partial.data).await.unwrap(), body[..2 << 20]);
+
+    *engine.metrics.counters.disk_room.lock().unwrap() = None;
+    engine
+        .download(&artifact, &AtomicBool::new(false))
+        .await
+        .unwrap();
+    assert_eq!(fs::read(&artifact.path).await.unwrap(), body);
+    assert_eq!(
+        server.state.requests.lock().unwrap().last().unwrap().1,
+        Some((2 << 20, (3 << 20) - 1))
+    );
+}
+#[tokio::test]
+async fn one_stream_resumes_its_part_where_the_file_system_cannot_preallocate() {
+    let body = data(128 << 10);
+    let server = Server::new(body.clone(), Duration::ZERO).await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Downloader::new(config()).unwrap();
+    let artifact = server.artifact(&dir.path().join("file"), "/file", &body);
+    *engine.metrics.counters.set_len_error.lock().unwrap() = Some(std::io::ErrorKind::Unsupported);
+    *engine.metrics.counters.disk_room.lock().unwrap() = Some(64 << 10);
+    engine
+        .download(&artifact, &AtomicBool::new(false))
+        .await
+        .unwrap_err();
+    *engine.metrics.counters.disk_room.lock().unwrap() = None;
+    engine
+        .download(&artifact, &AtomicBool::new(false))
+        .await
+        .unwrap();
+    assert_eq!(fs::read(&artifact.path).await.unwrap(), body);
+    assert_eq!(
+        server.state.requests.lock().unwrap().last().unwrap().1,
+        Some((64 << 10, (128 << 10) - 1))
+    );
+}
+#[tokio::test]
 #[ignore = "daily"]
 async fn transient_disconnect_resumes_only_validated_ranges() {
     let body = data(16 << 10);
