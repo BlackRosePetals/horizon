@@ -15,6 +15,7 @@ use std::{
     slice::SliceIndex,
 };
 
+#[path = "join_seq/grid.rs"]
 mod grid;
 #[path = "join_seq/residency.rs"]
 pub mod residency;
