@@ -36,6 +36,7 @@ pub enum ParticleBlend {
     Translucent,
     /// Additive glow (`BlendFunction.LIGHTNING`: `SrcAlpha`, `One`, `Add` on colour and alpha):
     /// drawn after the translucent particle layer, depth-tested without writing depth.
+    #[wire(since = 3)]
     Additive,
 }
 

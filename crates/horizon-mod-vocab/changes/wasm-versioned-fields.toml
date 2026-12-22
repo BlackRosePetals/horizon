@@ -1,0 +1,12 @@
+ids = [
+    "core:wire",
+    "call:ServerHost::attachment_validate_write",
+    "method:AttachmentStore::decoded",
+    "method:AttachmentStore::discard",
+    "method:AttachmentStore::holds",
+    "method:AttachmentStore::queue_sync",
+    "method:AttachmentStore::saved",
+    "method:AttachmentStore::store",
+]
+why = "The wire form has a revision, so a type can grow without refusing the mods built before. `AttachmentError`'s codec and the shared one read it, which changes their fingerprints but no byte a mod of a published SDK reads or writes."
+migrate = "Nothing: mods built with the published SDKs load as before. Only a mod built with an unpublished checkout in between needs a rebuild."

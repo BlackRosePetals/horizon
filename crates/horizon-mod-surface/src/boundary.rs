@@ -86,6 +86,11 @@ pub struct Boundary {
     /// receives).
     pub core_owned: Vec<Owned>,
     pub calls: Vec<Call>,
+    /// The API's own functions that make a host call inside, by the name a uses table has for
+    /// them, each with the calls' keys: a mod that uses one makes them
+    /// ([`UsedCalls::with_wrapped`](crate::uses::UsedCalls::with_wrapped)).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wrappers: BTreeMap<String, Vec<String>>,
     /// Which wasm mods built before it the game loads; `None` in the documents of the builds that
     /// load only mods with the same core and the same calls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -143,12 +148,31 @@ pub struct Owned {
     /// Its wire layout hash; `None` for a type that crosses by a hand-written codec, which
     /// [`Call::codecs`] or the core fingerprint covers.
     pub shape: Option<String>,
+    /// Its hashes before fields or cases marked `#[wire(since)]` were added: the game reads and
+    /// writes the type as the mods built then do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub older: Vec<String>,
+}
+
+impl Owned {
+    /// Whether the game speaks to mods built when the type was `then`.
+    fn takes(&self, then: &Self) -> bool {
+        self.shape == then.shape
+            || (then.shape.as_ref()).is_some_and(|shape| self.older.contains(shape))
+    }
 }
 
 impl Call {
     /// Whether the game loads mods built when this call was signed `signature`.
     pub fn takes(&self, signature: &str) -> bool {
         self.signature == signature || self.narrower.iter().any(|was| was == signature)
+    }
+
+    /// Whether the game speaks to mods built when this call reached the types `then`.
+    pub fn takes_types(&self, then: &[Owned]) -> bool {
+        self.owned.len() == then.len()
+            && (self.owned.iter().zip(then))
+                .all(|(now, was)| now.path == was.path && now.takes(was))
     }
 }
 
@@ -288,7 +312,7 @@ pub fn apply(
     let mut compare = |before: &[Owned], after: &[Owned], by: Option<&str>| {
         for was in before {
             if let Some(now) = after.iter().find(|o| o.path == was.path)
-                && now.shape != was.shape
+                && !now.takes(was)
             {
                 layouts
                     .entry(was.path.clone())

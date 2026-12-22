@@ -300,6 +300,7 @@ pub struct ClientFishingHook {
     /// tests, so it already answers during the lure wait, before any bite. Before the
     /// bobber has floated on water it only reflects the surroundings at its block, so a
     /// cast still in flight over land or high above water reads false.
+    #[wire(since = 3, absent = false)]
     pub open_water: bool,
 }
 

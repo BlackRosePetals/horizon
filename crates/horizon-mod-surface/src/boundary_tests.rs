@@ -93,6 +93,7 @@ fn owned(list: &[(&str, &str)]) -> Vec<Owned> {
         .map(|(path, shape)| Owned {
             path: (*path).into(),
             shape: (!shape.is_empty()).then(|| (*shape).into()),
+            older: vec![],
         })
         .collect()
 }
@@ -114,6 +115,7 @@ fn boundary(core: &str, calls: Vec<Call>) -> Boundary {
         core: core.into(),
         core_owned: owned(&[("mod_api::PackageInfo", "p0")]),
         calls,
+        wrappers: Default::default(),
         loads: None,
     }
 }

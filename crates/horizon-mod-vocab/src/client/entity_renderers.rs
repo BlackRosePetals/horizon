@@ -138,8 +138,10 @@ pub struct EntityRenderState {
     pub living: Option<LivingRenderState>,
     /// A dropped item entity's own frame; none for any other entity. Set only on the
     /// `minecraft:item` route.
+    #[wire(since = 3, absent = None)]
     pub item: Option<ItemRenderState>,
     /// Values supplied by render-state modifiers for this entity and view.
+    #[wire(since = 3, absent = Default::default())]
     pub values: EntityRenderStateValues,
 }
 

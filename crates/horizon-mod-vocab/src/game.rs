@@ -214,6 +214,7 @@ pub enum DataKind {
     Entity,
     /// An item stack, upgraded through the item stack datafixers (including `Count`/`tag` to
     /// `count`/`components`).
+    #[wire(since = 3)]
     ItemStack,
 }
 /// Why `data_fix` gave no upgraded value: the target version, or the refusal the upgrade gave.
@@ -394,12 +395,16 @@ pub struct DataMapType {
     /// The registry it is for: any the game names (`minecraft:item`, `minecraft:entity_type`...).
     pub registry: String,
     /// How layered files merge values for the same entry.
+    #[wire(since = 3, absent = Default::default())]
     pub merger: DataMapMerger,
     /// How a file's `remove` list removes values for an entry.
+    #[wire(since = 3, absent = Default::default())]
     pub remover: DataMapRemover,
     /// How entry keys in the map's JSON files are resolved.
+    #[wire(since = 3, absent = Default::default())]
     pub entry_key: DataMapEntryKey,
     /// Whether and how the server syncs this map to clients.
+    #[wire(since = 3, absent = Default::default())]
     pub sync: DataMapSync,
 }
 impl DataMapType {
@@ -562,6 +567,7 @@ pub struct MapDecoration {
     pub shown_on_frame: bool,
     /// Optional label drawn below the decoration (`MapDecoration.name`, as
     /// banner markers draw their custom name).
+    #[wire(since = 3, absent = None)]
     pub name: Option<Text>,
 }
 // no wire: borrowed call-scoped view; transport uses owned snapshots rather than serializing references.

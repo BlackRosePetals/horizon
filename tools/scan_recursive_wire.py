@@ -8,6 +8,21 @@ import re
 from check_mod_api_wire import ROOT, code_tokens
 
 
+def without_attributes(tokens):
+    """The tokens without `#[...]`: an attribute's expression names types that no field holds."""
+    kept, k = [], 0
+    while k < len(tokens):
+        if tokens[k:k + 2] == ["#", "["]:
+            k, depth = k + 2, 1
+            while k < len(tokens) and depth:
+                depth += (tokens[k] == "[") - (tokens[k] == "]")
+                k += 1
+        else:
+            kept.append(tokens[k])
+            k += 1
+    return kept
+
+
 def recursive_types(root=ROOT / "crates/horizon-mod-vocab/src", extra_paths=()):
     declarations = {}
     external_json = set()
@@ -42,7 +57,7 @@ def recursive_types(root=ROOT / "crates/horizon-mod-vocab/src", extra_paths=()):
                 while j < len(ts) and depth:
                     depth += (ts[j] == opening) - (ts[j] == closing)
                     j += 1
-            parts = ts[start:j]
+            parts = without_attributes(ts[start:j])
             # Variant names and named-field labels are not type references.
             excluded = set()
             depth = 0

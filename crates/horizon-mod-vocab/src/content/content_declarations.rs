@@ -41,18 +41,23 @@ pub struct BlockProperties {
     pub destroy_overlay: Option<bool>,
     /// Vanilla's `NoteBlockInstrument`, or the template's when unset. Ordinary instruments are
     /// read from below a note block; head instruments are read from above.
+    #[wire(since = 3, absent = None)]
     pub instrument: Option<NoteInstrument>,
     /// Whether lava can ignite this block (`BlockBehaviour.Properties.ignitedByLava`); unset
     /// inherits the template. The per-position `ignited_by_lava` hook still answers first.
+    #[wire(since = 3, absent = None)]
     pub ignited_by_lava: Option<bool>,
     /// Whether this block can be replaced by placement and worldgen features
     /// (`BlockBehaviour.Properties.replaceable`); unset inherits the template.
+    #[wire(since = 3, absent = None)]
     pub replaceable: Option<bool>,
     /// `true`: hide faces against another state of the same block (`same_block`); `false`:
     /// disable same-block face skipping (`never`); unset inherits the template's render rule.
+    #[wire(since = 3, absent = None)]
     pub skip_same_block_faces: Option<bool>,
     /// Whether this block conducts redstone power (`BlockBehaviour.Properties.isRedstoneConductor`);
     /// unset inherits the template.
+    #[wire(since = 4, absent = None)]
     pub redstone_conductor: Option<bool>,
 }
 
@@ -263,6 +268,7 @@ pub struct Block {
     /// true unless set false, as in a file (`Item.Properties.useBlockDescriptionPrefix`).
     /// When false, the item uses its own key (`item.<namespace>.<path>`). Needs `item` true;
     /// a `minecraft:item_name` in `components` wins either way.
+    #[wire(since = 3, absent = true)]
     pub use_block_description_prefix: bool,
     /// The sound event a fence gate plays opening, instead of its wood's
     /// (`WoodType.fenceGateOpen`); needs a `*_fence_gate` template.
@@ -299,6 +305,7 @@ pub struct Block {
     pub wall_block: Option<String>,
     /// Direction from the primary block to its support: `"down"` for a floor (default),
     /// `"up"` for a ceiling. Requires `wall_block`; signs use their template's direction.
+    #[wire(since = 1, absent = None)]
     pub attachment_direction: Option<String>,
     /// A sign's new text colour (`SignBlockEntity.createDefaultSignText`): a `DyeColor` name,
     /// black when unset. Applies to a sign when it is placed, front and back.
@@ -310,14 +317,17 @@ pub struct Block {
     pub base_block: Option<String>,
     /// Whether this block uses scaffolding-style collision (stand on top when above and not
     /// descending; climb up and descend through like vanilla scaffolding).
+    #[wire(since = 2, absent = false)]
     pub scaffolding_collision: bool,
     /// Whether its block entity publishes its outline and collision ([`crate::BlockEntityShapes`],
     /// `BlockEntityRef::set_shapes`); the declared shapes stand until it does. A block entity type
     /// must own the block, or the mod is refused at load.
+    #[wire(since = 3, absent = false)]
     pub shapes_from_block_entity: bool,
     /// Suspicious stew effects supplied by this block (`SuspiciousEffectHolder`), in list order.
     /// Used by brown mooshroom feeding, client interaction prediction, and creative inventory
     /// suspicious stew variants.
+    #[wire(since = 3, absent = Vec::new())]
     pub suspicious_stew_effects: Vec<SuspiciousStewEffect>,
 }
 

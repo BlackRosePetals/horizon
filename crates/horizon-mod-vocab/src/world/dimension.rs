@@ -152,6 +152,7 @@ pub struct DimensionSettings {
     /// settings only for the vanilla stages it asks for.
     pub generator: String,
     /// The layers and decoration of a `minecraft:flat` level; not read by any other generator.
+    #[wire(since = 3, absent = Default::default())]
     pub flat: FlatGenerator,
     /// The noise settings' id (`minecraft:overworld`, or a data pack's). A
     /// mod's chunk generator takes the surface, the carvers' aquifer and the
@@ -185,6 +186,7 @@ pub struct DimensionSettings {
     /// holds it at this value: the level's sky, light and clock reads answer this time while the
     /// Overworld's clock runs on. None leaves the level on its `day_cycle` clock. Naming a time
     /// here also sets `has_fixed_time`.
+    #[wire(since = 4, absent = None)]
     pub fixed_time: Option<i64>,
     /// `DimensionType.hasEnderDragonFight`: the level runs the End's dragon fight.
     pub has_ender_dragon_fight: bool,
@@ -205,10 +207,13 @@ pub struct DimensionSettings {
     /// The sky drawn: `overworld`, `end` or `none` (`DimensionType.skybox`).
     pub skybox: String,
     /// Hide the vanilla sun in this dimension's Overworld-style sky fallback.
+    #[wire(since = 3, absent = false)]
     pub hide_sun: bool,
     /// Hide the vanilla moon in this dimension's Overworld-style sky fallback.
+    #[wire(since = 3, absent = false)]
     pub hide_moon: bool,
     /// Hide the vanilla sunrise or sunset glow in this dimension's Overworld-style sky fallback.
+    #[wire(since = 3, absent = false)]
     pub hide_sunrise: bool,
     /// How block faces are lit by direction: `default` or `nether` (`DimensionType.cardinalLightType`).
     pub cardinal_light: String,
@@ -345,6 +350,7 @@ pub struct LevelDimensionType {
     pub has_fixed_time: bool,
     /// The time of day the level holds still, if its type names one; every clock read of the
     /// level answers it.
+    #[wire(since = 4, absent = None)]
     pub fixed_time: Option<i64>,
     /// Whether the level runs the End's dragon fight.
     pub has_ender_dragon_fight: bool,
@@ -361,10 +367,13 @@ pub struct LevelDimensionType {
     /// `overworld`, `end` or `none`.
     pub skybox: String,
     /// Whether the vanilla sun is hidden in an Overworld-style sky fallback.
+    #[wire(since = 3, absent = false)]
     pub hide_sun: bool,
     /// Whether the vanilla moon is hidden in an Overworld-style sky fallback.
+    #[wire(since = 3, absent = false)]
     pub hide_moon: bool,
     /// Whether the vanilla sunrise or sunset glow is hidden in an Overworld-style sky fallback.
+    #[wire(since = 3, absent = false)]
     pub hide_sunrise: bool,
     /// `default` or `nether`.
     pub cardinal_light: String,

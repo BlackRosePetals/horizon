@@ -341,6 +341,7 @@ pub struct AnvilCraft {
     pub output: ItemStack,
     /// The anvil menu's experience level cost (`AnvilMenu.getCost()`) captured
     /// before the take clears it.
+    #[wire(since = 3, absent = 0)]
     pub xp_cost: i32,
 }
 

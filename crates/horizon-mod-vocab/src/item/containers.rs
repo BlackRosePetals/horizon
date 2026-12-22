@@ -223,6 +223,7 @@ pub struct ModContainer {
     /// `y` 90, 180 and 270, `up` and `down` by `x` 270 and 90 (vanilla's observer). A property
     /// the block's states don't all have, or with a value that isn't a direction, keeps the
     /// declaration with its faces fixed to the world, with a warning.
+    #[wire(since = 3, absent = None)]
     pub facing: Option<String>,
 }
 
@@ -257,6 +258,7 @@ pub struct ModFluidTanks {
     /// unresolved saved identity moved between tanks. A non-empty list limits
     /// the tank to the fluids it names, so any other fluid answers capacity 0
     /// and inserts nothing. Contents already in the tank stay drainable.
+    #[wire(since = 3, absent = Vec::new())]
     pub filters: Vec<Vec<String>>,
     /// The block-state property `faces` turn with (`facing`, `horizontal_facing`, a mod's own
     /// direction-valued property), or none for faces fixed to the world. When set, the faces
@@ -265,6 +267,7 @@ pub struct ModFluidTanks {
     /// `y` 90, 180 and 270, `up` and `down` by `x` 270 and 90 (vanilla's observer). A property
     /// the block's states don't all have, or with a value that isn't a direction, keeps the
     /// declaration with its faces fixed to the world, with a warning.
+    #[wire(since = 3, absent = None)]
     pub facing: Option<String>,
 }
 /// The energy buffer of a mod block's block entity (NeoForge's
@@ -293,6 +296,7 @@ pub struct ModEnergyBuffer {
     /// 90 (vanilla's observer). A property the block's states don't all have, or with a value
     /// that isn't a direction, keeps the declaration with its faces fixed to the world, with a
     /// warning.
+    #[wire(since = 3, absent = None)]
     pub facing: Option<String>,
 }
 

@@ -117,6 +117,7 @@ pub enum PlayerInventoryError {
     Transaction,
     /// The player is on another region's game (regions on): only that region can read or change
     /// their live inventory. Ask it with `schedule_entity_task` and make the call in the task.
+    #[wire(since = 3, absent = Self::File("the player is on another region's game".into()))]
     Elsewhere,
     /// The player file cannot keep the moved stack: it nests past the save's
     /// depth limit, so writing it would drop it.
@@ -177,5 +178,6 @@ pub enum OfflinePlayerDataRefusal {
     Write,
     /// `create_offline_player_data` found a player file for the UUID already, or the UUID
     /// is the world's own player: nothing was written.
+    #[wire(since = 2)]
     Exists,
 }

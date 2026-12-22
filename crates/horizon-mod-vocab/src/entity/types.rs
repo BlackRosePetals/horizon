@@ -571,6 +571,7 @@ pub enum GoalSpec {
     /// target is in reach (a `hit_tick` of `delay` or more never hits). The
     /// goal gives up after 60 ticks without the target in reach. Its kind id
     /// is `melee_attack`, like [`GoalSpec::MeleeAttack`]'s.
+    #[wire(since = 4)]
     MeleeAttackTimed {
         /// Movement speed multiplier while the goal runs; 1.0 is the mob's normal speed.
         speed: f64,
@@ -1386,6 +1387,7 @@ pub enum OpenMenuError {
     Title(crate::text::TextFormError),
     /// The menu type declares `player_equipment`, which is only supported on a
     /// block's menu.
+    #[wire(since = 3)]
     PlayerEquipmentWithoutBlock,
 }
 
@@ -1516,8 +1518,11 @@ pub enum EffectTickChange {
     Hurt(String, f32),
     AddExhaustion(f32),
     Eat(i32, f32),
+    #[wire(since = 3)]
     SetDeltaMovement([f64; 3]),
+    #[wire(since = 3)]
     StopNavigation,
+    #[wire(since = 3)]
     SetTarget(Option<LivingRef>),
 }
 

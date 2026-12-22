@@ -75,6 +75,7 @@ pub enum MenuSlotPlace {
     /// no container or another stack. A click that would take the stack out of its place (the
     /// place is one of the menu's slots, such as a provider that keeps it in the player's
     /// inventory) is undone whole, so the stack can't go into itself.
+    #[wire(since = 1)]
     ModItem {
         /// The place provider's registered name.
         provider: &'static str,
@@ -86,6 +87,7 @@ pub enum MenuSlotPlace {
     /// A take-only result slot backed by `MenuSlotStorage`: players can take or shift-click
     /// items out of it, but cannot place or swap items into it, and quick-move from the player's
     /// inventory skips it. Changes to a result slot do not trigger `menu_slot_changed`.
+    #[wire(since = 3)]
     Result(MenuSlotStorage),
 }
 

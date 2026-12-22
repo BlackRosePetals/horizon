@@ -133,8 +133,10 @@ pub struct RecipeView {
     pub fluid_outputs: Vec<FluidStack>,
     /// Generic extra input wells (e.g. chemicals, energy, custom sprites),
     /// at most `RecipeView::MAX_WELLS` (8).
+    #[wire(since = 3, absent = Vec::new())]
     pub extra_inputs: Vec<RecipeWell>,
     /// Generic extra output wells, at most `RecipeView::MAX_WELLS` (8).
+    #[wire(since = 3, absent = Vec::new())]
     pub extra_outputs: Vec<RecipeWell>,
     /// A short line under the recipe (a cooking time), or "".
     pub note: String,

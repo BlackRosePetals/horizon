@@ -381,6 +381,7 @@ pub(super) mod tests {
                 core: id.into(),
                 core_owned: vec![],
                 calls: vec![],
+                wrappers: Default::default(),
                 loads: (id == NEW).then(|| Loads {
                     sdks: vec![],
                     unused_calls: true,

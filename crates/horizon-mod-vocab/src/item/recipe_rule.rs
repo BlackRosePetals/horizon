@@ -308,6 +308,7 @@ pub enum RecipeRule {
     RepairItem,
     /// Brew an input with a reagent (`BrewingRecipe`): the result is the
     /// recipe's fixed output stack, whatever the input bottle was.
+    #[wire(since = 3)]
     Brewing {
         /// Bottle slot.
         input: PotionIngredient,

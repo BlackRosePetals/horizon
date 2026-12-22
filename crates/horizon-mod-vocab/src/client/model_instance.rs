@@ -71,10 +71,12 @@ pub struct ModelInstance {
     /// Packed `0xAARRGGBB` multiplied into every face after baked colour and `tint`, alpha
     /// included. Default white (`0xFFFF_FFFF`) skips the multiply; an alpha below `0xFF` draws
     /// the copy translucent.
+    #[wire(since = 3, absent = 0xFFFF_FFFF)]
     pub color: u32,
     /// Bitmask of hidden faces, bits `0..=5` in `Direction` order (down, up, north, south, west,
     /// east). A face whose `cull` side is set is left out; a face with no `cull` side is always
     /// drawn.
+    #[wire(since = 3, absent = 0)]
     pub hidden_faces: u8,
 }
 

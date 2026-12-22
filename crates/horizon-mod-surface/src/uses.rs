@@ -2785,7 +2785,12 @@ impl std::error::Error for UsesError {}
 
 /// The calls a mod's source uses, each as `Owner::method` ([`UsesTable::calls`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct UsedCalls(BTreeSet<(String, String)>);
+pub struct UsedCalls {
+    /// As name and owner.
+    calls: BTreeSet<(String, String)>,
+    /// The other items that may make a call inside, as `fn:name`, `type:Name` and `macro:name`.
+    items: BTreeSet<String>,
+}
 
 impl UsedCalls {
     /// Whether the mod may use the wasm call `key`: it names a method of that name whose owner
@@ -2793,7 +2798,7 @@ impl UsedCalls {
     /// `ClientHost`), and any method as one the game's own `Backend` traits answer.
     pub fn may_use(&self, key: &str) -> bool {
         let (owner, name) = owner_and_name(key);
-        self.0
+        self.calls
             .range((name.clone(), String::new())..)
             .take_while(|(used, _)| *used == name)
             .any(|(_, used)| {
@@ -2803,21 +2808,44 @@ impl UsedCalls {
 
     /// Adds the calls another mod uses.
     pub fn add(&mut self, other: &Self) {
-        self.0.extend(other.0.iter().cloned());
+        self.calls.extend(other.calls.iter().cloned());
+        self.items.extend(other.items.iter().cloned());
+    }
+
+    /// Adds the calls it makes through the API's own functions: `wrappers` is a game's list of
+    /// those with the calls each makes ([`Boundary::wrappers`](crate::boundary::Boundary::wrappers)).
+    pub fn with_wrapped<'a, C>(mut self, wrappers: impl IntoIterator<Item = (&'a str, C)>) -> Self
+    where
+        C: IntoIterator<Item: AsRef<str>>,
+    {
+        let made: Vec<_> = (wrappers.into_iter())
+            .filter(|(item, _)| match item.split_once("::") {
+                Some((owner, name)) => self.calls.contains(&(name.to_owned(), owner.to_owned())),
+                None => self.items.contains(*item),
+            })
+            .flat_map(|(_, calls)| calls)
+            .map(|call| {
+                let (owner, name) = owner_and_name(call.as_ref());
+                (name, owner)
+            })
+            .collect();
+        self.calls.extend(made);
+        self
     }
 }
 
 impl<S: AsRef<str>> FromIterator<S> for UsedCalls {
     fn from_iter<I: IntoIterator<Item = S>>(calls: I) -> Self {
-        Self(
-            calls
+        Self {
+            calls: calls
                 .into_iter()
                 .map(|call| {
                     let (owner, name) = owner_and_name(call.as_ref());
                     (name, owner)
                 })
                 .collect(),
-        )
+            items: BTreeSet::new(),
+        }
     }
 }
 
@@ -2863,14 +2891,24 @@ impl UsesTable {
     /// The methods and hooks the mod uses. A wasm module imports every call of its SDK, so this
     /// is what says which of them the mod's source names.
     pub fn calls(&self) -> UsedCalls {
-        self.entries
+        let mut calls: UsedCalls = self
+            .entries
             .iter()
             .filter_map(|entry| match entry.id.split_once(':')? {
                 ("hook", name) if !name.contains('.') => Some(format!("Hooks::{name}")),
-                ("method" | "handle", path) => Some(path.to_owned()),
+                ("method" | "handle" | "assoc", path) => Some(path.to_owned()),
                 _ => None,
             })
-            .collect()
+            .collect();
+        calls.items = (self.entries.iter())
+            .filter_map(|entry| match entry.id.split_once(':')? {
+                (kind @ ("fn" | "type" | "macro"), path) => {
+                    Some(format!("{kind}:{}", owner_and_name(path).1))
+                }
+                _ => None,
+            })
+            .collect();
+        calls
     }
 
     /// The table as written: pretty JSON, entries sorted by id, ending in a newline.

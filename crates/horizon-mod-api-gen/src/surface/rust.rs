@@ -218,6 +218,9 @@ pub(super) fn param_names(generics: &syn::Generics) -> Vec<String> {
 /// layout, gets no definition, so every shape that contains it is refused.
 pub(super) struct Layouts<'f> {
     pub(super) table: BTreeMap<String, Definition>,
+    /// The fields and variants added since their type was published: the type's key, the variant,
+    /// the field (none for a whole variant) and the wire form's revision that has it.
+    added: Vec<(String, Option<usize>, Option<usize>, u32)>,
     keys: HashMap<ItemId, String>,
     pending: Vec<ItemId>,
     forms: &'f HashMap<ItemId, WireForm>,
@@ -231,6 +234,7 @@ impl<'f> Layouts<'f> {
     ) -> Self {
         Self {
             table: BTreeMap::new(),
+            added: Vec::new(),
             keys: HashMap::new(),
             pending: Vec::new(),
             forms,
@@ -270,6 +274,52 @@ impl<'f> Layouts<'f> {
             .map_or_else(|| name.to_owned(), |path| path.join("::"))
     }
 
+    /// The table as each earlier revision of the wire form had it, the oldest first.
+    pub(super) fn earlier(&self) -> Vec<BTreeMap<String, Definition>> {
+        let newest = self.added.iter().map(|(.., since)| *since).max();
+        (0..newest.unwrap_or(0))
+            .map(|revision| {
+                let mut table = self.table.clone();
+                let mut added: Vec<_> = (self.added.iter())
+                    .filter(|(.., since)| *since > revision)
+                    .collect();
+                // The last first, so removing one moves none still to be removed.
+                added.sort_by(|a, b| b.cmp(a));
+                for (key, variant, field, _) in added {
+                    let Some(definition) = table.get_mut(key) else {
+                        continue;
+                    };
+                    let body = match (&mut definition.body, *variant) {
+                        (Body::Enum(variants), Some(variant)) => match field {
+                            Some(_) => variants.get_mut(variant).map(|(_, body)| body),
+                            None => {
+                                variants.remove(variant);
+                                None
+                            }
+                        },
+                        (body, _) => Some(body),
+                    };
+                    match (body, *field) {
+                        (Some(Body::Record(fields)), Some(field)) => drop(fields.remove(field)),
+                        (Some(Body::Tuple(fields)), Some(field)) => drop(fields.remove(field)),
+                        _ => {}
+                    }
+                }
+                table
+            })
+            .collect()
+    }
+
+    /// Notes the marks of `fields`, those of variant `variant` or of the type at `key` itself.
+    fn note_added(&mut self, key: &str, variant: Option<usize>, fields: &syn::Fields) {
+        for (index, field) in fields.iter().enumerate() {
+            if let Some(since) = super::wire_forms::since_attribute(&field.attrs) {
+                self.added
+                    .push((key.to_owned(), variant, Some(index), since));
+            }
+        }
+    }
+
     /// Describes every scheduled type and those they contain.
     pub(super) fn finish(&mut self, index: &mut Index<'_>) {
         while let Some(id) = self.pending.pop() {
@@ -291,15 +341,29 @@ impl<'f> Layouts<'f> {
                 Some(WireForm::Fields(fields, module)) => Body::Record(
                     fields
                         .iter()
-                        .map(|(name, ty)| (name.clone(), self.shape(index, module, ty, &names, 0)))
+                        .enumerate()
+                        .map(|(at, (name, ty, since))| {
+                            if let Some(since) = since {
+                                self.added.push((key.clone(), None, Some(at), *since));
+                            }
+                            (name.clone(), self.shape(index, module, ty, &names, 0))
+                        })
                         .collect(),
                 ),
                 Some(WireForm::Derive) => match &item {
-                    Item::Struct(s) => self.fields(index, id.module, &s.fields, &names),
+                    Item::Struct(s) => {
+                        self.note_added(&key, None, &s.fields);
+                        self.fields(index, id.module, &s.fields, &names)
+                    }
                     Item::Enum(e) => Body::Enum(
                         e.variants
                             .iter()
-                            .map(|v| {
+                            .enumerate()
+                            .map(|(at, v)| {
+                                if let Some(since) = super::wire_forms::since_attribute(&v.attrs) {
+                                    self.added.push((key.clone(), Some(at), None, since));
+                                }
+                                self.note_added(&key, Some(at), &v.fields);
                                 (
                                     v.ident.to_string(),
                                     self.fields(index, id.module, &v.fields, &names),

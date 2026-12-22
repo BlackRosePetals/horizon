@@ -347,7 +347,7 @@ fn a_mod_of_a_compatible_sdk_answers_calls_without_their_codecs() {
 fn compatible_cores_end_with_the_transport() {
     use crate::calls::of_core;
     let core = *mod_api::wire::LAYOUT;
-    assert_eq!(core, 0xfabf_4054_da41_2bad, "{core:#x}");
+    assert_eq!(core, 0xcf60_854d_a4c8_4b29, "{core:#x}");
     assert!(of_core(core).is_some());
     assert!(of_core(core ^ 1).is_none());
 }
@@ -417,6 +417,43 @@ fn a_call_whose_access_widened_loads() {
             );
             assert_eq!(load(&[("test", &module)]).is_ok(), loads, "{core:x}");
         }
+    })
+}
+
+/// A mod built when a type had fewer fields or cases hashes the calls that reach it as its SDK
+/// did. The game finds that SDK's revision and speaks it, and still refuses a call that differs.
+#[test]
+fn a_mod_built_before_a_type_grew_loads_and_is_spoken_to_as_then() {
+    crate::test_stack::on_guest_stack(|| {
+        let theirs = horizon_mod_package::manifest::WASM_COMPATIBLE_CORES[0].compiled;
+        // Its `PoseOp`s have had `Rotate` since revision 1.
+        let name = import(("DrawContext", "gui_paint"));
+        let key = crate::calls::key(name);
+        let at = |revision| {
+            mod_api::wire::layouts_of(revision, || {
+                (mod_api::call_layouts_before_codecs().into_iter())
+                    .find(|(call, ..)| *call == key)
+                    .map(|(_, hash, export)| (key.to_owned(), hash, export))
+                    .unwrap()
+            })
+        };
+        let first = at(0);
+        assert_ne!(first, at(mod_api::wire::REVISION));
+        let load = |call: (String, u64, bool)| {
+            load(&[("test", &member_of(theirs, &[name], &[call], "unreachable"))])
+        };
+        let revision = |mods: Vec<WasmMod>| {
+            (mods[0].running.group.lock().unwrap())
+                .store
+                .data()
+                .revision
+        };
+        let old = load(first.clone()).unwrap();
+        assert_eq!(revision(old), 0);
+        let now = load(at(mod_api::wire::REVISION)).unwrap();
+        assert_eq!(revision(now), mod_api::wire::REVISION);
+        let (key, hash, export) = first;
+        assert!(load((key, hash ^ 1, export)).is_err());
     })
 }
 

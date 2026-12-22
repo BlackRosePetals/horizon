@@ -68,6 +68,7 @@ pub enum CommandArgumentValue {
     /// A signed `integer` argument.
     Integer(i32),
     /// A signed 64-bit `long` argument.
+    #[wire(since = 3)]
     Long(i64),
     /// A finite double-precision `number` argument.
     Number(f64),
@@ -121,6 +122,7 @@ pub enum CommandArgumentValue {
     Id(Identifier),
     /// A `resource_or_tag:<registry>` argument: either an entry id (`tag == false`) or a `#tag`
     /// (`tag == true`, `id` without the leading `#`) of that registry.
+    #[wire(since = 3)]
     ResourceOrTag {
         /// `true` when the player wrote `#namespace:path`, `false` for a plain entry id.
         tag: bool,
@@ -130,6 +132,7 @@ pub enum CommandArgumentValue {
     /// A `vec2` or `vec2_uncentered` argument resolved against the source: `~` offsets
     /// applied to its `x` and `z` position. `vec2` centres whole numbers on their block
     /// (`5` is `5.5`); `vec2_uncentered` keeps them as written. Resolution does not load chunks.
+    #[wire(since = 3)]
     Vec2([f64; 2]),
 }
 
@@ -173,10 +176,13 @@ pub struct CommandInvocation {
     pub position: [f64; 3],
     /// The entity the command executes as, after `execute as` or `execute on`; `None` for the
     /// console, command blocks, or a target that no longer resolves.
+    #[wire(since = 3, absent = None)]
     pub entity: Option<EntityRef>,
     /// The execution rotation as `[yaw, pitch]` in degrees, after `execute at`, `rotated`, or
     /// `facing`; `[0.0, 0.0]` for the console.
+    #[wire(since = 3, absent = [0.0; 2])]
     pub rotation: [f32; 2],
+    #[wire(since = 3, absent = None)]
     player: Option<PlayerRef>,
 }
 

@@ -27,15 +27,18 @@ pub enum CommandArgumentKind {
     Greedy,
     /// One word or one quoted phrase (`"..."` or `'...'`), as Brigadier's `string()`
     /// (`QUOTABLE_PHRASE`). More arguments may follow it.
+    #[wire(since = 3)]
     Quotable,
     /// One vanilla identifier (`minecraft:resource_location`): lowercase ASCII letters and digits,
     /// and `_ - . : /`, stopping at the first other character. More arguments may follow it. The
     /// type's [`parse`](CommandArgumentType::parse) receives the original spelling as written
     /// (before any default `minecraft:` namespace is added) and chooses what value to return. `#`
     /// tags are not included.
+    #[wire(since = 3)]
     Id,
     /// A 32-bit signed integer (`brigadier:integer`), optionally bounded to `[min, max]`.
     /// The server validates the bounds before [`CommandArgumentType::parse`] sees the digits.
+    #[wire(since = 3)]
     Integer {
         /// Inclusive lower bound, or `i32::MIN` when `None`.
         min: Option<i32>,
@@ -44,6 +47,7 @@ pub enum CommandArgumentKind {
     },
     /// A 64-bit signed integer (`brigadier:long`), optionally bounded to `[min, max]`.
     /// The server validates the bounds before [`CommandArgumentType::parse`] sees the digits.
+    #[wire(since = 3)]
     Long {
         /// Inclusive lower bound, or `i64::MIN` when `None`.
         min: Option<i64>,

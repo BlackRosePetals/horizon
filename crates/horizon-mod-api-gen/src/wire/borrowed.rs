@@ -56,10 +56,12 @@ pub(super) fn calls(types: &Types<'_>) -> String {
             let path = &def.rust;
             writeln!(out, "impl {path}<'_> {{
                     #[doc(hidden)] pub fn __wire_changes(&self) -> &Vec<{element}> {{ self.{field} }}
-                    #[doc(hidden)] pub fn __wire_checked(&self, mut snapshot:Vec<{element}>) -> Result<crate::wire::Append<{element}>,crate::wire::WireError> {{
-                        let prefix = snapshot.get(..self.{field}.len()).ok_or(crate::wire::WireError::Invalid(\"deleted append prefix\"))?;
-                        if !self.{field}.iter().zip(prefix).all(|(a,b)| {equal}) {{ return Err(crate::wire::WireError::Invalid(\"changed append prefix\")); }}
-                        drop(snapshot.drain(..self.{field}.len()));
+                    #[doc(hidden)] pub fn __wire_checked(&self, reader:&crate::wire::Reader<'_>, mut snapshot:Vec<{element}>) -> Result<crate::wire::Append<{element}>,crate::wire::WireError> {{
+                        let known = reader.known_of(self.{field}.as_slice())?;
+                        let sent:&[{element}] = known.as_deref().unwrap_or(self.{field}.as_slice());
+                        let prefix = snapshot.get(..sent.len()).ok_or(crate::wire::WireError::Invalid(\"deleted append prefix\"))?;
+                        if !sent.iter().zip(prefix).all(|(a,b)| {equal}) {{ return Err(crate::wire::WireError::Invalid(\"changed append prefix\")); }}
+                        let sent = sent.len(); drop(snapshot.drain(..sent));
                         Ok(crate::wire::Append::new(snapshot))
                     }}
                     #[doc(hidden)] pub fn __wire_apply(&mut self, delta:crate::wire::Append<{element}>) {{ self.{field}.extend(delta.into_vec()); }}

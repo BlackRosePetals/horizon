@@ -42,10 +42,13 @@ pub enum GeneralEntityCategory {
     /// `MISC`: neither monster nor creature, counted under no category.
     Misc,
     /// `MONSTER`: counted with the monsters (the hostile mob cap).
+    #[wire(since = 2)]
     Monster,
     /// `CREATURE`: counted with the creatures (the animal cap).
+    #[wire(since = 2)]
     Creature,
     /// `WATER_CREATURE`: counted with the water creatures.
+    #[wire(since = 2)]
     WaterCreature,
 }
 

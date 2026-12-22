@@ -834,10 +834,21 @@ pub(crate) fn build(
     }
 
     if let Some(calls) = &mut calls {
+        let earlier = layouts.earlier();
+        let mut earlier: Vec<_> = earlier.iter().map(Shapes::new).collect();
         let mut fill = |owned: &mut mod_surface::boundary::Owned| {
-            owned.shape = owned_keys
-                .get(&owned.path)
-                .and_then(|key| shapes.shape(key).ok());
+            let Some(key) = owned_keys.get(&owned.path) else {
+                return;
+            };
+            owned.shape = shapes.shape(key).ok();
+            for shapes in &mut earlier {
+                if let Ok(was) = shapes.shape(key)
+                    && owned.shape.as_ref().is_some_and(|now| *now != was)
+                    && !owned.older.contains(&was)
+                {
+                    owned.older.push(was);
+                }
+            }
         };
         calls.core_owned.iter_mut().for_each(&mut fill);
         calls

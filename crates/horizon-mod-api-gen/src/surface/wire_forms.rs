@@ -13,8 +13,9 @@ pub(super) enum WireForm {
     Derive,
     /// As another type, written in `module`.
     Via(Type, usize),
-    /// A hand-written impl's declared fields, each type written in `module`.
-    Fields(Vec<(String, Type)>, usize),
+    /// A hand-written impl's declared fields, each type written in `module`, with the revision
+    /// that added it.
+    Fields(Vec<(String, Type, Option<u32>)>, usize),
     /// A hand-written impl that declares no layout of its own.
     Manual,
 }
@@ -60,14 +61,38 @@ pub(super) fn via_attribute(attrs: &[syn::Attribute]) -> Option<Type> {
     found
 }
 
-/// The (name, type) pairs of `layout_fields!("a" => T, …)`.
-fn layout_fields(tokens: proc_macro2::TokenStream) -> Option<Vec<(String, Type)>> {
-    struct Pair(String, Type);
+/// The `N` of `#[wire(since = N)]` on a field or variant: the wire form's revision that added it.
+pub(super) fn since_attribute(attrs: &[syn::Attribute]) -> Option<u32> {
+    let mut found = None;
+    for attr in attrs.iter().filter(|a| a.path().is_ident("wire")) {
+        let _ = attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("since") {
+                found = Some(meta.value()?.parse::<syn::LitInt>()?.base10_parse()?);
+            } else if meta.input.peek(syn::Token![=]) {
+                let _: syn::Expr = meta.value()?.parse()?;
+            }
+            Ok(())
+        });
+    }
+    found
+}
+
+/// The name, type and revision of each of `layout_fields!("a" => T, "b" => U => since 3, …)`.
+fn layout_fields(tokens: proc_macro2::TokenStream) -> Option<Vec<(String, Type, Option<u32>)>> {
+    struct Pair(String, Type, Option<u32>);
     impl syn::parse::Parse for Pair {
         fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
             let name: syn::LitStr = input.parse()?;
             input.parse::<syn::Token![=>]>()?;
-            Ok(Self(name.value(), input.parse()?))
+            let ty = input.parse()?;
+            let since = match input.parse::<Option<syn::Token![=>]>>()? {
+                Some(_) if input.parse::<syn::Ident>()? == "since" => {
+                    Some(input.parse::<syn::LitInt>()?.base10_parse()?)
+                }
+                Some(_) => return Err(input.error("expected `since N`")),
+                None => None,
+            };
+            Ok(Self(name.value(), ty, since))
         }
     }
     let pairs = syn::parse::Parser::parse2(
@@ -75,7 +100,7 @@ fn layout_fields(tokens: proc_macro2::TokenStream) -> Option<Vec<(String, Type)>
         tokens,
     )
     .ok()?;
-    Some(pairs.into_iter().map(|Pair(n, t)| (n, t)).collect())
+    Some(pairs.into_iter().map(|Pair(n, t, s)| (n, t, s)).collect())
 }
 
 /// What a hand-written impl's items declare.

@@ -577,7 +577,7 @@ pub fn load_installed(
             match selected.package.wasm(&selected.path) {
                 Ok(module) => {
                     if let Some(used) = horizon_mod_package::Package::used_calls(&selected.path) {
-                        uses.insert(selected.package.manifest.id.clone(), used);
+                        uses.insert(selected.package.manifest.id.clone(), wrapped(used));
                     }
                     Some(WasmPackage {
                         manifest: selected.package.manifest.clone(),
@@ -755,6 +755,16 @@ fn group_memory(manifests: &[(&str, &Manifest)], cap_mib: u32) -> Result<u32, Re
         Some(declared_mib) => Ok(declared_mib),
         None => Ok(runtime::DEFAULT_GROUP_MEMORY_MIB.min(cap_mib)),
     }
+}
+
+/// `used` with the calls the mod makes through the API's own functions. A denied call isn't
+/// changed: a mod whose text field can copy stays loaded, as when it doesn't name the call.
+fn wrapped(used: UsedCalls) -> UsedCalls {
+    let denied = horizon_mod_package::manifest::WASM_DENIED_CALLS;
+    used.with_wrapped(boundary::WRAPPERS.iter().map(|(item, calls)| {
+        let changing = calls.iter().filter(|call| !denied.contains(call));
+        (*item, changing)
+    }))
 }
 
 /// What the group's mods use together, or `None` when one of them doesn't say.

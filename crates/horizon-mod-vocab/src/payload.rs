@@ -184,6 +184,7 @@ pub enum PayloadSendError {
     StaleToken(PayloadId),
     /// A payload bundle exceeds vanilla's per-bundle packet limit
     /// (`BundlerInfo.BUNDLE_SIZE_LIMIT`, [`PAYLOAD_BUNDLE_LIMIT`]). Nothing is sent.
+    #[wire(since = 3, absent = Self::EncodeFailed(format!("a bundle of {count} payloads is over the limit of {limit}")))]
     BundleTooLarge {
         /// Number of payloads in the bundle.
         count: u64,
@@ -191,6 +192,7 @@ pub enum PayloadSendError {
         limit: u64,
     },
     /// A packet the target protocol would drop cannot be part of an atomic bundle.
+    #[wire(since = 3, absent = Self::EncodeFailed(format!("a bundle can't hold {_0:?}, which the protocol may drop")))]
     DroppableInBundle(PayloadId),
 }
 

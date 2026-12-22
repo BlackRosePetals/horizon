@@ -17,6 +17,7 @@ pub enum ToastKind {
     /// A toast without one of the above families, including now-playing music.
     Other,
     /// A toast a mod added with `ToastsClientHost::add_toast`.
+    #[wire(since = 3, absent = Self::Other)]
     Mod,
 }
 
@@ -309,6 +310,7 @@ pub struct ClientGuiOptions {
     /// Opacity of the background behind text, 0 to 1.
     pub text_background_opacity: f32,
     /// Whether the text background opacity option applies only to chat (`backgroundForChatOnly`).
+    #[wire(since = 3, absent = true)]
     pub background_for_chat_only: bool,
     /// Menu background blur radius.
     pub menu_blur: i32,
@@ -888,6 +890,7 @@ pub enum ScreenOpening {
     /// `Opening.setNewScreen(..)`: another vanilla screen opens instead, if
     /// it can open in the current context; otherwise a warning naming the mod
     /// is logged and the screen that was about to open does.
+    #[wire(since = 3)]
     Vanilla(ScreenTarget),
 }
 

@@ -18,8 +18,10 @@ pub struct WorldFluid {
     /// When `bucket` is true, this is the generated item's id and must be in the fluid's
     /// namespace; when `bucket` is false, it names an item the mod declares itself, in any
     /// namespace.
+    #[wire(since = 3, absent = None)]
     pub bucket_item: Option<String>,
     /// The flowing form's id in the fluid's namespace, `<namespace>:flowing_<path>` when unset.
+    #[wire(since = 3, absent = None)]
     pub flowing: Option<String>,
 }
 impl Default for WorldFluid {

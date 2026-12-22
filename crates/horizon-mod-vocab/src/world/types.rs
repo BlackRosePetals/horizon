@@ -1291,6 +1291,7 @@ pub enum ClipBlock {
     /// Outline.
     Outline,
     /// Visual.
+    #[wire(since = 3)]
     Visual,
 }
 
@@ -1302,12 +1303,15 @@ pub enum ClipFluid {
     None,
     /// Match only source fluids (`FluidState.isSource`, `ClipContext.Fluid.SOURCE_ONLY`),
     /// including waterlogged blocks.
+    #[wire(since = 3)]
     SourceOnly,
     /// Match any non-empty fluid (`!FluidState.isEmpty`, `ClipContext.Fluid.ANY`),
     /// including waterlogged blocks.
+    #[wire(since = 3)]
     Any,
     /// Match fluids in the `minecraft:water` fluid tag (`FluidState.is(FluidTags.WATER)`,
     /// `ClipContext.Fluid.WATER`), including tagged mod fluids and waterlogged blocks.
+    #[wire(since = 3)]
     Water,
 }
 

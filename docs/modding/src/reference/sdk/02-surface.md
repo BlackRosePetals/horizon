@@ -105,6 +105,33 @@ package's `uses.json`:
 - the mod doesn't name it: the mod loads. If it makes the call anyway (through an API method that uses it inside, say),
   that stops the mod and the log names the call. The game never reads or sends the changed layout.
 
+A mod also uses calls through the API's own functions: `ToServer::send` makes `Host::check_payload_token`, and
+`uses.json` lists only the first. The generator lists the host calls each such function makes (`wrappers` in
+`calls.json`), and a mod that names the function counts as using them.
+
+A type that a published SDK has can still grow. A new field or enum case carries `#[wire(since = N, absent = value)]`,
+where `N` is `mod_api::wire::REVISION`, one more than the last published SDK's:
+
+```rust,ignore
+#[derive(Wire)]
+struct Toast {
+    title: String,
+    #[wire(since = 4, absent = None)]
+    icon: Option<Identifier>,
+}
+```
+
+The game finds the revision whose call hashes are the mod's own and writes and reads every type as that SDK had it. A
+wrong mark therefore refuses the mod and never misreads it.
+
+- A mod built before never gets the field. What it sends has the `absent` value, and where it hands back a value the
+  game gave it, the game keeps its own.
+- A case it can't know becomes the stand-in the mark names (`absent = Self::Other`). Without one a list leaves the
+  value out, with a warning in the log, and a single value refuses that call.
+
+Only owned types take the mark. A borrowing record or a call's own arguments and answer are part of its signature: add
+a new call beside the published one instead.
+
 A call that more load phases may make than before (`#[access(WorldOnly)]` → `#[access(ClientSetup)]`) counts as
 unchanged. A mod may also import a panicking function of core (`Option::unwrap`'s) that this game's std doesn't export:
 it loads, and stops if it panics through it.

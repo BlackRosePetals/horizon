@@ -201,6 +201,7 @@ pub enum RecipeInput {
         addition: Option<ItemStack>,
     },
     /// `BrewingInput`: the bottle and the reagent in a brewing stand's slots.
+    #[wire(since = 3)]
     Brewing {
         /// The bottle slot's stack.
         input: ItemStack,

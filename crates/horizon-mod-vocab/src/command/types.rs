@@ -44,12 +44,15 @@ pub struct Command {
     pub level: u8,
     /// The plain text a player below the whole command's level is answered with, instead of
     /// vanilla's unknown command. `None` keeps vanilla's answer.
+    #[wire(since = 1, absent = None)]
     pub denied: Option<String>,
     /// Other root words that run this usage's command (`Command::alias`): each is registered as
     /// a usage of its own, the same words after the root.
+    #[wire(since = 3, absent = Vec::new())]
     pub aliases: Vec<String>,
     /// Whether the line is secret (`Command::secret_input`): the server never echoes it into its
     /// log.
+    #[wire(since = 3, absent = false)]
     pub secret: bool,
 }
 

@@ -104,6 +104,7 @@ pub struct SoundPlay {
     /// Applied from the first output buffer. Live `play_sound` edits (`starting == false`)
     /// glide across one output buffer. Ticking sounds refresh periodically; category volume
     /// changes can refresh any matching sound. An invalid edit stops the live channel.
+    #[wire(since = 3, absent = SoundEffects::NONE)]
     pub effects: SoundEffects,
 }
 

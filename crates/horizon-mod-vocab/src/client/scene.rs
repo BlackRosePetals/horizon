@@ -39,6 +39,7 @@ pub struct SceneBlock {
     /// The sky and block light levels (0 to 15) the block is drawn under: its colours
     /// times this frame's lightmap at those levels, as the world's terrain is lit
     /// (time of day, night vision, a torch's flicker). None draws it full bright.
+    #[wire(since = 2, absent = None)]
     pub light: Option<[u8; 2]>,
 }
 

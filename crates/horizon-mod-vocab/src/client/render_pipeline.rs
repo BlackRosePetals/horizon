@@ -18,10 +18,12 @@ pub struct RenderPipeline {
     pub fragment: Identifier,
     /// Optional GLSL core vertex shader (`mymod:glow` is `assets/mymod/shaders/core/glow.vsh`),
     /// set with [`Self::vertex_shader`]. `None` selects the single-stage WGSL fragment form.
+    #[wire(since = 3, absent = None)]
     pub vertex: Option<Identifier>,
     /// Preprocessor defines for a GLSL core-shader pipeline
     /// (`RenderPipeline.Builder::withShaderDefine`), each `(name, value)` where an empty value
     /// defines the macro with no replacement body.
+    #[wire(since = 3, absent = Vec::new())]
     pub defines: Vec<(String, String)>,
     /// What the pipeline's draws are made of.
     pub vertex_format: PipelineVertexFormat,
@@ -40,18 +42,23 @@ pub struct RenderPipeline {
     /// no texture.
     pub texture: Option<PipelineTexture>,
     /// Whether the shader reads the opaque scene's depth ([`Self::reads_scene_depth`]).
+    #[wire(since = 3, absent = false)]
     pub scene_depth: bool,
     /// The buffers of the mod's own data the shader reads, in the order registered
     /// ([`Self::reads_buffer`]).
+    #[wire(since = 3, absent = Vec::new())]
     pub buffers: Vec<PipelineBuffer>,
     /// Whether the draw writes the depth of the surface its shader returns
     /// ([`Self::writes_depth`]).
+    #[wire(since = 3, absent = false)]
     pub depth_write: bool,
     /// What kind of world geometry this pipeline draws, used to select default shader-pack
     /// program fallback chains and pass slots when a shader pack is active.
+    #[wire(since = 4, absent = Default::default())]
     pub geometry_class: PipelineGeometryClass,
     /// Optional declarative shader-pack integration metadata (program fallback chain,
     /// preprocessor defines, auxiliary depth target, per-frame uniforms, GLSL vertex inputs).
+    #[wire(since = 4, absent = None)]
     pub pack_binding: Option<PackBinding>,
 }
 impl RenderPipeline {
@@ -823,6 +830,7 @@ pub enum PipelineDrawError {
     CapacityExceeded,
     /// The pipeline has no buffer at that place, or the write reaches past its end, or its
     /// offset or length is not a multiple of 4.
+    #[wire(since = 3)]
     BufferRange,
 }
 

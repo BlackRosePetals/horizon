@@ -55,6 +55,7 @@ pub enum DynamicTextureError {
     /// renderer).
     Unavailable,
     /// `update_dynamic_texture_region` whose `origin + size` extends past the texture's bounds.
+    #[wire(since = 3)]
     OutOfBounds,
 }
 

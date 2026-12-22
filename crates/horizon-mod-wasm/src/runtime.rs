@@ -172,6 +172,8 @@ pub(crate) struct State {
     depth: usize,
     path: Vec<(Arc<str>, u32)>,
     refusals: std::collections::HashSet<String>,
+    /// The revision of the wire form (`mod_api::wire::REVISION`) the group was built with.
+    revision: u32,
     epoch_budget: u64,
     call_cpu_start: Option<std::time::Duration>,
     call_wall_start: Option<std::time::Instant>,
@@ -196,6 +198,7 @@ impl State {
             depth: 0,
             path: Vec::with_capacity(64),
             refusals: Default::default(),
+            revision: mod_api::wire::REVISION,
             epoch_budget: 0,
             call_cpu_start: None,
             call_wall_start: None,
@@ -578,6 +581,15 @@ fn fault_reason(error: &wasmtime::Error, budget: u64, limits: &mut Limits) -> St
         None => reason,
     }
 }
+/// Logs, once a mod and case, that a list went to `module` without its values of `what`.
+fn left_out(state: &mut State, module: &str, what: &str) {
+    if state.refusals.insert(format!("{module} without {what}")) {
+        log::warn!(
+            "wasm mod {module}: `{what}` is newer than the mod, so it gets lists without it: rebuild it"
+        );
+    }
+}
+
 /// Only faults may leave guest state half-updated. Refusals returned normally.
 #[derive(Debug)]
 enum CallError {
@@ -1111,6 +1123,11 @@ fn host(
     drop(resources);
     caller.data_mut().imports[depth] = input;
     result?;
+    if let Some(what) = reply.take_left_out() {
+        // SAFETY: as above, the module pointer is the calling module's.
+        let module = unsafe { caller.data().cx.module.as_ref() }.map(|module| module.id.clone());
+        left_out(caller.data_mut(), module.as_deref().unwrap_or("?"), what);
+    }
     if let Some(error) = reply.error() {
         return Err(error.into());
     }
@@ -1394,7 +1411,7 @@ impl WasmMod {
                 .map_err(load)?
                 .call(&mut group.store, ())
                 .map_err(load)?;
-            let game = crate::calls::of_core(layout).ok_or(Refusal::Layout {
+            let hashing = crate::calls::of_core(layout).ok_or(Refusal::Layout {
                 built: layout,
                 game: *mod_api::wire::LAYOUT,
             })?;
@@ -1407,6 +1424,8 @@ impl WasmMod {
             let mut table = calls_of(&mut group.store, group.memory, &input, &hook)
                 .map_err(|e| Refusal::Runtime(format!("{name}: its calls: {e:#}")))?;
             table.sort();
+            let (revision, game) = hashing.revision_of(&table);
+            group.store.data_mut().revision = revision;
             let older = crate::calls::check(game, &table, &calls, &unlinked, uses)?;
             for call in &older.stale {
                 imported[call].store(true, Ordering::Relaxed);
@@ -1658,8 +1677,10 @@ impl WasmMod {
         }
         store.data_mut().depth = depth;
         if store.data().replies.len() <= depth {
-            store.data_mut().replies.resize_with(depth + 1, Writer::new);
-            store.data_mut().inputs.resize_with(depth + 1, Writer::new);
+            let revision = store.data().revision;
+            let writer = || Writer::for_revision(revision);
+            store.data_mut().replies.resize_with(depth + 1, writer);
+            store.data_mut().inputs.resize_with(depth + 1, writer);
             store
                 .data_mut()
                 .outputs
@@ -1723,8 +1744,11 @@ impl WasmMod {
                 w.put(&handler);
             }
             args(&mut w);
+            if let Some(what) = w.take_left_out() {
+                left_out(store.data_mut(), &self.id, what);
+            }
             self.invoke(&mut store, id, &w, &mut output)?;
-            let mut r = Reader::new(&output);
+            let mut r = Reader::for_revision(&output, store.data().revision);
             let value = reply(&mut r).map_err(CallError::Undecodable)?;
             if !r.rest().is_empty() {
                 return Err(CallError::Undecodable(WireError::Trailing));

@@ -820,6 +820,9 @@ pub struct Plain { x: u8 } use crate::Row as Line; pub struct Lines { line: Line
         let now: Vec<_> = (now.iter())
             .map(|(name, text)| format!("{name} {:016x}", fnv(text)))
             .collect();
+        if std::env::var_os("HORIZON_LIST_CODECS").is_some() {
+            println!("{}", now.join("\n"));
+        }
         let kept = include_str!("../../../horizon-mod-surface/compatible-codecs.txt");
         // A pinned codec that is gone or renamed is as changed as one that writes other bytes.
         let changed: Vec<_> = (kept.lines())
@@ -832,9 +835,6 @@ pub struct Plain { x: u8 } use crate::Row as Line; pub struct Lines { line: Line
              crates/horizon-mod-surface/compatible-codecs.txt, or drop the entries of \
              COMPATIBLE_CORES: {changed:#?}"
         );
-        if std::env::var_os("HORIZON_LIST_CODECS").is_some() {
-            println!("{}", now.join("\n"));
-        }
     }
 
     /// No codec of the API is one that neither the core hash nor a call's covers.

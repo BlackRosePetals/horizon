@@ -485,7 +485,9 @@ pub struct EntityRenderState {
     pub yaw: f32,
     pub pitch: f32,
     pub living: Option<super::LivingRenderState>,
+    #[wire(since = 3, absent = None)]
     pub item: Option<super::ItemRenderState>,
+    #[wire(since = 3, absent = Default::default())]
     pub values: super::EntityRenderStateValues,
 }
 impl From<EntityRenderState> for super::EntityRenderState {

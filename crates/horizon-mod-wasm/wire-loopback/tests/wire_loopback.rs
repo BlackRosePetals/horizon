@@ -156,13 +156,18 @@ impl WasmMod {
             LOOPBACK_TRANSPORT.with(|active| active.borrow_mut().replace(transport.clone()));
         let _transport = TransportScope(previous);
         guest::set_transport(Some(transport));
-        let mut input = Writer::new();
+        let older = OLDER_GUEST.get();
+        let mut input =
+            older.map_or_else(Writer::new, |(revision, _)| Writer::for_revision(revision));
         if let Some(handler) = handler {
             input.put(&handler);
         }
         encode(&mut input);
         if input.error().is_some() {
             return None;
+        }
+        if let Some((revision, guest)) = older {
+            return decode(&mut Reader::for_revision(&guest(input.bytes()), revision)).ok();
         }
         prepared_equip::record(id, input.bytes());
         let at = guest::input(input.bytes().len());
@@ -710,6 +715,94 @@ fn wire_loopback_biome_region_declaration_reaches_the_host_bit_exact() {
     assert_eq!(declared[0].id, "wire_test:ember_marsh");
     assert_eq!(declared[0].region, biome_region_registration::region());
 }
+/// The SDK of 7ec3f5b (revision 2) knew an effect tick's first four changes. Its mods' own changes
+/// and `keep` arrive, whatever the list held before them, and what they never saw stays.
+#[test]
+fn wire_loopback_an_older_mod_adds_its_effect_tick_changes() {
+    mod_api::__private::initialize().unwrap();
+    let _phase = mod_api::__private::PhaseOwner::scope(mod_api::__private::ModPhase::World);
+    use mod_api::EffectTickChange::{Heal, StopNavigation};
+    struct World;
+    impl mod_api::Host for World {}
+    mod_api::impl_host_areas!(World);
+    let mods = [mod_api::ModEntry::new(
+        "wire_test",
+        Box::new(WasmMod {
+            subscribed: &[Some(mod_api::HookId::ApplyEffectTick)],
+            ..Default::default()
+        }),
+    )];
+    mod_api::__private::install_parts(
+        &mods,
+        &mod_api::__private::part_tests::rule_schema(),
+        |_| false,
+    )
+    .unwrap();
+    // The changes as that SDK wrote them: a count, then each change's number and amount.
+    fn list(amounts: &[f32]) -> Vec<u8> {
+        let mut bytes = (amounts.len() as u32).to_le_bytes().to_vec();
+        for amount in amounts {
+            bytes.extend(0u32.to_le_bytes());
+            bytes.extend(amount.to_le_bytes());
+        }
+        bytes
+    }
+    fn holder() -> mod_api::LivingRef {
+        mod_api::LivingRef::new(mod_api::EntityRef::new(mod_api::WorldEpoch::new(1), 7))
+    }
+    // Its whole answer: the event's own values as they were, `keep` cleared, then its list.
+    fn answer(amounts: &[f32]) -> Vec<u8> {
+        let mut out = Writer::for_revision(2);
+        out.put(&REGISTERED_EFFECT.get().unwrap());
+        out.put(&Some(7i32));
+        out.put(&0i32);
+        out.put(&holder());
+        out.put(&10f32);
+        out.put(&20f32);
+        out.put(&None::<mod_api::PlayerFood>);
+        out.put(&false);
+        [out.into_bytes(), list(amounts)].concat()
+    }
+    let holder = holder();
+    let tick = |mut changes: Vec<mod_api::EffectTickChange>, guest: fn(&[u8]) -> Vec<u8>| {
+        OLDER_GUEST.set(Some((2, guest)));
+        let mut keep = true;
+        mod_api::dispatch_apply_effect_tick(
+            &World,
+            mod_api::__private::ApplyEffectTickCall {
+                effect: REGISTERED_EFFECT.get().unwrap(),
+                dimension: "test:world",
+                entity: Some(7),
+                amplifier: 0,
+                holder,
+                health: 10.,
+                max_health: 20.,
+                food: None,
+                changes: &mut changes,
+                keep: &mut keep,
+            },
+        );
+        OLDER_GUEST.set(None);
+        (changes, keep)
+    };
+    mod_api::testing::with_mods(Arc::from(mods), || {
+        assert_eq!(tick(vec![], |_| answer(&[2.5])), (vec![Heal(2.5)], false));
+        // `StopNavigation` is newer than the mod: it is sent, and hands back, the `Heal` alone.
+        assert_eq!(
+            tick(vec![StopNavigation, Heal(1.0)], |sent| {
+                let known = list(&[1.0]);
+                assert!(sent.windows(known.len()).any(|bytes| bytes == known));
+                answer(&[1.0, 2.5])
+            }),
+            (vec![StopNavigation, Heal(1.0), Heal(2.5)], false)
+        );
+        // A change it was sent and did not hand back as it was refuses its answer.
+        assert_eq!(
+            tick(vec![StopNavigation, Heal(1.0)], |_| { answer(&[4.0, 2.5]) }),
+            (vec![StopNavigation, Heal(1.0)], true)
+        );
+    });
+}
 #[test]
 fn wire_loopback_checked_append_is_atomic_and_bit_exact() {
     mod_api::__private::initialize().unwrap();
@@ -1149,6 +1242,9 @@ thread_local! {
     static REGISTERED_ITEM:std::cell::Cell<Option<mod_api::ItemKey>> = const {std::cell::Cell::new(None)};
     static REGISTERED_BLOCK:std::cell::Cell<Option<mod_api::BlockKey>> = const {std::cell::Cell::new(None)};
     static REGISTERED_EFFECT:std::cell::Cell<Option<mod_api::EffectKey>> = const {std::cell::Cell::new(None)};
+    /// A mod built with an earlier revision of the wire form: its answer to a call's bytes.
+    static OLDER_GUEST: std::cell::Cell<Option<(u32, fn(&[u8]) -> Vec<u8>)>> =
+        const { std::cell::Cell::new(None) };
     static APPEND_ATTACK:std::cell::Cell<u8> = const {std::cell::Cell::new(0)};
     static REGISTERED_KIND:std::cell::Cell<Option<mod_api::BlockEntityTypeKey>> = const {std::cell::Cell::new(None)};
     static PICKED_UP_POST: std::cell::Cell<Option<(u128, u32, u32, Option<u32>)>> = const { std::cell::Cell::new(None) };
