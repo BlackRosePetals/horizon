@@ -99,15 +99,15 @@ pub fn install_input(input: super::installation::InstalledInput) {
     installed.hook_bits = installed.keys.hooks.iter().map(Option::is_some).collect();
     installed.tag_hook_bits = vec![false; HOOK_COUNT];
     for (_, part) in &installed.tags.blocks {
-        for hook in part.part.block_subscribed().iter().flatten() {
-            installed.hook_bits[*hook as usize] = true;
-            installed.tag_hook_bits[*hook as usize] = true;
+        for hook in super::shared::heard(part.part.block_subscribed()) {
+            installed.hook_bits[hook as usize] = true;
+            installed.tag_hook_bits[hook as usize] = true;
         }
     }
     for (_, part) in &installed.tags.items {
-        for hook in part.part.item_subscribed().iter().flatten() {
-            installed.hook_bits[*hook as usize] = true;
-            installed.tag_hook_bits[*hook as usize] = true;
+        for hook in super::shared::heard(part.part.item_subscribed()) {
+            installed.hook_bits[hook as usize] = true;
+            installed.tag_hook_bits[hook as usize] = true;
         }
     }
     #[cfg(any(test, feature = "testing"))]

@@ -72,6 +72,14 @@ fn vanilla_placement_candidates_nether_bounds_and_no_side_effects() {
             Some("top")
         );
 
+        // An older mod writes the angles beside the source: they place the block.
+        ctx.yaw = 90.0;
+        let turned = level
+            .state_for_placement(game, stairs, &ctx)
+            .unwrap()
+            .unwrap();
+        assert_eq!(state_prop(game, turned, "facing").as_deref(), Some("west"));
+
         let directional =
             PlacementContext::directional(ctx.pos, Direction::West, Direction::Up, None);
         let placed = level

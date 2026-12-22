@@ -8,6 +8,7 @@ pub(crate) fn expand(mut input: DeriveInput) -> syn::Result<TokenStream> {
     let mut via: Option<Type> = None;
     let mut contract: Option<syn::Path> = None;
     let mut internal_field_layouts = false;
+    let mut published: Option<syn::LitStr> = None;
     for attr in &input.attrs {
         if attr.path().is_ident("wire") {
             attr.parse_nested_meta(|meta| {
@@ -22,6 +23,10 @@ pub(crate) fn expand(mut input: DeriveInput) -> syn::Result<TokenStream> {
                     internal_field_layouts = true;
                     return Ok(());
                 }
+                if meta.path.is_ident("name") && published.is_none() {
+                    published = Some(meta.value()?.parse()?);
+                    return Ok(());
+                }
                 if !meta.path.is_ident("via") || via.is_some() {
                     return Err(meta.error("expected one `via = Type`"));
                 }
@@ -31,10 +36,10 @@ pub(crate) fn expand(mut input: DeriveInput) -> syn::Result<TokenStream> {
         }
     }
     let w = contract.unwrap_or_else(|| parse_quote!(::mod_api::wire));
-    if via.is_some() && internal_field_layouts {
+    if via.is_some() && (internal_field_layouts || published.is_some()) {
         return Err(syn::Error::new_spanned(
             name,
-            "internal_field_layouts requires a structural derive",
+            "internal_field_layouts and name require a structural derive",
         ));
     }
     if via.is_none() {
@@ -73,7 +78,8 @@ pub(crate) fn expand(mut input: DeriveInput) -> syn::Result<TokenStream> {
             }
         });
     }
-    let mut layout = quote!(#w::layout_name(::core::stringify!(#name)));
+    let layout_name = published.map_or_else(|| name.to_string(), |published| published.value());
+    let mut layout = quote!(#w::layout_name(#layout_name));
     let mut min = quote!(0usize);
     let mut puts = Vec::new();
     let mut owned = Vec::new();
@@ -270,7 +276,7 @@ pub(crate) fn expand(mut input: DeriveInput) -> syn::Result<TokenStream> {
             impl #imp #w::Wire for #name #ty #clause {
             #schema
             const MIN: ::core::primitive::usize = #min;
-            const LAYOUT_SEED: ::core::primitive::u64 = #w::layout_name(::core::stringify!(#name));
+            const LAYOUT_SEED: ::core::primitive::u64 = #w::layout_name(#layout_name);
             fn layout(visiting: &mut ::std::vec::Vec<&'static ::core::primitive::str>) -> ::core::primitive::u64 {
                 #known
                 let identity = ::core::any::type_name::<Self>();
@@ -556,6 +562,7 @@ mod tests {
             "#[wire(unknown)] struct Unknown;",
             "#[wire(via = String, via = u8)] struct Duplicate;",
             "#[wire(via = String, internal_field_layouts)] struct NonStructural;",
+            "#[wire(via = String, name = \"Published\")] struct NonStructural;",
             "#[wire(internal_field_layouts, internal_field_layouts)] struct DuplicateSchema;",
         ] {
             assert!(expand(syn::parse_str(source).unwrap()).is_err());

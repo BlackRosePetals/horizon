@@ -569,6 +569,16 @@ pub(crate) fn add_tagged<P: ?Sized>(
     }
 }
 
+/// The hooks a mod or part is told of: all it has, but not an older one beside the hook that
+/// replaced it. A mod with both does the same in each, and the game would do it twice.
+pub(crate) fn heard(subscribed: &[Option<HookId>]) -> impl Iterator<Item = HookId> + '_ {
+    let has = |id: HookId| (subscribed.iter().flatten()).any(|hook| *hook as usize == id as usize);
+    subscribed.iter().flatten().copied().filter(move |hook| {
+        !(crate::generated::REPLACED.iter())
+            .any(|(old, new)| *old as usize == *hook as usize && has(*new))
+    })
+}
+
 impl Parts {
     pub(crate) fn for_hook(&self, hook: HookId) -> Option<&HookParts> {
         self.hooks.get(hook as usize).and_then(Option::as_ref)
@@ -579,9 +589,9 @@ impl Parts {
             ($field:ident, $method:ident) => {
                 for (key, parts) in &self.$field {
                     for part in parts {
-                        for hook in part.part.$method().iter().flatten() {
+                        for hook in heard(part.part.$method()) {
                             let table =
-                                self.hooks[*hook as usize].get_or_insert_with(HookParts::default);
+                                self.hooks[hook as usize].get_or_insert_with(HookParts::default);
                             table
                                 .$field
                                 .entry(key.clone())

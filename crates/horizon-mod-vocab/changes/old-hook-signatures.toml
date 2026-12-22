@@ -1,0 +1,18 @@
+ids = [
+    "hook:neighbor_changed",
+    "method:BlockPart::neighbor_changed",
+    "hook:neighbor_changed_v2",
+    "method:BlockPart::neighbor_changed_v2",
+    "hook:use_animation",
+    "method:ItemPart::use_animation",
+    "hook:use_animation_v2",
+    "method:ItemPart::use_animation_v2",
+    "type:world::snapshots::PlacementContext",
+    "type:world::snapshots::PlacementContext.yaw",
+    "type:world::snapshots::PlacementContext.pitch",
+    "type:world::snapshots::PlacementContext.sneaking",
+    "handle:world::snapshots::PlacementContext::set_source",
+    "handle:world::snapshots::PlacementContext::placer",
+]
+why = "neighbor_changed takes a LevelTicksHost and use_animation a ClientHost again, as in 26.3: their wider hosts had replaced these under the same names and stopped published mods from compiling. The wider hosts are neighbor_changed_v2 (LevelWriteHost, asked after neighbor_changed) and use_animation_v2 (Host on both sides, asked after use_animation). A part that has both of a pair is asked at the wider one only. PlacementContext has yaw, pitch and sneaking again beside source, with what source says; changing one of them makes the placer a player with these three. Wasm mods built with the last SDK keep their calls: on the wire the wider hooks are still neighbor_changed and use_animation, and a PlacementContext crosses as before."
+migrate = "Code written for 26.3 needs no change. Rename a neighbor_changed that takes a LevelWriteHost to neighbor_changed_v2 (NeighborChangedV2Event), and a use_animation that takes a Host to use_animation_v2 (UseAnimationV2Event). Change a PlacementContext's source with set_source so its yaw, pitch and sneaking follow, and read who places with placer()."

@@ -938,7 +938,7 @@ impl TryIntoApi for horizon_world::level::PlacementContext {
         snapshot.hit_pos = self.hit_pos;
         snapshot.hit = [self.hit.x, self.hit.y, self.hit.z];
         snapshot.inside = self.inside;
-        snapshot.source = self.source.try_into_api()?;
+        snapshot.set_source(self.source.try_into_api()?);
         snapshot.replace_clicked = self.replace_clicked;
         Ok(snapshot)
     }

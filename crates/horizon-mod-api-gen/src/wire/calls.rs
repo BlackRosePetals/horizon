@@ -1101,7 +1101,7 @@ pub(super) fn dispatch(
     let mut preparation = String::new();
     let mut apart = Vec::new();
     for m in &all {
-        let id = super::names::export_id(m.owner, &m.name);
+        let id = super::names::export_id(m.owner, m.wire_name());
         if !dispatchable(types, m) {
             apart.push(format!("{}::{}", m.owner, m.name));
             continue;

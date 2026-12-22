@@ -340,6 +340,7 @@ fn guest_exports_pack_the_pointer_high_and_the_length_low() {
         owner: "Hooks",
         via: None,
         name: "can_equip".to_owned(),
+        wire: None,
         access: None,
         receiver: Some(false),
         params: Vec::new(),

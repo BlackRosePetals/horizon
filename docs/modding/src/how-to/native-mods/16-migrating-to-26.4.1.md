@@ -42,78 +42,14 @@ made them, undo them:
   player's equipment slots go in `r.menu_screen_extras(menu, ScreenExtras::new()...)`.
 - A capability closure that ends in `offer` goes to `r.block_capability_offer` or `r.block_entity_capability_offer`
   (each also with `_before_game`). The names without `offer` take the 26.3 closure that returns the handler.
+- `BlockPart::neighbor_changed` with a `&mut dyn LevelWriteHost` is `neighbor_changed_v2` with a
+  `NeighborChangedV2Event`. `neighbor_changed` takes a `&mut dyn LevelTicksHost`.
+- `ItemPart::use_animation` with a `&dyn Host` is `use_animation_v2` with a `UseAnimationV2Event`. `use_animation`
+  takes a `&dyn ClientHost` and runs on the client only.
 
-## `PlacementContext` has no `yaw`, `pitch` or `sneaking` (26, 7 and 2 mods)
-
-**What changed.** A placement no longer always comes from a player. A dispenser or a falling block used to be given
-invented look angles, so a mod could not tell a player looking south from a south-facing dispenser. The three flat
-fields became `PlacementContext::source`, a `PlacementSource`: `Player { yaw, pitch, sneaking }` or
-`Directional { direction }` (#22758, `e0de22f8684`; `BlockPart::state_for_placement` is now version 2).
-
-Old:
-
-```rust
-fn state_for_placement(&self, host: &dyn LevelHost, event: &mut StateForPlacementEvent) -> Option<Option<BlockState>> {
-    let (yaw, sneaking) = (event.context.yaw, event.context.sneaking);
-    // ...
-}
-```
-
-New. `PlacementSource` is `#[non_exhaustive]`, so a `match` needs a wildcard arm. A mod that built a
-`PlacementContext` for a dry run uses `PlacementContext::new` for a player and `PlacementContext::directional` for a
-placer without one.
-
-```rust
-fn state_for_placement(&self, host: &dyn LevelHost, event: &mut StateForPlacementEvent) -> Option<Option<BlockState>> {
-    let (yaw, sneaking) = match event.context.source {
-        PlacementSource::Player { yaw, sneaking, .. } => (yaw, sneaking),
-        // A dispenser or similar: it has a direction, and no look angles or sneaking.
-        PlacementSource::Directional { direction } => return self.facing_for(host, direction),
-        _ => return None,
-    };
-    // ...
-}
-```
-
-`PlacementSource::Player { pitch, .. }` gives the old `pitch`. Return `None` to keep the game's own state.
-
-## `BlockPart::neighbor_changed` takes a `LevelWriteHost` (13 mods)
-
-**What changed.** The host widened from `&mut dyn LevelTicksHost` to `&mut dyn LevelWriteHost`, so a part can write
-blocks, play sounds and send particles inside `neighborChanged` without scheduling a tick (#22134, `0cc77e3c042`;
-hook version 3). `LevelWriteHost` extends `LevelTicksHost`, so the calls you already make still work.
-
-Old:
-
-```rust
-fn neighbor_changed(&self, level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) { /* ... */ }
-```
-
-New:
-
-```rust
-fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) { /* ... */ }
-```
-
-## `ItemPart::use_animation` takes `&dyn Host` (6 mods)
-
-**What changed.** The hook now runs on both sides with a read-only `&dyn Host`, so `ItemStack::use_animation(host)`
-can consult it on the server and the client (#22879, `5cc439ccf0f`; hook version 2).
-
-Old:
-
-```rust
-fn use_animation(&self, host: &dyn ClientHost, event: &mut UseAnimationEvent<'_>) { /* ... */ }
-```
-
-New:
-
-```rust
-fn use_animation(&self, host: &dyn Host, event: &mut UseAnimationEvent<'_>) { /* ... */ }
-```
-
-A body that used a `ClientHost`-only call must drop it or read the same value from `Host`. `ClientHost` extends
-`Host`, so only the signature matters for the calls both have.
+`PlacementContext` has `yaw`, `pitch` and `sneaking` beside `source`. They repeat what `source` says, so change it
+with `set_source`. A changed `yaw`, `pitch` or `sneaking` wins over `source`, as in 26.3-era code. Read `placer()` to
+tell a player from a dispenser.
 
 ## `living_breathe` is server-side with a mutable host (1 mod)
 

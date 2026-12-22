@@ -732,6 +732,34 @@ class CompareTests(unittest.TestCase):
                 self.assertEqual(status, 0, text)
                 self.assertIn("version-bumped with a change note (accepted): dimension_transition_screen_draw", text)
 
+    def test_a_hook_known_by_another_wire_name_is_the_same_hook(self):
+        ids = {name: gate.export_id("BlockPart", name) for name in ("poked", "poked_v1", "poked_v2")}
+
+        def guest(names, arms):
+            table = " ".join(f'crate::HookId::{variant} => "{name}",' for variant, name in names)
+            return (f"pub fn hook_name(id: crate::HookId) -> &'static str {{ match id {{ {table} }} }}\n"
+                    f"{gate.GUEST_DISPATCH} input) {{ match id {{\n" + "".join(
+                        f"{number} => {{ let receiver = crate::wire::guest::handler::<dyn crate :: BlockPart>"
+                        f"(input.take()?)?; let answer = receiver.{hook}(); }}\n" for number, hook in arms)
+                    + "_ => return Err(x),\n}}\n")
+
+        plain = guest([("Poked", "poked"), ("PokedV2", "poked_v2")],
+                      [(ids["poked"], "poked"), (ids["poked_v2"], "poked_v2")])
+        renamed = guest([("Poked", "poked_v1"), ("PokedV2", "poked")],
+                        [(ids["poked_v1"], "poked"), (ids["poked"], "poked_v2")])
+        with tempfile.TemporaryDirectory() as directory:
+            hooks = Path(directory, gate.HOOK_DECLARATIONS)
+            hooks.mkdir(parents=True)
+            for name, wire in (("poked", "poked_v1"), ("poked_v2", "poked")):
+                (hooks / f"{name}.rs").write_text(
+                    f'pub trait Hooks {{\n    #[hook(\n        side = "both",\n        wire = "{wire}",\n    )]\n'
+                    f"    fn {name}();\n}}\n")
+            (hooks / "other.rs").write_text('pub trait Hooks {\n    #[hook(side = "both")]\n    fn other();\n}\n')
+            names = gate.hook_wire_names(directory)
+        self.assertEqual(names, {"poked": "poked_v1", "poked_v2": "poked"})
+        self.assertEqual(gate.guest_wire_by_rust_names(renamed, names), plain)
+        self.assertEqual(gate.guest_wire_by_rust_names(plain, {}), plain)
+
     def test_a_version_bump_beside_a_changed_other_arm_fails(self):
         status, _ = self.compare_bumped_hook(
             lambda dispatch: dispatch.replace("let p1_0: f32", "let p1_0: mod_api::BlockPos")

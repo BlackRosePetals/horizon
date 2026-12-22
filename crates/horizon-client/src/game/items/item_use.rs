@@ -133,7 +133,10 @@ impl Game<'_> {
             }
         });
         if guard.is_some() {
-            self.native_use_animation(stack, &mut animation);
+            if !self.is_logical_server() {
+                self.native_use_animation(stack, &mut animation);
+            }
+            self.native_use_animation_v2(stack, &mut animation);
         }
         // A spear pose needs the effective stack's kinetic data, even when a
         // scoped use_animation override requested it.
@@ -852,13 +855,13 @@ mod tests {
     fn a_stacks_use_animation_carries_the_mods_answer_on_both_sides() {
         use mod_api::{
             Hooks, Host, Identifier, ItemPart, ItemStack, ModEntry, Mods, Registrar,
-            UseAnimationEvent,
+            UseAnimationV2Event,
         };
 
         struct StickDrink;
         #[mod_api::horizon_part]
         impl ItemPart for StickDrink {
-            fn use_animation(&self, _: &dyn Host, event: &mut UseAnimationEvent<'_>) {
+            fn use_animation_v2(&self, _: &dyn Host, event: &mut UseAnimationV2Event<'_>) {
                 *event.animation = UseAnimation::Drink;
             }
         }
@@ -893,10 +896,66 @@ mod tests {
 
     #[test]
     #[ignore = "daily"]
+    fn an_older_use_animation_part_answers_on_the_client_before_the_newer_hook() {
+        use mod_api::{
+            ClientHost, Hooks, Host, Identifier, ItemPart, ItemStack, ModEntry, Mods, Registrar,
+            UseAnimationEvent, UseAnimationV2Event,
+        };
+
+        struct Older;
+        #[mod_api::horizon_part]
+        impl ItemPart for Older {
+            fn use_animation(&self, _: &dyn ClientHost, event: &mut UseAnimationEvent<'_>) {
+                *event.animation = UseAnimation::Drink;
+            }
+        }
+        struct Newer;
+        #[mod_api::horizon_part]
+        impl ItemPart for Newer {
+            fn use_animation_v2(&self, _: &dyn Host, event: &mut UseAnimationV2Event<'_>) {
+                assert_eq!(*event.animation, UseAnimation::Drink);
+                *event.animation = UseAnimation::Bow;
+            }
+        }
+        struct Mod;
+        #[mod_api::__subscriptions]
+        impl Hooks for Mod {
+            fn register(&self, r: &mut dyn Registrar, _: &mod_api::RegistrationContext) {
+                let stick = r.item_key("minecraft:stick");
+                r.item_part(stick, Older);
+                let bone = r.item_key("minecraft:bone");
+                r.item_part(bone, Newer);
+                r.item_part(bone, Older);
+            }
+        }
+
+        let mods: Mods = vec![ModEntry::new("test_older_anim", Box::new(Mod))].into();
+        crate::game::api_values::install_parts(&mods).unwrap();
+        mod_platform::testing::with_mods(mods, || {
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                let host: &dyn Host = game;
+                let stack = |id| {
+                    ItemStack::of(host.item_key(&Identifier::parse(id).unwrap()).unwrap())
+                };
+                assert_eq!(
+                    stack("minecraft:stick").use_animation(host),
+                    UseAnimation::Drink
+                );
+                assert_eq!(
+                    stack("minecraft:bone").use_animation(host),
+                    UseAnimation::Bow
+                );
+            });
+        });
+        crate::game::api_values::install_parts(&[]).unwrap();
+    }
+
+    #[test]
+    #[ignore = "daily"]
     fn a_use_animation_read_inside_the_part_is_not_asked_again() {
         use mod_api::{
             Hooks, Host, Identifier, ItemPart, ItemStack, ModEntry, Mods, Registrar,
-            UseAnimationEvent,
+            UseAnimationV2Event,
         };
         use std::sync::{
             Arc,
@@ -917,7 +976,7 @@ mod tests {
                 assert_eq!(event.stack.use_animation(host), UseAnimation::None);
             }
 
-            fn use_animation(&self, host: &dyn Host, event: &mut UseAnimationEvent<'_>) {
+            fn use_animation_v2(&self, host: &dyn Host, event: &mut UseAnimationV2Event<'_>) {
                 self.calls.fetch_add(1, Ordering::Relaxed);
                 *self.inner.lock().unwrap() = Some(event.stack.use_animation(host));
                 *event.animation = UseAnimation::Drink;
@@ -970,7 +1029,7 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn item_animation_dispatches_vanilla_parts_and_refuses_invalid_spears() {
-        use mod_api::{Hooks, Host, ItemPart, ModEntry, Mods, Registrar, UseAnimationEvent};
+        use mod_api::{Hooks, Host, ItemPart, ModEntry, Mods, Registrar, UseAnimationV2Event};
         use std::sync::{
             Arc,
             atomic::{AtomicUsize, Ordering},
@@ -980,7 +1039,7 @@ mod tests {
         struct Part(Arc<AtomicUsize>);
         #[mod_api::horizon_part]
         impl ItemPart for Part {
-            fn use_animation(&self, _: &dyn Host, event: &mut UseAnimationEvent<'_>) {
+            fn use_animation_v2(&self, _: &dyn Host, event: &mut UseAnimationV2Event<'_>) {
                 self.0.fetch_add(1, Ordering::Relaxed);
                 let expected = match mod_api::__private::item_key_id(event.stack.item()).unwrap() {
                     "minecraft:bow" => UseAnimation::Bow,

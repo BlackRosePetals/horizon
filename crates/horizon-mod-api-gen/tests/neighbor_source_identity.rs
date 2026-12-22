@@ -120,7 +120,7 @@ impl ApiState { fn block(self) -> BlockKey { self.0 } }
 struct Ticks;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] struct LevelDimension(u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] struct BlockPos([i32; 3]);
-mod mod_api { #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum HookId { NeighborChanged } }
+mod mod_api { #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum HookId { NeighborChanged, NeighborChangedV2 } }
 thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(true) };
     static AVAILABLE: Cell<bool> = const { Cell::new(true) };
@@ -144,8 +144,7 @@ mod game {
         pub(crate) mod block_state {
             use super::*;
             pub(crate) fn block_listens(hook: mod_api::HookId, state: BlockStateId) -> bool {
-                assert_eq!(hook, mod_api::HookId::NeighborChanged);
-                ENABLED.get() && state == BlockStateId(5)
+                hook == mod_api::HookId::NeighborChanged && ENABLED.get() && state == BlockStateId(5)
             }
         }
         pub(crate) trait TryIntoApi { fn try_into_api(&self) -> Result<ApiState, ()>; }
@@ -164,7 +163,8 @@ mod game {
     pub(super) struct GameLevel<'a> { behaviours: &'a Behaviours, native_authoritative: bool, dimension: LevelDimension }
     impl GameLevel<'_> {
         /* METHOD */
-        fn native_neighbor_changed(&mut self, _: &mut Ticks, dimension: LevelDimension, pos: BlockPos, state: BlockStateId, changed: BlockKey, moved: bool) {
+        fn native_neighbor_changed_v2(&mut self, _: &mut Ticks, _: LevelDimension, _: BlockPos, _: BlockStateId, _: BlockKey, _: bool) {}
+        fn native_neighbor_changed(&self, _: &mut Ticks, dimension: LevelDimension, pos: BlockPos, state: BlockStateId, changed: BlockKey, moved: bool) {
             CALLS.with_borrow_mut(|calls| calls.push((dimension, pos, state, changed, moved)));
         }
     }

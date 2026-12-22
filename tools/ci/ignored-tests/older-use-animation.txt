@@ -1,0 +1,2 @@
+# A use_animation part of an older mod answers on the client, before use_animation_v2.
+horizon-client game::item_use::tests::an_older_use_animation_part_answers_on_the_client_before_the_newer_hook lib daily resources

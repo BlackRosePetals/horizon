@@ -2959,7 +2959,7 @@ pub(super) mod tests {
     fn neighbor_changed_writes_blocks_immediately_and_bounds_recursion() {
         use mod_api::{
             BlockKey, BlockPart, BlockUpdateFlags, Hooks, LevelWriteHost, ModEntry, Mods,
-            NeighborChangedEvent, Registrar, RegistrationContext,
+            NeighborChangedV2Event, Registrar, RegistrationContext,
         };
         use std::sync::{
             Arc,
@@ -2971,10 +2971,10 @@ pub(super) mod tests {
         }
         #[mod_api::horizon_part]
         impl BlockPart for ImmediateToggle {
-            fn neighbor_changed(
+            fn neighbor_changed_v2(
                 &self,
                 level: &mut dyn LevelWriteHost,
-                event: &mut NeighborChangedEvent,
+                event: &mut NeighborChangedV2Event,
             ) {
                 let pos = [event.pos.x, event.pos.y, event.pos.z];
                 if level.has_neighbor_signal(pos)
@@ -2998,10 +2998,10 @@ pub(super) mod tests {
         }
         #[mod_api::horizon_part]
         impl BlockPart for PingPong {
-            fn neighbor_changed(
+            fn neighbor_changed_v2(
                 &self,
                 level: &mut dyn LevelWriteHost,
-                event: &mut NeighborChangedEvent,
+                event: &mut NeighborChangedV2Event,
             ) {
                 self.calls.fetch_add(1, Ordering::Relaxed);
                 let target = if event.state.block() == self.other {

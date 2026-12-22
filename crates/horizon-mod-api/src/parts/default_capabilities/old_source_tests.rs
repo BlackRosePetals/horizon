@@ -31,6 +31,9 @@ impl Hooks for Literals {
                 extract_faces: [false; 6],
             },
         );
+        r.block_part(press, Parts26);
+        let cup = r.item_key("old:cup");
+        r.item_part(cup, Parts26);
         assert!(r.is_block_capability_registered(&ITEMS, &press));
         assert!(r.is_block_capability_registered(&ENERGY, &press));
     }
@@ -93,4 +96,148 @@ fn providers_that_return_their_handler_answer_a_lookup() {
     assert_eq!(size(9, None), Some(27), "the game answers first");
     assert_eq!(size(3, Some(Direction::Up)), Some(5));
     assert_eq!(size(3, None), None);
+}
+
+/// Attached to a block and an item: part methods with the hosts they had, and the flat fields of a placement.
+struct Parts26;
+#[mod_api::horizon_part]
+impl BlockPart for Parts26 {
+    fn neighbor_changed(
+        &self,
+        level: &mut dyn crate::LevelTicksHost,
+        event: &mut crate::NeighborChangedEvent,
+    ) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if level.has_neighbor_signal(pos) {
+            level.schedule_block_tick(pos, event.state.block(), 2);
+        }
+    }
+    fn state_for_placement(
+        &self,
+        _: &dyn crate::LevelHost,
+        event: &mut crate::StateForPlacementEvent,
+    ) -> Option<Option<crate::BlockState>> {
+        let (yaw, pitch) = (event.context.yaw, event.context.pitch);
+        (event.context.sneaking && yaw + pitch > 0.0).then_some(None)
+    }
+}
+#[mod_api::horizon_part]
+impl crate::ItemPart for Parts26 {
+    fn use_animation(&self, _: &dyn crate::ClientHost, event: &mut crate::UseAnimationEvent<'_>) {
+        *event.animation = crate::UseAnimation::Drink;
+    }
+}
+
+/// The game sets a placement's source; the flat fields repeat it, a dispenser's as
+/// `DirectionalPlaceContext.getRotation` gives them.
+#[test]
+fn a_placements_flat_fields_follow_its_source() {
+    use crate::{BlockPos, PlacementContext, PlacementSource};
+    let pos = BlockPos::new(0, 0, 0);
+    let mut context = PlacementContext::new(pos, Direction::Up, None);
+    context.set_source(PlacementSource::Player {
+        yaw: 90.0,
+        pitch: -30.0,
+        sneaking: true,
+    });
+    let flat = |c: &PlacementContext| (c.yaw, c.pitch, c.sneaking);
+    assert_eq!(flat(&context), (90.0, -30.0, true));
+    for (direction, yaw) in [
+        (Direction::South, 0.0),
+        (Direction::West, 90.0),
+        (Direction::North, 180.0),
+        (Direction::East, 270.0),
+        (Direction::Up, -90.0),
+        (Direction::Down, -90.0),
+    ] {
+        let placed = PlacementContext::directional(pos, direction, Direction::Up, None);
+        assert_eq!(flat(&placed), (yaw, 0.0, false));
+    }
+}
+
+/// Written for the last game and this one: both forms of a hook, which do the same.
+struct Both;
+thread_local! {
+    static ASKED: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+fn asked(form: &'static str) {
+    ASKED.with_borrow_mut(|asked| asked.push(form));
+}
+#[mod_api::horizon_part]
+impl crate::ItemPart for Both {
+    fn use_animation(&self, _: &dyn crate::ClientHost, _: &mut crate::UseAnimationEvent<'_>) {
+        asked("old");
+    }
+    fn use_animation_v2(&self, _: &dyn crate::Host, _: &mut crate::UseAnimationV2Event<'_>) {
+        asked("new");
+    }
+}
+#[mod_api::horizon_part]
+impl BlockPart for Both {
+    fn neighbor_changed(
+        &self,
+        _: &mut dyn crate::LevelTicksHost,
+        _: &mut crate::NeighborChangedEvent,
+    ) {
+        asked("old");
+    }
+    fn neighbor_changed_v2(
+        &self,
+        _: &mut dyn crate::LevelWriteHost,
+        _: &mut crate::NeighborChangedV2Event,
+    ) {
+        asked("new");
+    }
+}
+struct BothForms;
+#[mod_api::__subscriptions]
+impl Hooks for BothForms {
+    fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        let cup = r.item_key("old:cup");
+        r.item_part(cup, Both);
+        let press = r.block_key("old:press");
+        r.block_part(press, Both);
+    }
+}
+
+struct OldForm;
+#[mod_api::__subscriptions]
+impl Hooks for OldForm {
+    fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        let mug = r.item_key("old:mug");
+        r.item_part(mug, Parts26);
+    }
+}
+
+/// The game asks a part that has both forms of a hook at the newer one only: at both, what it
+/// does would happen twice. A part with the older form alone still hears it.
+/// So the client-side `use_animation` keeps a server mod out only where the game asks it.
+#[test]
+fn a_part_with_both_forms_of_a_hook_is_asked_once() {
+    use crate::{HookId, UseAnimation};
+    let mods: crate::Mods = vec![
+        ModEntry::new("both", Box::new(BothForms)),
+        ModEntry::new("old", Box::new(OldForm)),
+    ]
+    .into();
+    crate::__private::install(mods.clone());
+    crate::__private::part_tests::install_parts_fixture(&mods).unwrap();
+    let requires = mod_vocab::__private::client_requirement;
+    assert_eq!(requires("both"), None);
+    assert!(requires("old").unwrap().ends_with("the client hook use_animation"));
+    mod_vocab::__private::resolve_items(["old:cup", "old:mug"]).unwrap();
+    mark_game_thread();
+    let ask = |item: &str| {
+        let item = mod_vocab::__private::item_key(item).unwrap();
+        let stack = crate::ItemStack::new(item, 1).unwrap();
+        let mut animation = UseAnimation::None;
+        crate::dispatch_use_animation(&crate::parts::tests::NoHost, &stack, &mut animation);
+        crate::dispatch_use_animation_v2(&crate::parts::tests::NoHost, &stack, &mut animation);
+        (animation, ASKED.take())
+    };
+    assert_eq!(ask("old:cup"), (UseAnimation::None, vec!["new"]));
+    assert_eq!(ask("old:mug"), (UseAnimation::Drink, vec![]));
+    let told = |hook| crate::parts::parts(hook, "test").for_hook(hook).is_some();
+    assert!(!told(HookId::NeighborChanged));
+    assert!(told(HookId::NeighborChangedV2));
 }

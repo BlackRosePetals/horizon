@@ -108,6 +108,10 @@ GUEST_HOOK_ARM = re.compile(
 GUEST_HOOK_CALL = re.compile(r"\blet answer = receiver\.([a-zA-Z0-9_]+)\(")
 HOOK_NAMES = re.compile(r"\bpub fn hook_name\(id: crate::HookId\) -> &'static str \{ match id \{ ([^\n]*) \} \}")
 HOOK_NAME = re.compile(r'crate::HookId::\w+ => "(\w+)",')
+HOOK_DECLARATIONS = "crates/horizon-mod-vocab/src/hooks"
+# A declaration's wire name and the hook it is of.
+HOOK_WIRE = re.compile(r'^        wire = "(\w+)",$(?:(?!^    fn ).)*^    fn (\w+)\(', re.MULTILINE | re.DOTALL)
+HOOK_OWNERS = ("Hooks", "BlockPart", "BlockEntityPart", "ItemPart", "MenuPart", "FluidPart", "EntityPart")
 WIRE_RECORD = re.compile(r"\b__wire_record_(\d+)\b")
 # A guest forwarder's host call: the import's name (with its signature hash) and the generator's position number for it.
 HOST_IMPORT = re.compile(r'host_import!\("([^"]+)", \d+u32')
@@ -726,6 +730,44 @@ def noted_bumped_hooks(base_dir, head_dir, base_root, head_root, base_revision=N
     return named & before & after
 
 
+def hook_wire_names(root):
+    """The hooks of the tree at `root` that wasm mods know by another name (`wire = "..."` in the declaration)."""
+    names = {}
+    for path in sorted((Path(root) / HOOK_DECLARATIONS).glob("*.rs")) if root else ():
+        for wire, name in HOOK_WIRE.findall(path.read_text(encoding="utf-8")):
+            names[name] = wire
+    return names
+
+
+def export_id(owner, name):
+    """An export's id, as `export_id` of the generator's wire/names.rs makes it."""
+    value = 0xcbf29ce484222325
+    for byte in f"{owner}::{name}".encode():
+        value = ((value ^ byte) * 0x100000001b3) & 0xffffffffffffffff
+    return value & 0x3fffffff
+
+
+def guest_wire_by_rust_names(guest, renamed):
+    """The guest wire with the hooks `renamed` (Rust name to wire name) known by their Rust names again. That a wire
+    name moved is the surface report's verdict, which compares every call's hash."""
+    for name, wire in renamed.items():
+        variant = "".join(word[:1].upper() + word[1:] for word in name.split("_"))
+        guest = guest.replace(f'crate::HookId::{variant} => "{wire}",', f'crate::HookId::{variant} => "{name}",')
+
+    def by_rust_name(arm):
+        call = GUEST_HOOK_CALL.search(arm[0]) if GUEST_HOOK_ARM.match(arm[0]) else None
+        if not call or call[1] not in renamed:
+            return arm[0]
+        number, body = arm[0].split(" ", 1)
+        for owner in HOOK_OWNERS:
+            if int(number) == export_id(owner, renamed[call[1]]):
+                return f"{export_id(owner, call[1])} {body}"
+        return arm[0]
+
+    dispatch = max(guest.find(GUEST_DISPATCH), 0)
+    return guest[:dispatch] + GUEST_ARM.sub(by_rust_name, guest[dispatch:])
+
+
 def first_difference(head, base):
     """The first line of `head` that differs from `base`, for the report."""
     for new, old in zip(head.splitlines(), base.splitlines()):
@@ -798,7 +840,9 @@ def explained_additions(base_dir, head_dir, diffs, base_root, head_root, base_re
     explained_bumped = set()
     if GUEST_WIRE in changed:
         base = canonical_guest_wire(read_text(base_dir / GUEST_WIRE, [base_root] if base_root else []))
+        base = guest_wire_by_rust_names(base, hook_wire_names(base_root))
         head = canonical_guest_wire(read_text(head_dir / GUEST_WIRE, [head_root] if head_root else []))
+        head = guest_wire_by_rust_names(head, hook_wire_names(head_root))
         full, base_full = head, base
         head, held_calls = guest_wire_without_held_additions(head, base)
         if head is None:
