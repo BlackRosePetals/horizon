@@ -58,6 +58,7 @@ horizon-client game::region_teleport_tests::the_dragon_fight_goes_on_from_its_la
 horizon-client game::region_teleport_tests::the_dragon_fight_runs_in_the_region_that_holds_the_island_with_no_landing lib daily resources
 horizon-client game::region_teleport_tests::four_regions_make_the_level_wide_spawners_attempts_no_more_often_than_one_level lib daily resources
 horizon-client game::region_teleport_tests::a_map_and_locate_used_from_two_regions_at_once_lose_nothing_and_land_nothing lib daily resources
+horizon-client game::region_teleport_tests::block_entities::a_potion_cloud_in_a_region_expires lib daily resources
 horizon-client game::region_teleport_tests::block_entities::furnaces_set_by_commands_in_regions_smelt_before_and_after_a_restart lib daily resources
 # What a region used to come home for and now does itself (region_landing_tests.rs).
 horizon-client game::region_landing_tests::commands_and_quiet_lines_left_at_a_regions_tick_end_run_in_its_next_ticks_with_no_landing lib daily resources

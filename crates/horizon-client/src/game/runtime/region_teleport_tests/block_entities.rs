@@ -110,3 +110,23 @@ fn furnaces_set_by_commands_in_regions_smelt_before_and_after_a_restart() {
         );
     });
 }
+
+/// A lingering potion's cloud on a region's ground ages there and goes once its time is over.
+#[test]
+#[ignore = "daily"]
+fn a_potion_cloud_in_a_region_expires() {
+    crate::game::region_teleport_tests::on_server_stack(|| {
+        let mut resources = None;
+        let (mut game, bots) = alpha_in_a_region(&mut resources, "region-cloud", true);
+        let y = find(&mut game, "Alpha").unwrap().position[1];
+        bots[0].command(&format!(
+            "summon minecraft:area_effect_cloud 6.5 {y} 6.5 {{Duration:40,WaitTime:10,Radius:2.0f,\
+             potion_contents:{{potion:\"minecraft:poison\"}}}}"
+        ));
+        let clouds = |g: &mut Game<'_>| in_region(g, "Alpha", |w| w.breath_clouds.len());
+        until(&mut game, "the cloud in Alpha's region", 60, |g| {
+            clouds(g) == Some(1)
+        });
+        until(&mut game, "the cloud's end", 60, |g| clouds(g) == Some(0));
+    });
+}

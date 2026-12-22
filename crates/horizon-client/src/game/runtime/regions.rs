@@ -3162,6 +3162,9 @@ impl Game<'_> {
         // Prime sculk trackers before any entity moves this tick, so a listener that arrived between ticks
         // baselines start-of-tick state rather than folding this tick's movement into the baseline.
         self.sculk_prime_if_listening();
+        // The lingering potions' clouds age, dose and expire with the ground they stand on, before its
+        // entities, as in the server's tick (`tick_effects`).
+        self.tick_potion_clouds();
         self.postprocess_chunks()?;
         lap(Phase::Stream);
         steps.lap("region_postprocess");
