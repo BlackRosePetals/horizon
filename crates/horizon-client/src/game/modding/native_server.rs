@@ -6225,7 +6225,6 @@ pub(super) mod fake_action_tests {
     #[test]
     #[ignore = "daily"]
     fn a_viewer_keeps_the_vehicle_menu_a_fake_player_used() {
-        use super::super::minecarts::{CART_KEY_Y, CartKind, Minecart};
         use horizon_client::containers::BlockEntity;
         use horizon_client::lan::menu::Slots;
         super::super::native_entity_refs::tests::with_game(|game| {
