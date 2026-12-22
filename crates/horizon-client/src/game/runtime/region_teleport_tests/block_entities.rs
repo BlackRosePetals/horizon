@@ -21,6 +21,59 @@ fn furnace_line(at: [i32; 3]) -> String {
     )
 }
 
+/// Alpha and Bravo, both operators, each in a region of their own on loaded ground, and a block near each.
+fn on_two_grounds<'a>(
+    resources: &'a mut Option<Arc<Resources>>,
+    folder: &str,
+) -> (Game<'a>, [Bot; 2], [[i32; 3]; 2]) {
+    let (mut game, port) = serve_by_regions(resources, folder, 2);
+    let alpha = join_bot(&mut game, port, "Alpha");
+    let bravo = join_bot(&mut game, port, "Bravo");
+    until(&mut game, "the bots in the world", 120, |g| {
+        find(g, "Alpha").is_some() && find(g, "Bravo").is_some() && bravo.position().is_some()
+    });
+    let hub = &mut game.lan.as_mut().unwrap().hub;
+    for name in ["Alpha", "Bravo"] {
+        hub.ops.insert(offline_uuid(name), 4);
+    }
+    hub.refresh_permissions();
+    let y = find(&mut game, "Alpha").unwrap().position[1];
+    let yi = y.floor() as i32;
+    // Bravo 480 blocks east: two regions (as the merge test).
+    let far = 480.5;
+    game.teleport_to(
+        Target::Guest(guest_conn(&game, "Bravo")),
+        [far, y, 0.5],
+        None,
+        true,
+        false,
+    );
+    until(&mut game, "two regions of the Overworld", 240, |g| {
+        regions_of(g, Dim::Overworld) == 2
+            && region_of_player(g, "Alpha").is_some()
+            && region_of_player(g, "Bravo").is_some()
+            && region_of_player(g, "Alpha") != region_of_player(g, "Bravo")
+    });
+    let (at_a, at_b) = ([2, yi, 2], [482, yi, 2]);
+    until(&mut game, "Bravo's ground in its region", 120, |g| {
+        in_region(g, "Bravo", |w| {
+            w.world.chunks.contains_key(&(at_b[0] >> 4, at_b[2] >> 4))
+        }) == Some(true)
+    });
+    // Alpha's ground too, lit in its region (as the redstone border test waits for its lamp's
+    // ground): under load its chunk can still be coming up when Bravo's is ready, and a
+    // `/setblock` into an unloaded chunk fails with `argument.pos.unloaded`.
+    until(&mut game, "Alpha's ground in its region", 120, |g| {
+        in_region(g, "Alpha", |w| {
+            w.world
+                .chunks
+                .get(&(at_a[0] >> 4, at_a[2] >> 4))
+                .is_some_and(|c| c.lit)
+        }) == Some(true)
+    });
+    (game, [alpha, bravo], [at_a, at_b])
+}
+
 /// A furnace set by `/setblock` with raw iron and coal in each of two regions smelts there, and once the server
 /// stops and the world opens again, both go on smelting.
 #[test]
@@ -29,51 +82,7 @@ fn furnaces_set_by_commands_in_regions_smelt_before_and_after_a_restart() {
     crate::game::region_teleport_tests::on_server_stack(|| {
         let folder = "region-furnaces";
         let mut resources = None;
-        let (mut game, port) = serve_by_regions(&mut resources, folder, 2);
-        let alpha = join_bot(&mut game, port, "Alpha");
-        let bravo = join_bot(&mut game, port, "Bravo");
-        until(&mut game, "the bots in the world", 120, |g| {
-            find(g, "Alpha").is_some() && find(g, "Bravo").is_some() && bravo.position().is_some()
-        });
-        let hub = &mut game.lan.as_mut().unwrap().hub;
-        for name in ["Alpha", "Bravo"] {
-            hub.ops.insert(offline_uuid(name), 4);
-        }
-        hub.refresh_permissions();
-        let y = find(&mut game, "Alpha").unwrap().position[1];
-        let yi = y.floor() as i32;
-        // Bravo 480 blocks east: two regions (as the merge test).
-        let far = 480.5;
-        game.teleport_to(
-            Target::Guest(guest_conn(&game, "Bravo")),
-            [far, y, 0.5],
-            None,
-            true,
-            false,
-        );
-        until(&mut game, "two regions of the Overworld", 240, |g| {
-            regions_of(g, Dim::Overworld) == 2
-                && region_of_player(g, "Alpha").is_some()
-                && region_of_player(g, "Bravo").is_some()
-                && region_of_player(g, "Alpha") != region_of_player(g, "Bravo")
-        });
-        let (at_a, at_b) = ([2, yi, 2], [482, yi, 2]);
-        until(&mut game, "Bravo's ground in its region", 120, |g| {
-            in_region(g, "Bravo", |w| {
-                w.world.chunks.contains_key(&(at_b[0] >> 4, at_b[2] >> 4))
-            }) == Some(true)
-        });
-        // Alpha's ground too, lit in its region (as the redstone border test waits for its lamp's
-        // ground): under load its chunk can still be coming up when Bravo's is ready, and a
-        // `/setblock` into an unloaded chunk fails with `argument.pos.unloaded`.
-        until(&mut game, "Alpha's ground in its region", 120, |g| {
-            in_region(g, "Alpha", |w| {
-                w.world
-                    .chunks
-                    .get(&(at_a[0] >> 4, at_a[2] >> 4))
-                    .is_some_and(|c| c.lit)
-            }) == Some(true)
-        });
+        let (mut game, [alpha, bravo], [at_a, at_b]) = on_two_grounds(&mut resources, folder);
         alpha.command(&furnace_line(at_a));
         bravo.command(&furnace_line(at_b));
         until(&mut game, "an ingot in each region's furnace", 120, |g| {
@@ -117,10 +126,10 @@ fn furnaces_set_by_commands_in_regions_smelt_before_and_after_a_restart() {
 fn a_potion_cloud_in_a_region_expires() {
     crate::game::region_teleport_tests::on_server_stack(|| {
         let mut resources = None;
-        let (mut game, bots) = alpha_in_a_region(&mut resources, "region-cloud", true);
-        let y = find(&mut game, "Alpha").unwrap().position[1];
-        bots[0].command(&format!(
-            "summon minecraft:area_effect_cloud 6.5 {y} 6.5 {{Duration:40,WaitTime:10,Radius:2.0f,\
+        let (mut game, [alpha, _bravo], [[x, y, z], _]) =
+            on_two_grounds(&mut resources, "region-cloud");
+        alpha.command(&format!(
+            "summon minecraft:area_effect_cloud {x} {y} {z} {{Duration:40,WaitTime:10,Radius:2.0f,\
              potion_contents:{{potion:\"minecraft:poison\"}}}}"
         ));
         let clouds = |g: &mut Game<'_>| in_region(g, "Alpha", |w| w.breath_clouds.len());
