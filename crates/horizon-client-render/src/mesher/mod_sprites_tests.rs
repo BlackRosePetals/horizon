@@ -13,7 +13,6 @@ use mod_api::{
 };
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CASING: u32 = 1;
@@ -22,13 +21,6 @@ const OTHER: u32 = 2;
 const SHEET: u16 = 9;
 const CASING_SPRITE: &str = "fixture:block/casing";
 const SHEET_SPRITE: &str = "fixture:block/casing_connected";
-
-struct Scratch(PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// Metadata that reads nothing: the pickers below compare states only.
 struct NoMetadata;
@@ -64,7 +56,7 @@ impl BlockMetadata for NoMetadata {
 }
 
 struct World {
-    _scratch: Scratch,
+    scratch: tempfile::TempDir,
     assets: Assets,
     render: RenderAssets,
     tables: MeshTables,
@@ -84,14 +76,8 @@ fn world() -> World {
 /// [`world`], with a pack's connected-texture rule that draws every face of a casing with a tile
 /// of its own when `ctm`: the layer [`World::ctm_tile`].
 fn world_with(ctm: bool) -> World {
-    let path = std::env::temp_dir().join(format!(
-        "face-sprites-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path();
     let write = |name: &str, value: serde_json::Value| {
         let file = path.join(name);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -156,10 +142,10 @@ fn world_with(ctm: bool) -> World {
             .unwrap();
     }
     let mut sprites = crate::sprites::Sprites::new(
-        horizon_assets::resource_source::ResourceSource::directory(path.clone()),
+        horizon_assets::resource_source::ResourceSource::directory(path.to_owned()),
     );
     let catalog = crate::models::StateModels::from_facts(
-        &horizon_assets::resource_source::ResourceSource::directory(path.clone()),
+        &horizon_assets::resource_source::ResourceSource::directory(path.to_owned()),
         registry,
         &["fixture:casing", "fixture:other"],
         &mut sprites,
@@ -168,7 +154,7 @@ fn world_with(ctm: bool) -> World {
     .unwrap();
     let casing = sprites.layers[CASING_SPRITE] as u16;
     assert_ne!(casing, SHEET);
-    let source = horizon_assets::resource_source::ResourceSource::directory(path.clone());
+    let source = horizon_assets::resource_source::ResourceSource::directory(path.to_owned());
     let connected = crate::connected::ConnectedTextures::load(
         &source,
         horizon_optifine::ctm::load(&source),
@@ -270,11 +256,11 @@ fn world_with(ctm: bool) -> World {
         json!({"temperature":0.5,"downfall":0.5,"effects":{"water_color":4159204}}),
     );
     let biomes = Biomes::load(&horizon_assets::resource_source::ResourceRoot::directory(
-        path.clone(),
+        path.to_owned(),
     ))
     .unwrap();
     World {
-        _scratch: Scratch(path),
+        scratch,
         assets,
         render,
         tables,
@@ -559,7 +545,7 @@ fn a_panicking_picker_is_asked_no_more() {
 #[test]
 fn a_resource_load_places_a_pickers_sprites_apart() {
     let world = world();
-    let path = world._scratch.0.clone();
+    let path = world.scratch.path().to_path_buf();
     let textures = path.join("assets/fixture/textures/block");
     let vanilla = path.join("assets/minecraft/textures/block");
     std::fs::create_dir_all(&vanilla).unwrap();
