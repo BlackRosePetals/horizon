@@ -9,8 +9,8 @@ fn run_refuses_code_mods_without_building() {
     let _ = std::fs::remove_dir_all(&dir);
     let project = dir.join("machine");
     let executable = env!("CARGO_BIN_EXE_cargo-horizon-mod");
-    // An empty folder as the SDK base: `new` writes the project, then names the SDK it could not
-    // fetch, and nothing reaches the network.
+    // An empty folder as the SDK base: `new` names the SDK it could not read and writes nothing,
+    // and nothing reaches the network.
     let no_sdk = dir.join("no-sdk");
     std::fs::create_dir_all(&no_sdk).unwrap();
     let created = Command::new(executable)
@@ -30,8 +30,31 @@ fn run_refuses_code_mods_without_building() {
         String::from_utf8_lossy(&created.stderr).contains("SHA256SUMS"),
         "{created:?}"
     );
-    assert!(project.join("Cargo.toml").is_file());
-    assert!(!project.join("target").exists());
+    assert!(!project.exists());
+
+    // A clone of a mod whose SDK is gone.
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    let pin = "0123456789abcdef0123456789abcdef01234567";
+    for (file, text) in [
+        (
+            "horizon-mod.toml",
+            format!(
+                "id = 'machine'\nname = 'Machine'\nversion = '0.1.0'\napi = '0.2'\n\
+                 capabilities = ['registries']\n\
+                 [native]\ngame = '26.3'\nhorizon = '{pin}'\nmixins = '{pin}'\n"
+            ),
+        ),
+        (
+            "Cargo.toml",
+            "[package]\nname = 'mod-machine'\nversion = '0.1.0'\nedition = '2024'\n\
+             [dependencies]\n\
+             horizon-mod-api = { path = '.horizon/sdk/api/crates/horizon-mod-api' }\n"
+                .into(),
+        ),
+        ("src/lib.rs", String::new()),
+    ] {
+        std::fs::write(project.join(file), text).unwrap();
+    }
 
     let attempted = Command::new(executable)
         .current_dir(&project)

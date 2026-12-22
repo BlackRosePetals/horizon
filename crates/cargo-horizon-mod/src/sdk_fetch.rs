@@ -381,37 +381,51 @@ pub(crate) fn pin(project: &Path) -> Result<String, String> {
     Ok(build)
 }
 
-/// Pins the project at `project` to `build`, a full sha, and drops the SDK of the old pin: the
-/// next command fetches the new one.
+/// Pins the wasm mod at `project` to `build`, a full sha, in its `Cargo.toml`, and drops the old
+/// pin's SDK.
 pub(crate) fn repin(project: &Path, build: &str) -> Result<(), String> {
+    let path = project.join("Cargo.toml");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let item = &mut doc["package"]["metadata"]["horizon"]["sdk"];
     // The pin's own comment and spacing stay: only its value changes.
-    let edit = |name: &str, pin: &dyn Fn(&mut toml_edit::DocumentMut) -> &mut toml_edit::Item| {
-        let path = project.join(name);
-        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut doc: toml_edit::DocumentMut = text
-            .parse()
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let item = pin(&mut doc);
-        match item.as_value_mut() {
-            Some(value) => crate::internals::set_string(value, build),
-            None => *item = toml_edit::value(build),
-        }
-        fs::write(&path, doc.to_string()).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let manifest = Manifest::parse(
-        &fs::read_to_string(project.join(MANIFEST)).map_err(|e| format!("{MANIFEST}: {e}"))?,
-    )?;
-    if manifest.native.is_some() {
-        edit(MANIFEST, &|doc| &mut doc["native"]["horizon"])?;
-    } else {
-        edit("Cargo.toml", &|doc| {
-            &mut doc["package"]["metadata"]["horizon"]["sdk"]
-        })?;
+    match item.as_value_mut() {
+        Some(value) => crate::internals::set_string(value, build),
+        None => *item = toml_edit::value(build),
     }
+    crate::internals::atomic_write_manifest(&path, doc.to_string())?;
+    drop_sdk(project)
+}
+
+/// Drops the SDK of the project's old pin: the next command fetches the new one.
+pub(crate) fn drop_sdk(project: &Path) -> Result<(), String> {
     match fs::remove_dir_all(project.join(DIR)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{DIR}: {e}")),
         _ => Ok(()),
     }
+}
+
+/// The verified index of the SDK of the build `text` names ([`resolve`]): what a new mod's pins
+/// come from. Only `sdk.json` is read, and nothing is kept.
+pub(crate) fn release_index(text: &str) -> Result<Index, String> {
+    let base = Base::from_env();
+    let trust = Trust::read(&base, !horizon_mod_package::manifest::revision(text))?;
+    release_index_from(&base, &trust, text)
+}
+
+fn release_index_from(base: &Base, trust: &Trust, text: &str) -> Result<Index, String> {
+    let build = resolve(base, trust, text)?;
+    let trust = trust.refreshed_if_missing(base, &build)?;
+    Ok(verified_index(base, &trust, &build)?.1)
+}
+
+/// The index a fetch verified and left in `sdk`'s folder.
+pub(crate) fn index_of(sdk: &PinnedSdk) -> Result<Index, String> {
+    let path = sdk.dir.join(sdk::INDEX);
+    let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Index::read(&bytes, &sdk.build).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The build id `text` names: a full sha as written; `nightly` or `nightly-<date>` through the newest
@@ -1174,21 +1188,15 @@ fn fresh(
     fetched
 }
 
-/// `build`'s SDK verified into the empty folder `dir`, stamped last: its index and the verified
-/// surface bytes (read no larger than the size that index lists). `missing` when every host
-/// answered it has no such release: no `sdk.json` where the releases list pins one, else no
-/// `SHA256SUMS` to fetch it by name.
-fn fetch_into(
-    base: &Base,
-    trust: &Trust,
-    build: &str,
-    dir: &Path,
-    api: bool,
-) -> Result<(Index, Vec<u8>), Unread> {
+/// An SDK's `sdk.json`, its parsed index, and for an SDK the releases list doesn't pin, the
+/// `SHA256SUMS` and signature that vouch for it.
+type VerifiedIndex = (Vec<u8>, Index, Option<(Vec<u8>, Vec<u8>)>);
+
+/// `build`'s verified `sdk.json`, from the first host with a copy that checks.
+fn verified_index(base: &Base, trust: &Trust, build: &str) -> Result<VerifiedIndex, Unread> {
     let tag = format!("sdk-{build}");
-    let hosts = base.hosts(trust);
     let listed = trust.list.as_ref().and_then(|list| list.tag(&tag));
-    let (bytes, index, proof) = first_of_release(&hosts, |host| {
+    first_of_release(&base.hosts(trust), |host| {
         let (bytes, proof) = match listed {
             Some(entry) => {
                 let pin = entry.file(sdk::INDEX).ok_or_else(|| {
@@ -1203,7 +1211,24 @@ fn fetch_into(
         };
         let index = Index::read(&bytes, build).map_err(|e| format!("{tag}: {e}"))?;
         Ok((bytes, index, proof))
-    })?;
+    })
+}
+
+/// `build`'s SDK verified into the empty folder `dir`, stamped last: its index and the verified
+/// surface bytes (read no larger than the size that index lists). `missing` when every host
+/// answered it has no such release: no `sdk.json` where the releases list pins one, else no
+/// `SHA256SUMS` to fetch it by name.
+fn fetch_into(
+    base: &Base,
+    trust: &Trust,
+    build: &str,
+    dir: &Path,
+    api: bool,
+) -> Result<(Index, Vec<u8>), Unread> {
+    let tag = format!("sdk-{build}");
+    let hosts = base.hosts(trust);
+    let listed = trust.list.as_ref().and_then(|list| list.tag(&tag));
+    let (bytes, index, proof) = verified_index(base, trust, build)?;
     agrees(listed, &index, SURFACE)?;
     let surface = first(&hosts, |host| {
         let size = index

@@ -7,7 +7,7 @@ use crate::uses_table::{self, Scanned, surface_of};
 use horizon_mod_package::{
     Manifest, Package,
     manifest::{self, MANIFEST, MAX_USES, WasmImports},
-    sdk::{self, ChangeNote, Index},
+    sdk::ChangeNote,
 };
 use mod_surface::child::ChildEntry;
 use mod_surface::uses::{Change, Fit, USES_FILE, UsesTable, fits_with_game};
@@ -529,10 +529,7 @@ pub(crate) fn update_report(
 /// The change notes `sdk`'s `sdk.json` carries (`surface.notes`): those of the changes since the
 /// SDK published before it. The fetch verified the file.
 fn build_notes(sdk: &PinnedSdk) -> Result<Vec<ChangeNote>, String> {
-    let path = sdk.dir.join(sdk::INDEX);
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let index = Index::read(&bytes, &sdk.build).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(index.surface.notes)
+    Ok(crate::sdk_fetch::index_of(sdk)?.surface.notes)
 }
 
 /// Each changed id's `migrate` line from `notes`; a note without one adds nothing.
