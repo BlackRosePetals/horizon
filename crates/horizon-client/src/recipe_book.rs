@@ -530,8 +530,6 @@ impl Book {
             entries,
             placements,
             order,
-            server_requirements: HashMap::new(),
-            server_groups: HashMap::new(),
             ..Default::default()
         }
     }
