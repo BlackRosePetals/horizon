@@ -747,3 +747,4 @@ horizon_client_lib::lan::hub::Hub::send_player_list  kind=method  #25381
 horizon_client_lib::lan::hub::Hub::sync_hidden  kind=method  #25381
 horizon_client_lib::lan::hub::Hub::sync_hidden_far  kind=method  #25381
 horizon_client_lib::lan::hub::Hub::tab_hidden_scratch  kind=field  #25381
+horizon_client::game::native_hooks::OpenNativeScreen::player_equipment  kind=field  #27003

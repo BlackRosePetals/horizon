@@ -77,7 +77,62 @@ mod tests {
             r.block_container(&machine, Default::default());
             r.block_container(&chest, Default::default());
             r.block_container_keeps_contents(&machine);
+            r.block_container_facing(&machine, "facing");
+            r.block_energy_facing(&chest, "axis");
         }
+    }
+
+    /// Declares a container and an energy buffer for one block, turned with the named property.
+    struct Storage(&'static str, i32);
+    #[mod_api::__subscriptions]
+    impl Hooks for Storage {
+        fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+            let shared = r.block_key("shared:machine");
+            let container = crate::ModContainer {
+                slots: self.1 as usize,
+                ..Default::default()
+            };
+            r.block_container(&shared, container);
+            let energy = crate::ModEnergyBuffer {
+                capacity: self.1,
+                ..Default::default()
+            };
+            r.block_energy(&shared, energy);
+            if !self.0.is_empty() {
+                r.block_container_facing(&shared, self.0);
+                r.block_energy_facing(&shared, self.0);
+            }
+        }
+    }
+
+    #[test]
+    fn faces_turn_with_the_property_of_the_mod_whose_storage_the_block_has() {
+        let mods: crate::Mods = vec![
+            ModEntry::new("fixed", Box::new(Storage("", 1))),
+            ModEntry::new("turned", Box::new(Storage("facing", 2))),
+            ModEntry::new("other", Box::new(Storage("axis", 3))),
+        ]
+        .into();
+        crate::__private::install(mods.clone());
+        crate::__private::part_tests::install_parts_fixture(&mods).unwrap();
+        use mod_vocab::__private::parts_installation as installed;
+        let now = || {
+            let block = "shared:machine";
+            (
+                installed::block_container(block).unwrap().slots,
+                installed::block_container_facing(block),
+                installed::block_energy(block).unwrap().capacity,
+                installed::block_energy_facing(block),
+            )
+        };
+        // The first mod's storage has fixed faces: the second mod's property isn't for them.
+        assert_eq!(now(), (1, None, 1, None));
+        assert!(crate::__private::set_mod_enabled("fixed", false));
+        let facing = Some("facing".to_owned());
+        assert_eq!(now(), (2, facing.clone(), 2, facing));
+        assert!(crate::__private::set_mod_enabled("turned", false));
+        let axis = Some("axis".to_owned());
+        assert_eq!(now(), (3, axis.clone(), 3, axis));
     }
 
     #[test]
@@ -87,12 +142,20 @@ mod tests {
         crate::__private::install(mods.clone());
         crate::__private::part_tests::install_parts_fixture(&mods).unwrap();
         let keeps = mod_vocab::__private::parts_installation::block_container_keeps_contents;
+        let facing = mod_vocab::__private::parts_installation::block_container_facing;
+        let energy_facing = mod_vocab::__private::parts_installation::block_energy_facing;
+        assert_eq!(facing("keeper:machine").as_deref(), Some("facing"));
+        assert_eq!(facing("keeper:chest"), None);
+        // Each storage of a block has its own.
+        assert_eq!(energy_facing("keeper:machine"), None);
+        assert_eq!(energy_facing("keeper:chest").as_deref(), Some("axis"));
         // Only the block the mod named keeps its stacks; its other container scatters.
         assert!(keeps("keeper:machine"));
         assert!(!keeps("keeper:chest"));
         // A switched-off mod keeps nothing: the game scatters the stacks again.
         assert!(crate::__private::set_mod_enabled("keeper", false));
         assert!(!keeps("keeper:machine"));
+        assert_eq!(facing("keeper:machine"), None);
         assert!(crate::__private::set_mod_enabled("keeper", true));
         assert!(keeps("keeper:machine"));
     }

@@ -439,6 +439,12 @@ fn storage_slot_backing_resolves_custom_handlers_and_item_places() {
         fn block_container_keeps_contents(&self, _: &str) -> bool {
             false
         }
+        fn block_container_facing(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn block_energy_facing(&self, _: &str) -> Option<String> {
+            None
+        }
         fn item_container_provider(
             &self,
             _: &str,

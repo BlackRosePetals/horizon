@@ -1,5 +1,8 @@
 //! Load-owned type bindings for the game's default providers.
 use super::*;
+#[cfg(test)]
+#[path = "default_capabilities/old_source_tests.rs"]
+mod old_source_tests;
 
 impl PartRegistrar {
     fn resolve_mod_block(&mut self, block: &crate::BlockKey) -> Option<String> {
@@ -39,6 +42,26 @@ impl PartRegistrar {
             .or_default()
             .push((self.mod_index, declaration));
     }
+
+    /// Names the property the faces of this mod's last declaration in `storages` turn with.
+    fn storage_facing<P>(
+        &mut self,
+        block: &crate::BlockKey,
+        property: &str,
+        storages: fn(&Parts) -> &HashMap<Box<str>, Vec<(usize, P)>>,
+        table: fn(&mut Parts) -> &mut HashMap<Box<str>, Vec<(usize, StorageFacing)>>,
+    ) {
+        let Some(id) = self.resolve_mod_block(block) else {
+            return;
+        };
+        let storage = storages(&self.parts)
+            .get(id.as_str())
+            .and_then(|made| made.iter().rposition(|(owner, _)| *owner == self.mod_index));
+        table(&mut self.parts)
+            .entry(id.into())
+            .or_default()
+            .push((self.mod_index, (storage, property.to_owned())));
+    }
 }
 
 impl DefaultCapabilitiesRegistrar for PartRegistrar {
@@ -69,6 +92,22 @@ impl DefaultCapabilitiesRegistrar for PartRegistrar {
     }
     fn block_container_keeps_contents(&mut self, block: &crate::BlockKey) {
         self.default_block(block, (), |parts| &mut parts.kept_block_containers);
+    }
+    fn block_container_facing(&mut self, block: &crate::BlockKey, property: &str) {
+        self.storage_facing(
+            block,
+            property,
+            |parts| &parts.default_block_containers,
+            |parts| &mut parts.block_container_facings,
+        );
+    }
+    fn block_energy_facing(&mut self, block: &crate::BlockKey, property: &str) {
+        self.storage_facing(
+            block,
+            property,
+            |parts| &parts.default_block_energy,
+            |parts| &mut parts.block_energy_facings,
+        );
     }
     fn register_item_container(
         &mut self,

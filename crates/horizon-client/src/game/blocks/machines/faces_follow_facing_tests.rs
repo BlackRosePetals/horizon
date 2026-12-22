@@ -27,8 +27,10 @@ use mod_api::{
 use std::sync::Arc;
 
 const MACHINE: &str = "faces_test:machine";
-/// Declares `facing: "facing"` but has no such property: its tables stay, unturned.
+/// Turns with `facing` but has no such property: its tables stay, unturned.
 const UNTURNABLE: &str = "faces_test:unturnable";
+/// Has a `facing`, but only its item slots turn with it: energy and tanks stay fixed.
+const SLOTS_ONLY: &str = "faces_test:slots_only";
 const SIDES: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
 
 /// Front on north (slot/tank 0, energy in), back on south (1, energy out), top on up (2).
@@ -40,26 +42,43 @@ fn north_table<T: Default + Clone>(front: T, back: T, top: T) -> [T; 6] {
     table
 }
 
-/// The machine's state facing `facing`.
-fn machine_facing(registry: &horizon_world::registry::BlockRegistry, facing: &str) -> u32 {
+/// A face table with these sides set.
+fn table_of<T: Default + Clone>(sides: &[(Direction, T)]) -> [T; 6] {
+    let mut table: [T; 6] = Default::default();
+    for (side, value) in sides {
+        table[*side as usize] = value.clone();
+    }
+    table
+}
+
+/// `block`'s state facing `facing`.
+fn state_facing(
+    registry: &horizon_world::registry::BlockRegistry,
+    block: &str,
+    facing: &str,
+) -> u32 {
     (0..registry.len() as u32)
         .find(|&i| {
             registry
                 .state(horizon_world::registry::BlockStateId(i))
                 .is_some_and(|s| {
-                    s.name == MACHINE && s.properties.get("facing").map(String::as_str) == Some(facing)
+                    s.name == block && s.properties.get("facing").map(String::as_str) == Some(facing)
                 })
         })
-        .unwrap_or_else(|| panic!("no {MACHINE} state facing {facing}"))
+        .unwrap_or_else(|| panic!("no {block} state facing {facing}"))
 }
 
 struct Machine;
 #[mod_api::__subscriptions]
 impl Hooks for Machine {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
-        r.block_entity_type("machine").blocks(&[MACHINE, UNTURNABLE]).build();
-        for block in [MACHINE, UNTURNABLE] {
+        r.block_entity_type("machine").blocks(&[MACHINE, UNTURNABLE, SLOTS_ONLY]).build();
+        for block in [MACHINE, UNTURNABLE, SLOTS_ONLY] {
             let key = r.block_key(block);
+            r.block_container_facing(&key, "facing");
+            if block != SLOTS_ONLY {
+                r.block_energy_facing(&key, "facing");
+            }
             r.block_container(
                 &key,
                 ModContainer {
@@ -68,7 +87,6 @@ impl Hooks for Machine {
                     inputs: vec![0, 2],
                     outputs: vec![1],
                     menu: None,
-                    facing: Some("facing".into()),
                 },
             );
             let mut tanks = ModFluidTanks::default();
@@ -76,7 +94,7 @@ impl Hooks for Machine {
             tanks.faces = north_table(vec![0], vec![1], vec![2]);
             tanks.inputs = vec![0, 1, 2];
             tanks.outputs = vec![0, 1, 2];
-            tanks.facing = Some("facing".into());
+            tanks.facing = (block != SLOTS_ONLY).then(|| "facing".into());
             r.block_fluids(&key, tanks);
             r.block_energy(
                 &key,
@@ -86,21 +104,22 @@ impl Hooks for Machine {
                     max_extract: 100,
                     insert_faces: north_table(true, false, false),
                     extract_faces: north_table(false, true, false),
-                    facing: Some("facing".into()),
                 },
             );
         }
     }
     fn blocks(&self, _: &RegistrationContext, event: &mut BlocksEvent<'_>) {
-        let mut machine = mod_api::Block::new(MACHINE, "minecraft:stone");
-        machine.state_properties.insert(
-            "facing".into(),
-            BlockStateProperty::Enum {
-                values: SIDES.map(String::from).to_vec(),
-            },
-        );
-        machine.default_state.insert("facing".into(), "north".into());
-        event.blocks.push(machine);
+        for name in [MACHINE, SLOTS_ONLY] {
+            let mut machine = mod_api::Block::new(name, "minecraft:stone");
+            machine.state_properties.insert(
+                "facing".into(),
+                BlockStateProperty::Enum {
+                    values: SIDES.map(String::from).to_vec(),
+                },
+            );
+            machine.default_state.insert("facing".into(), "north".into());
+            event.blocks.push(machine);
+        }
         event
             .blocks
             .push(mod_api::Block::new(UNTURNABLE, "minecraft:stone"));
@@ -141,7 +160,7 @@ fn a_mod_blocks_faces_turn_with_its_facing_and_an_unturnable_one_keeps_them_fixe
                 ("down", Down, Up, North),
             ];
             for (facing, front, back, top) in expected {
-                let state = machine_facing(registry, facing);
+                let state = state_facing(registry, MACHINE, facing);
                 let c = containers.get(&state).expect("the machine's slots");
                 let f = fluids.get(&state).expect("the machine's tanks");
                 let e = energy.get(&state).expect("the machine's energy");
@@ -179,6 +198,17 @@ fn a_mod_blocks_faces_turn_with_its_facing_and_an_unturnable_one_keeps_them_fixe
                 assert_eq!(e.extract_faces[side as usize], extracts, "energy out, {at}");
             }
 
+            // Only the slots turn: facing east, slot 0 is reached from the east, while energy still
+            // goes in from the north and tank 0 is still there.
+            let state = state_facing(registry, SLOTS_ONLY, "east");
+            let c = containers.get(&state).expect("the slots-only block's slots");
+            let f = fluids.get(&state).expect("the slots-only block's tanks");
+            let e = energy.get(&state).expect("the slots-only block's energy");
+            assert_eq!(c.faces, table_of(&[(East, vec![0]), (West, vec![1]), (Up, vec![2])]));
+            assert_eq!(f.faces, table_of(&[(North, vec![0]), (South, vec![1]), (Up, vec![2])]));
+            assert_eq!(e.insert_faces, table_of(&[(North, true)]));
+            assert_eq!(e.extract_faces, table_of(&[(South, true)]));
+
             // Through the game's FLUIDS capability: a machine facing east is filled at its front
             // from the east, into tank 0, and the back (west) reaches tank 1.
             game.options.dedicated = Some(Vec::new());
@@ -187,7 +217,7 @@ fn a_mod_blocks_faces_turn_with_its_facing_and_an_unturnable_one_keeps_them_fixe
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.world.block_entities.set_mod_fluids(fluids);
             let level = game.level("minecraft:overworld").unwrap();
-            let east = horizon_world::registry::BlockStateId(machine_facing(registry, "east"));
+            let east = horizon_world::registry::BlockStateId(state_facing(registry, MACHINE, "east"));
             let pos = [0, 64, 0];
             assert_eq!(
                 game.level_set_block(level, pos, east, BlockUpdateFlags::NEIGHBORS),

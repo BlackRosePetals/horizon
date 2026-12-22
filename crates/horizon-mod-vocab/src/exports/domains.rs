@@ -8,6 +8,9 @@ pub mod item;
 pub mod permission;
 pub mod runtime;
 pub mod text;
+// Outside `wire`, whose whole text every call's identity covers.
+#[allow(missing_docs)]
+pub(crate) mod published_forms;
 pub mod wire;
 pub mod world;
 pub use backend::{

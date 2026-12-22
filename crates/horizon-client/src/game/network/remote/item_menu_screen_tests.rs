@@ -54,14 +54,8 @@ impl MenuPart for Storage {
             width: 196.0,
             height: 154.0,
             slots: vec![
-                Some(mod_api::ScreenSlot {
-                    position: [29.0, 20.0],
-                    no_item_icon: None,
-                }),
-                Some(mod_api::ScreenSlot {
-                    position: [80.0, 30.0],
-                    no_item_icon: None,
-                }),
+                Some([29.0, 20.0]),
+                Some([80.0, 30.0]),
             ],
             inventory_x: 18.0,
             inventory_y: 72.0,
@@ -103,11 +97,10 @@ impl BlockEntityPart for Machine {
             width: 176.0,
             height: 165.0,
             slots: vec![
-                Some(mod_api::ScreenSlot {
-                    position: [35.0, 41.0],
-                    no_item_icon: BAD_ICON.get().then(|| "packtest:missing".into()),
-                }),
+                Some([35.0, 41.0]),
                 None,
+                // Its declared icon is missing, which counts once the slot is shown.
+                BAD_ICON.get().then_some([53.0, 41.0]),
             ],
             inventory_x: 8.0,
             inventory_y: 83.0,
@@ -152,6 +145,8 @@ impl Hooks for TestMod {
         let item = registrar.item_key("minecraft:shulker_box");
         registrar.item_container(&item, |_: &dyn Host| Some(2));
         registrar.menu_part(MENU, Storage);
+        let extras = mod_api::ScreenExtras::new().slot_icon(2, "packtest:missing");
+        registrar.menu_screen_extras(MENU, extras);
     }
 
     fn blocks(&self, _: &RegistrationContext, event: &mut mod_api::BlocksEvent<'_>) {

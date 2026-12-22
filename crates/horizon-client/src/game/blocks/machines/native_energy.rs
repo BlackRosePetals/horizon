@@ -147,7 +147,6 @@ mod tests {
             max_extract,
             insert_faces: [true; 6],
             extract_faces: [true; 6],
-            facing: None,
         }
     }
 

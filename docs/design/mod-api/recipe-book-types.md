@@ -232,14 +232,8 @@ let screen = mod_api::Screen {
     width: 176.0,
     height: 166.0,
     slots: vec![
-        Some(mod_api::ScreenSlot {
-            position: [44.0, 35.0],
-            no_item_icon: None,
-        }),
-        Some(mod_api::ScreenSlot {
-            position: [116.0, 35.0],
-            no_item_icon: None,
-        }),
+        Some([44.0, 35.0]),
+        Some([116.0, 35.0]),
     ],
     inventory_x: 8.0,
     inventory_y: 84.0,

@@ -208,23 +208,16 @@ impl std::ops::DerefMut for ModBlockEntity {
 /// from (`canTakeItemThroughFace`); and the vanilla menu that shows its
 /// slots when the block is used, if any (`MOD_MENUS`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-// exhaustive: the game builds it with a literal; mods only read it
+// exhaustive: mods build it with a literal, most without `..Default::default()`, so a new field
+// breaks them all: give it a call of its own, as `block_container_facing` is
 #[derive(horizon_mod_api_macros::Wire)]
+#[wire(via = crate::wire::published::ModContainer)]
 pub struct ModContainer {
     pub slots: usize,
     pub faces: [Vec<usize>; 6],
     pub inputs: Vec<usize>,
     pub outputs: Vec<usize>,
     pub menu: Option<String>,
-    /// The block-state property `faces` turn with (`facing`, `horizontal_facing`, a mod's own
-    /// direction-valued property), or none for faces fixed to the world. When set, the faces
-    /// are written for the block facing north, the reference blockstate model rotations use,
-    /// and each state reads them turned as its model would be: `east`, `south` and `west` by
-    /// `y` 90, 180 and 270, `up` and `down` by `x` 270 and 90 (vanilla's observer). A property
-    /// the block's states don't all have, or with a value that isn't a direction, keeps the
-    /// declaration with its faces fixed to the world, with a warning.
-    #[wire(since = 3, absent = None)]
-    pub facing: Option<String>,
 }
 
 impl ModContainer {
@@ -276,8 +269,10 @@ pub struct ModFluidTanks {
 /// The amount is not here: it lives in the entity's saved compound, under
 /// `energy`, so it survives restarts and the block's own tick reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-// exhaustive: the game builds it with a literal; mods only read it
+// exhaustive: mods build it with a literal, most without `..Default::default()`, so a new field
+// breaks them all: give it a call of its own, as `block_energy_facing` is
 #[derive(horizon_mod_api_macros::Wire)]
+#[wire(via = crate::wire::published::ModEnergyBuffer)]
 pub struct ModEnergyBuffer {
     pub capacity: i32,
     /// The most one insert moves; 0 takes none.
@@ -288,16 +283,6 @@ pub struct ModEnergyBuffer {
     pub insert_faces: [bool; 6],
     /// The faces a drain may leave by.
     pub extract_faces: [bool; 6],
-    /// The block-state property `insert_faces` and `extract_faces` turn with (`facing`,
-    /// `horizontal_facing`, a mod's own direction-valued property), or none for faces fixed
-    /// to the world. When set, they are written for the block facing north, the reference
-    /// blockstate model rotations use, and each state reads them turned as its model would
-    /// be: `east`, `south` and `west` by `y` 90, 180 and 270, `up` and `down` by `x` 270 and
-    /// 90 (vanilla's observer). A property the block's states don't all have, or with a value
-    /// that isn't a direction, keeps the declaration with its faces fixed to the world, with a
-    /// warning.
-    #[wire(since = 3, absent = None)]
-    pub facing: Option<String>,
 }
 
 #[cfg(test)]

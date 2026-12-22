@@ -158,6 +158,11 @@ pub trait MenusRegistrar {
         layout: crate::RecipeBookLayout,
         screen: crate::Screen,
     ) -> Result<(), String>;
+    /// Declare what the screens of this mod's menu type `menu` show beside their
+    /// [`crate::Screen`]: empty-slot icons and the player's equipment slots. It holds for the
+    /// menu's block screens, `menu_screen` and its recipe book's screen alike. A menu another mod
+    /// or the game owns, a second declaration or a position that isn't finite refuses the mod.
+    fn menu_screen_extras(&mut self, menu: &str, extras: crate::ScreenExtras);
     /// Attach `part`, of kind `kind`, to the mod menu type `menu`.
     fn attach_menu_part(&mut self, menu: &str, kind: &'static str, part: Arc<dyn MenuPart>);
 }

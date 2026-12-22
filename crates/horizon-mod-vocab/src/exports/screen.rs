@@ -1,1 +1,1 @@
-pub use client::screen::{Screen, ScreenSlot};
+pub use client::screen::{Screen, ScreenExtras};

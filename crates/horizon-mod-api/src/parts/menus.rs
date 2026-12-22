@@ -107,6 +107,28 @@ impl MenusRegistrar for PartRegistrar {
             message
         })
     }
+    fn menu_screen_extras(&mut self, menu: &str, extras: crate::ScreenExtras) {
+        let owned = crate::Identifier::parse(menu)
+            .is_ok_and(|id| menu.contains(':') && owns_namespace(self.mod_id, id.namespace()));
+        let finite = [extras.armor, extras.offhand]
+            .iter()
+            .flatten()
+            .all(|at| at.is_finite());
+        let problem = if !owned {
+            "the menu must be the mod's own, with its namespace"
+        } else if !finite {
+            "the equipment slots need finite positions"
+        } else if self.parts.menu_screen_extras.contains_key(menu) {
+            "they are already declared"
+        } else {
+            (self.parts.menu_screen_extras).insert(menu.into(), (self.mod_index, extras));
+            return;
+        };
+        self.refused.push(format!(
+            "mod {} screen extras for menu {menu:?}: {problem}",
+            self.mod_id
+        ));
+    }
     fn attach_menu_part(&mut self, menu: &str, kind: &'static str, part: Arc<dyn MenuPart>) {
         self.attach(|p| &mut p.menus, kind, menu, part);
     }

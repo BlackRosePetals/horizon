@@ -1,0 +1,19 @@
+ids = [
+    "type:ModContainer",
+    "type:ModContainer.facing",
+    "type:ModEnergyBuffer",
+    "type:ModEnergyBuffer.facing",
+    "type:Screen",
+    "type:Screen.slots",
+    "type:Screen.armor_x",
+    "type:Screen.armor_y",
+    "type:Screen.offhand_x",
+    "type:Screen.offhand_y",
+    "type:ScreenSlot",
+    "type:ScreenExtras",
+    "method:DefaultCapabilitiesRegistrar::block_container_facing",
+    "method:DefaultCapabilitiesRegistrar::block_energy_facing",
+    "method:MenusRegistrar::menu_screen_extras",
+]
+why = "ModContainer, ModEnergyBuffer and Screen are built with a literal of every field, so the fields added to them (facing, armor_x, armor_y, offhand_x, offhand_y) and the ScreenSlot type of Screen.slots stopped 78 published mods from compiling. The three types have the fields of 26.3 again. What was added is declared by calls of its own: Registrar::block_container_facing and Registrar::block_energy_facing for the property the faces of a block's item slots and energy turn with, and Registrar::menu_screen_extras for empty-slot icons and equipment slots. A wasm mod built with the last SDK keeps what it puts in a ModContainer, ModEnergyBuffer or Screen: the three still cross in that form."
+migrate = "Code written for 26.3 needs no change. Delete `facing` from ModContainer and ModEnergyBuffer literals and call `r.block_container_facing(&block, property)` and `r.block_energy_facing(&block, property)` where it was set. Write `Some([x, y])` for `Some(ScreenSlot { position: [x, y], .. })`, drop the armor and offhand fields, and declare icons and equipment slots with `r.menu_screen_extras(menu, ScreenExtras::new().slot_icon(slot, sprite).equipment(armor, offhand))`."

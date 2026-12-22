@@ -3542,7 +3542,6 @@ mod mod_container_tests {
                 inputs: vec![0, 1],
                 outputs: vec![2],
                 menu: None,
-                facing: None,
             })),
         };
         assert_eq!(

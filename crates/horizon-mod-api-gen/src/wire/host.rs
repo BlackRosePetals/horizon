@@ -656,6 +656,10 @@ impl Cx {
         if m.ret == Ty::Str(super::ty::Str::Static) {
             body.push_str("let static_ack: u32 = input.take()?; unsafe { (&*cx).check_static_ack(static_ack)?; }");
         }
+        let published = super::PUBLISHED_FORMS
+            .iter()
+            .find(|(owner, name, _)| *owner == m.owner && *name == m.name)
+            .map(|(.., ty)| *ty);
         let mut args = Vec::new();
         let mut has_str_pair_visitor = false;
         for (i, (_, ty)) in m.params.iter().enumerate() {
@@ -674,6 +678,18 @@ impl Cx {
                     "&mut |k: &str, v: &str| visit_pairs.push((k.to_owned(), v.to_owned()))"
                         .to_string(),
                 );
+                continue;
+            }
+            if let Some(form) = published
+                && let Ty::Named(d) = ty
+                && types.defs[*d].rust.rsplit("::").next().map(str::trim) == Some(form)
+            {
+                write!(
+                    body,
+                    "let p{i}: mod_api::wire::published::{form} = input.take()?;"
+                )
+                .unwrap();
+                args.push(format!("p{i}"));
                 continue;
             }
             writeln!(
@@ -764,6 +780,12 @@ impl Cx {
             ""
         };
         let call = match (&m.via, is_held) {
+            _ if published.is_some() => format!(
+                "mod_api::wire::published::{}_{}(receiver, {})",
+                snake(m.owner),
+                m.name,
+                args.join(", ")
+            ),
             (Some(via), false) if duplicated_names.contains(m.name.as_str()) => {
                 let args = args.join(", ");
                 let sep = if args.is_empty() { "" } else { ", " };

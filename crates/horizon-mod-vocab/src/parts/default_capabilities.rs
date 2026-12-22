@@ -48,6 +48,20 @@ pub trait DefaultCapabilitiesRegistrar {
     /// `block_drops`; a removal that drops nothing (a command, a replacing write) loses them, as
     /// in vanilla. Parts still add their own stacks through `pre_remove_side_effects`.
     fn block_container_keeps_contents(&mut self, block: &crate::BlockKey);
+    /// Turn the faces of this mod block's item slots ([`Self::block_container`]) with its
+    /// block-state property `property` (`facing`, `horizontal_facing`, a mod's own
+    /// direction-valued property). The declaration's faces are then written for the block facing
+    /// north, the reference blockstate model rotations use, and each state reads them turned as
+    /// its model would be: `east`, `south` and `west` by `y` 90, 180 and 270, `up` and `down` by
+    /// `x` 270 and 90 (vanilla's observer). Without it, or for a property the block's states
+    /// don't all have or with a value that isn't a direction (with a warning), the faces are fixed
+    /// to the world. It is for the container this mod declared last before, or declares first
+    /// after, and counts while the block has that one. Other storage of the block has its own:
+    /// [`Self::block_energy_facing`], and `facing` of `ModFluidTanks`.
+    fn block_container_facing(&mut self, block: &crate::BlockKey, property: &str);
+    /// Turn the faces of this mod block's energy buffer ([`Self::block_energy`]) with its
+    /// block-state property `property`, as [`Self::block_container_facing`] does its item slots.
+    fn block_energy_facing(&mut self, block: &crate::BlockKey, property: &str);
     /// Register the type-bound callback used by `item_container`.
     fn register_item_container(
         &mut self,
@@ -68,6 +82,12 @@ pub trait DefaultCapabilitiesCapabilityProviders {
     fn block_energy(&self, block: &str) -> Option<crate::ModEnergyBuffer>;
     /// Whether an enabled mod keeps this block's container stacks when its block entity goes.
     fn block_container_keeps_contents(&self, block: &str) -> bool;
+    /// The property this block's item slot faces turn with, named for the
+    /// [`Self::block_container`] it has.
+    fn block_container_facing(&self, block: &str) -> Option<String>;
+    /// The property this block's energy faces turn with, named for the [`Self::block_energy`] it
+    /// has.
+    fn block_energy_facing(&self, block: &str) -> Option<String>;
     /// Registered item callbacks in registration order, without a global mod scan.
     fn item_container_provider(
         &self,
@@ -91,6 +111,20 @@ impl DefaultCapabilitiesCapabilityProviders for InstalledProviders {
             .and_then(|installed| installed.keys.kept_block_containers.get(block))
             .is_some_and(|mods| first_enabled(mods).is_some())
     }
+    fn block_container_facing(&self, block: &str) -> Option<String> {
+        let keys = &installed()?.keys;
+        facing_of(
+            keys.default_block_containers.get(block),
+            keys.block_container_facings.get(block)?,
+        )
+    }
+    fn block_energy_facing(&self, block: &str) -> Option<String> {
+        let keys = &installed()?.keys;
+        facing_of(
+            keys.default_block_energy.get(block),
+            keys.block_energy_facings.get(block)?,
+        )
+    }
     fn item_container_provider(
         &self,
         item: &str,
@@ -107,6 +141,33 @@ impl DefaultCapabilitiesCapabilityProviders for InstalledProviders {
         }
         None
     }
+}
+
+/// Which of a block's declarations a property was named for, or none if its mod had none yet, and
+/// the block-state property its faces turn with.
+pub(crate) type StorageFacing = (Option<usize>, String);
+
+/// The property named for the first enabled one of `storages`, if any: one named for another
+/// declaration was written for that one's faces. A block whose storage no mod declared here (a
+/// content pack's) takes the first enabled mod's.
+fn facing_of<T>(
+    storages: Option<&Vec<(usize, T)>>,
+    facings: &[(usize, StorageFacing)],
+) -> Option<String> {
+    let first = storages
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .find(|(_, (mod_index, _))| crate::mod_index_on(*mod_index));
+    facings
+        .iter()
+        .find(|(mod_index, (named_for, _))| match first {
+            Some((at, (owner, _))) => {
+                mod_index == owner && named_for.is_none_or(|storage| storage == at)
+            }
+            None => crate::mod_index_on(*mod_index),
+        })
+        .map(|(_, (_, property))| property.clone())
 }
 
 fn first_enabled<T: Clone>(declarations: &[(usize, T)]) -> Option<T> {

@@ -326,6 +326,18 @@ pub(super) struct Surface<'a> {
     pub(super) parts: Vec<(&'static str, String)>,
 }
 
+/// The calls that cross with a type as a published SDK had it, though the API's own has another
+/// shape: the type, and the call itself is served by `mod_api::wire::published::<owner>_<method>`.
+/// The type names its published form as its `#[wire(via)]`, so both sides hash the call as that
+/// SDK did.
+pub(super) const PUBLISHED_FORMS: &[(&str, &str, &str)] = &[
+    ("CapabilityProviders", "block_container", "ModContainer"),
+    ("CapabilityProviders", "block_energy", "ModEnergyBuffer"),
+    ("Registrar", "block_container", "ModContainer"),
+    ("Registrar", "block_energy", "ModEnergyBuffer"),
+    ("Registrar", "menu_recipe_book", "Screen"),
+];
+
 /// The calls a wasm mod is denied, with the reply the host gives a binary that still imports
 /// one. Their trait methods are `#[cfg(not(target_arch = "wasm32"))]`, so the wasm guest has no
 /// impl of them, and a mod that calls one fails to compile for wasm; the import names stay in the

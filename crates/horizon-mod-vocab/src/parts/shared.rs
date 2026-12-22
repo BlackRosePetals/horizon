@@ -100,6 +100,10 @@ pub struct Parts {
     /// Mod blocks whose container stacks don't scatter when their block entity goes, by block,
     /// with the mods that said so ([`DefaultCapabilitiesRegistrar::block_container_keeps_contents`]).
     pub(crate) kept_block_containers: HashMap<Box<str>, Vec<(usize, ())>>,
+    /// The block-state property a mod block's item slot faces turn with, by block.
+    pub(crate) block_container_facings: HashMap<Box<str>, Vec<(usize, StorageFacing)>>,
+    /// The block-state property a mod block's energy faces turn with, by block.
+    pub(crate) block_energy_facings: HashMap<Box<str>, Vec<(usize, StorageFacing)>>,
     pub(crate) default_item_containers:
         HashMap<Box<str>, Vec<(usize, Arc<dyn crate::ItemContainerProvider>)>>,
     /// Item capability providers by capability name, then by item, in registration order.
@@ -121,6 +125,8 @@ pub struct Parts {
     pub(crate) tooltip_appenders: Vec<TooltipAppenderPart>,
     /// The crash report lines, in registration order.
     pub(crate) crash_sections: Vec<CrashSectionPart>,
+    /// What a mod menu type's screens show beside their `Screen`, by menu type.
+    pub(crate) menu_screen_extras: HashMap<Box<str>, (usize, crate::ScreenExtras)>,
     /// Command argument types the mods registered, by namespaced id, in registration order.
     pub(crate) command_arguments: Vec<CommandArgumentInfo>,
     /// Separately declared mod recipe types.

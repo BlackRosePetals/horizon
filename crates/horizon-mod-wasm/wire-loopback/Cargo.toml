@@ -12,6 +12,7 @@ horizon-mod-api-gen = { path = "../../horizon-mod-api-gen" }
 
 [dev-dependencies]
 horizon-core = { path = "../../horizon-core" }
+horizon-mod-api-macros = { path = "../../horizon-mod-api-macros" }
 horizon-mod-runtime = { path = "../../horizon-mod-runtime" }
 horizon-world = { path = "../../horizon-world" }
 mod_api = { package = "horizon-mod-api", path = "../../horizon-mod-api", features = ["wasm-guest", "testing"] }

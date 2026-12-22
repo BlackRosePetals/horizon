@@ -40,20 +40,22 @@ fn resolve_gui_sprite_key_in<V>(sprites: &HashMap<String, V>, id: &str) -> Optio
     sprites.contains_key(&key).then_some(key)
 }
 
-/// Resolve every slot's optional `no_item_icon` once on screen open.
+/// Resolve the shown slots' icons (`ScreenExtras::slot_icons`) once on screen open.
 /// Any unknown sprite id refuses the screen with a diagnostic before drawing.
 pub(super) fn resolve_screen_slot_icons_in<V>(
     sprites: &HashMap<String, V>,
     menu: &str,
     screen: &mod_api::Screen,
+    extras: &mod_api::ScreenExtras,
 ) -> Option<Vec<Option<String>>> {
     let mut icons = Vec::with_capacity(screen.slots.len());
     for (slot_index, slot) in screen.slots.iter().enumerate() {
-        let icon = match slot.as_ref().and_then(|s| s.no_item_icon.as_deref()) {
+        let declared = extras.slot_icons.get(slot_index).and_then(Option::as_deref);
+        let icon = match declared.filter(|_| slot.is_some()) {
             Some(id) => {
                 let Some(resolved) = resolve_gui_sprite_key_in(sprites, id) else {
                     log::warn!(
-                        "Horizon: refusing screen for {menu}: slot {slot_index} no_item_icon {id:?} was not found in the GUI atlas"
+                        "Horizon: refusing screen for {menu}: slot {slot_index} icon {id:?} was not found in the GUI atlas"
                     );
                     return None;
                 };
@@ -131,21 +133,14 @@ impl Game<'_> {
         if screen.slots.len() != menu_type.slots
             || screen.slots.iter().any(|slot| {
                 slot.as_ref()
-                    .is_none_or(|slot| slot.position.into_iter().any(|coord| !coord.is_finite()))
+                    .is_none_or(|slot| slot.iter().any(|coord| !coord.is_finite()))
             })
             || ![screen.width, screen.height]
                 .into_iter()
                 .all(|size| size.is_finite() && size > 0.0)
-            || ![
-                screen.inventory_x,
-                screen.inventory_y,
-                screen.armor_x,
-                screen.armor_y,
-                screen.offhand_x,
-                screen.offhand_y,
-            ]
-            .into_iter()
-            .all(f32::is_finite)
+            || ![screen.inventory_x, screen.inventory_y]
+                .into_iter()
+                .all(f32::is_finite)
         {
             log::warn!(
                 "Horizon: menu_screen for {menu} must have finite geometry and place all {} container slots",
@@ -169,34 +164,33 @@ impl Game<'_> {
         self.clear_mod_book_placement_screen();
         self.mod_screen = None;
         let block = target.and_then(|pos| self.screen_block_for_menu(pos, menu));
-        let screen = mod_api::RecipeBookLayout::registered_screen(menu).or_else(|| match &block {
-            Some(block) => {
-                let mut screen = None;
-                self.native_screen(block, &mut screen);
-                screen
-            }
-            None => self.blockless_menu_screen(menu),
+        let (screen, answered_extras) = mod_api::wire::published::answered_screen(|| {
+            mod_api::RecipeBookLayout::registered_screen(menu).or_else(|| match &block {
+                Some(block) => {
+                    let mut screen = None;
+                    self.native_screen(block, &mut screen);
+                    screen
+                }
+                None => self.blockless_menu_screen(menu),
+            })
         });
         if let Some(screen) = screen {
             let player_equipment =
                 horizon_client::containers::mod_menu_type(menu).is_some_and(|t| t.player_equipment);
-            if player_equipment
-                && ![
-                    screen.armor_x,
-                    screen.armor_y,
-                    screen.offhand_x,
-                    screen.offhand_y,
-                ]
-                .into_iter()
-                .all(f32::is_finite)
-            {
+            let extras = answered_extras.unwrap_or_else(|| {
+                mod_api::__private::parts_installation::menu_screen_extras(menu)
+            });
+            // A registration is checked when it is made; an answer comes as the mod sent it.
+            let equipment = [extras.armor, extras.offhand];
+            if player_equipment && !equipment.as_flattened().iter().all(|at| at.is_finite()) {
                 log::warn!(
                     "Horizon: screen for {menu} must have finite armor and offhand coordinates"
                 );
                 return Ok(());
             }
-            let slot_icons = resolve_screen_slot_icons_in(&self.gui.atlas.sprites, menu, &screen)
-                .ok_or(())?;
+            let sprites = &self.gui.atlas.sprites;
+            let slot_icons =
+                resolve_screen_slot_icons_in(sprites, menu, &screen, &extras).ok_or(())?;
             self.mod_screen = Some(OpenNativeScreen {
                 layout_revision: {
                     static NEXT: std::sync::atomic::AtomicU64 =
@@ -208,7 +202,7 @@ impl Game<'_> {
                 block_origin: block.as_ref().and(target),
                 block,
                 screen,
-                player_equipment,
+                equipment: player_equipment.then_some(equipment),
                 slot_icons,
                 data: Vec::new(),
                 extra,
@@ -264,21 +258,17 @@ mod tests {
         let valid = mod_api::Screen {
             width: 176.0,
             height: 166.0,
-            slots: vec![
-                Some(mod_api::ScreenSlot {
-                    position: [8.0, 18.0],
-                    no_item_icon: Some("minecraft:container/slot/helmet".into()),
-                }),
-                None,
-                Some(mod_api::ScreenSlot {
-                    position: [26.0, 18.0],
-                    no_item_icon: None,
-                }),
-            ],
+            slots: vec![Some([8.0, 18.0]), None, Some([26.0, 18.0])],
             ..Default::default()
         };
+        let icons = |slot, id: &str| mod_api::ScreenExtras::new().slot_icon(slot, id);
         assert_eq!(
-            resolve_screen_slot_icons_in(&sprites, "demo:menu", &valid),
+            resolve_screen_slot_icons_in(
+                &sprites,
+                "demo:menu",
+                &valid,
+                &icons(0, "minecraft:container/slot/helmet")
+            ),
             Some(vec![
                 Some("gui/sprites/container/slot/helmet".into()),
                 None,
@@ -286,16 +276,15 @@ mod tests {
             ])
         );
 
-        let invalid = mod_api::Screen {
-            slots: vec![Some(mod_api::ScreenSlot {
-                position: [8.0, 18.0],
-                no_item_icon: Some("demo:container/slot/unknown".into()),
-            })],
-            ..valid
-        };
+        let unknown = "demo:container/slot/unknown";
         assert_eq!(
-            resolve_screen_slot_icons_in(&sprites, "demo:menu", &invalid),
+            resolve_screen_slot_icons_in(&sprites, "demo:menu", &valid, &icons(0, unknown)),
             None
+        );
+        // A hidden slot shows no icon, known or not.
+        assert_eq!(
+            resolve_screen_slot_icons_in(&sprites, "demo:menu", &valid, &icons(1, unknown)),
+            Some(vec![None, None, None])
         );
     }
 
@@ -308,7 +297,7 @@ mod tests {
             window: 1,
             block: Some("demo:press".into()),
             screen: mod_api::Screen::default(),
-            player_equipment: false,
+            equipment: None,
             slot_icons: Vec::new(),
             data: Vec::new(),
             extra: None,

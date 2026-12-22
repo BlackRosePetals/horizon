@@ -1,7 +1,6 @@
 use super::*;
 use mod_api::{
     BlockEntityPart, ClientHost, Hooks, ModEntry, Registrar, RegistrationContext, ScreenDrawV2Event,
-    ScreenSlot,
 };
 use std::sync::Mutex;
 
@@ -70,18 +69,22 @@ fn empty_slot_icon_draws_at_16x16_only_when_slot_is_empty_and_refuses_unknown_sp
         let valid_screen = mod_api::Screen {
             width: 176.0,
             height: 166.0,
-            slots: vec![Some(ScreenSlot {
-                position: [20.0, 24.0],
-                no_item_icon: Some("minecraft:container/slot/helmet".into()),
-            })],
+            slots: vec![Some([20.0, 24.0])],
             inventory_x: 8.0,
             inventory_y: 84.0,
             own_background: true,
             ..Default::default()
         };
-        let slot_icons =
-            open::resolve_screen_slot_icons_in(&game.gui.atlas.sprites, "demo:menu", &valid_screen)
-                .expect("known sprite resolves");
+        let icons = |sprite: &str| {
+            let extras = mod_api::ScreenExtras::new().slot_icon(0, sprite);
+            let sprites = &game.gui.atlas.sprites;
+            open::resolve_screen_slot_icons_in(sprites, "demo:menu", &valid_screen, &extras)
+        };
+        let slot_icons = icons("minecraft:container/slot/helmet").expect("known sprite resolves");
+        assert!(
+            icons("demo:container/slot/does_not_exist").is_none(),
+            "an unknown icon must refuse the screen"
+        );
         game.mod_screen = Some(OpenNativeScreen {
             layout_revision: 1,
             key,
@@ -89,7 +92,7 @@ fn empty_slot_icon_draws_at_16x16_only_when_slot_is_empty_and_refuses_unknown_sp
             block_origin: None,
             block: None,
             screen: valid_screen,
-            player_equipment: false,
+            equipment: None,
             slot_icons,
             data: Vec::new(),
             extra: None,
@@ -100,7 +103,7 @@ fn empty_slot_icon_draws_at_16x16_only_when_slot_is_empty_and_refuses_unknown_sp
         game.draw_slot_item(&mut empty_batch, None, 300, &None, 60.0, 54.0);
         assert!(
             batch_has_sprite_quad(&empty_batch, rect, 60.0, 54.0, 16.0, 16.0),
-            "empty slot should draw its no_item_icon at 16x16"
+            "empty slot should draw its icon at 16x16"
         );
 
         // Filled slot draws the item instead of the empty-slot icon.
@@ -109,7 +112,7 @@ fn empty_slot_icon_draws_at_16x16_only_when_slot_is_empty_and_refuses_unknown_sp
         game.draw_slot_item(&mut filled_batch, None, 300, &stack, 60.0, 54.0);
         assert!(
             !batch_has_sprite_quad(&filled_batch, rect, 60.0, 54.0, 16.0, 16.0),
-            "filled slot must not draw its no_item_icon"
+            "filled slot must not draw its icon"
         );
 
         // Quick-craft preview over an empty slot suppresses the empty-slot icon.
@@ -124,7 +127,7 @@ fn empty_slot_icon_draws_at_16x16_only_when_slot_is_empty_and_refuses_unknown_sp
         game.draw_slot_item(&mut drag_batch, Some(&drag), 300, &None, 60.0, 54.0);
         assert!(
             !batch_has_sprite_quad(&drag_batch, rect, 60.0, 54.0, 16.0, 16.0),
-            "quick-craft preview must suppress no_item_icon"
+            "quick-craft preview must suppress icon"
         );
 
         drag.slots.insert(300, Some((0, false)));
@@ -146,21 +149,7 @@ fn empty_slot_icon_draws_at_16x16_only_when_slot_is_empty_and_refuses_unknown_sp
         );
         assert!(
             !batch_has_sprite_quad(&hidden_batch, rect, 60.0, 54.0, 16.0, 16.0),
-            "filled slot hidden by the drag must not draw no_item_icon"
-        );
-
-        // Unknown sprite id is refused before drawing.
-        let bad_screen = mod_api::Screen {
-            slots: vec![Some(ScreenSlot {
-                position: [20.0, 24.0],
-                no_item_icon: Some("demo:container/slot/does_not_exist".into()),
-            })],
-            ..Default::default()
-        };
-        assert!(
-            open::resolve_screen_slot_icons_in(&game.gui.atlas.sprites, "demo:menu", &bad_screen)
-                .is_none(),
-            "unknown no_item_icon must refuse the screen"
+            "filled slot hidden by the drag must not draw icon"
         );
     });
 }
@@ -244,7 +233,7 @@ fn block_screen_draw_delivers_open_block_position_and_none_for_positionless_menu
                     height: 166.0,
                     ..Default::default()
                 },
-                player_equipment: false,
+                equipment: None,
                 slot_icons: Vec::new(),
                 data: Vec::new(),
                 extra: Some(horizon_protocol::menu_extra::Message {
