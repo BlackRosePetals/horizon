@@ -3062,10 +3062,7 @@ fn report_unknown_hidden_part(kind: &str, name: &str) {
     let mut reports = REPORTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if reports
-        .get_or_insert_with(HiddenPartReports::default)
-        .first(kind, name)
-    {
+    if reports.get_or_insert_default().first(kind, name) {
         eprintln!("mob {kind}: unknown hidden part {name}");
     }
 }
