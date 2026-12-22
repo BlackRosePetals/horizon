@@ -428,23 +428,17 @@ fn lay_out(whole: &Path, build: &Path, link: bool) -> Result<Package, String> {
     }
     let mut files = Vec::new();
     every_file(whole, &mut files)?;
-    let missing: Vec<&String> = slices
+    let missing: Vec<_> = slices
         .runtime
         .iter()
         .chain(&slices.api)
         .filter(|name| !whole.join(name).is_file())
+        .map(String::as_str)
         .collect();
     if !missing.is_empty() {
         return Err(trf(
             "The prebuilt game is missing files its slices list: {files}.",
-            &[(
-                "files",
-                &missing
-                    .iter()
-                    .map(|name| name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            )],
+            &[("files", &missing.join(", "))],
         ));
     }
     for file in files {
