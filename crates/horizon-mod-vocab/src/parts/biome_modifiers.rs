@@ -7,8 +7,11 @@ use super::*;
 pub struct BiomeModifierDeclaration {
     /// The modifier's id, in the declaring mod's namespace.
     pub id: String,
-    /// The biomes it applies to and the change.
+    /// The biomes it applies to (none with a `selector`) and the change.
     pub modifier: crate::BiomeModifier,
+    /// The biomes it selects
+    /// ([`BiomeModifiersRegistrar::declare_biome_modifier_selecting`]).
+    pub selector: Option<crate::BiomeSelector>,
 }
 
 impl BiomeModifierDeclaration {
@@ -16,6 +19,14 @@ impl BiomeModifierDeclaration {
     pub fn file(&self) -> String {
         let (namespace, name) = self.id.split_once(':').unwrap_or_default();
         format!("data/{namespace}/neoforge/biome_modifier/{name}.json")
+    }
+
+    /// The modifier as the file reader takes it.
+    pub fn json(&self) -> String {
+        match &self.selector {
+            Some(selector) => self.modifier.operation.json(selector.json()),
+            None => self.modifier.json(),
+        }
     }
 }
 
@@ -47,5 +58,14 @@ pub trait BiomeModifiersRegistrar {
         &mut self,
         path: &str,
         modifier: crate::BiomeModifier,
+    ) -> Result<(), crate::BiomeModifierError>;
+    /// [`Self::declare_biome_modifier`] on the biomes `selector` matches instead of a list. It
+    /// resolves against the world's final biomes and tags when the tables build, so biomes other
+    /// mods and packs add are matched without being named. A selector may match nothing.
+    fn declare_biome_modifier_selecting(
+        &mut self,
+        path: &str,
+        selector: crate::BiomeSelector,
+        operation: crate::BiomeModifierOperation,
     ) -> Result<(), crate::BiomeModifierError>;
 }

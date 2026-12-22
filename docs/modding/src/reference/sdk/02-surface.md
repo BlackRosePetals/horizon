@@ -148,7 +148,9 @@ why = "The hook now fires on the server only."
 migrate = "Take `ServerPlayerRef` instead of `PlayerRef`."   # optional
 ```
 
-A note with an unknown key, a missing `ids` or `why`, an empty `ids`, or an id that did not change is refused. The SDK's `sdk.json`
+A note with an unknown key, a missing `ids` or `why`, an empty `ids`, or an id that did not change is refused. Publishing an SDK
+compares with the SDK before it, where a change made and taken back in between shows nothing: its notes are listed and
+refuse nothing (`--since-sdk`). The SDK's `sdk.json`
 carries the notes of the changes since the SDK before it (`surface.notes`), and `cargo horizon-mod update` prints a
 changed item's `migrate` line beside it.
 

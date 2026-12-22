@@ -222,6 +222,18 @@ fn a_new_note_naming_an_unchanged_id_fails_and_an_old_or_edited_one_is_ignored()
         err.contains("change note stale.toml names fn:keep, which did not change"),
         "{err}"
     );
+    // Compared with the previous SDK, a change taken back since then leaves its note with nothing
+    // to name: said, and no failure. The gate still wants a note for a real break.
+    let since_sdk = ["--notes", "changes", "--base-notes", "base", "--since-sdk"];
+    let (code, _, err) = run(dir.path(), &since_sdk);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("change note stale.toml names fn:keep, which did not change"));
+    let (code, _, err) = run(dir.path(), &[&since_sdk[..], &["--gate"]].concat());
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("breaking change without a change note: fn:spawn"),
+        "{err}"
+    );
     // The same file in the base tree: an earlier change's note, neither checked nor attached.
     note(dir.path(), "base", "stale.toml", stale);
     let (code, out, err) = run(dir.path(), &["--notes", "changes", "--base-notes", "base"]);

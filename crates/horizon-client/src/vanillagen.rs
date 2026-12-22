@@ -1044,7 +1044,7 @@ pub fn biome_modifiers_over_packs(
         .iter()
         .filter_map(|d| {
             let (mod_id, _) = d.id.split_once(':')?;
-            Some([mod_id.to_owned(), d.file(), d.modifier.json()])
+            Some([mod_id.to_owned(), d.file(), d.json()])
         })
         .collect();
     crate::mod_content::biome_modifiers_over_packs(root, overrides, &declared).unwrap_or_else(|e| {

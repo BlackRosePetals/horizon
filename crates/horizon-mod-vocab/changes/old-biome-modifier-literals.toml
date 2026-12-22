@@ -1,0 +1,3 @@
+ids = ["type:BiomeModifier", "type:BiomeModifier.selector", "call:Registrar::declare_biome_modifier"]
+why = "Mods build BiomeModifier with a literal of every field, so the selector field added to it stopped published mods from compiling. It has the fields of 26.3 again, and the selector is an argument of declare_biome_modifier_selecting."
+migrate = "Code written for 26.3 needs no change. Replace a BiomeModifier with `selector: Some(selector)` by `r.declare_biome_modifier_selecting(path, selector, operation)`, with the names of its `biomes` in the selector's `include`; drop `selector: None`."

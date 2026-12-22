@@ -96,7 +96,7 @@ jobs:
             cargo run --locked --release -q -p horizon-stage --bin horizon-stage -- surface-diff \
               previous-surface.json dist/surface.json --calls previous-calls.json dist/calls.json \
               "${layouts[@]}" --notes crates/horizon-mod-vocab/changes \
-              --base-notes base/crates/horizon-mod-vocab/changes --json surface-diff.json | tee -a "$GITHUB_STEP_SUMMARY"
+              --base-notes base/crates/horizon-mod-vocab/changes --since-sdk --json surface-diff.json | tee -a "$GITHUB_STEP_SUMMARY"
             test -s surface-diff.json
             echo "phase surface-diff end $(date -u +%T)"
           fi
