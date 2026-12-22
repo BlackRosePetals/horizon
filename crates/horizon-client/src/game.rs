@@ -6511,6 +6511,14 @@ impl Game<'_> {
     }
 
     fn finish_open_world(&mut self, prepared: world_loading::PreparedWorld) -> Result<()> {
+        self.finish_open_world_with_sync(prepared, None)
+    }
+
+    fn finish_open_world_with_sync(
+        &mut self,
+        prepared: world_loading::PreparedWorld,
+        sync: Option<lan::sync::SyncPreload>,
+    ) -> Result<()> {
         self.reset_tutorial();
         // Another world: its generator, not the last one's Density line.
         self.debug_density.borrow_mut().clear();
@@ -6582,6 +6590,13 @@ impl Game<'_> {
                 .map(|tables| tables.bound.files.clone()),
         )
         .map_err(|e| format!("world registries: {e}"))?;
+        // Adopt the no-pack preload before mod hooks below call `registry_sync()`;
+        // otherwise `sync_data` misses the cache and builds network recipes twice (#25257).
+        if let Some(sync) = sync {
+            horizon_client::spans::startup::time("server.sync_adopt", || {
+                sync.adopt(&pack_files(&self.world_tables))
+            });
+        }
         // Warm this world's pack-aware loot data before gameplay can unpack
         // a container's pending table on its first inventory access.
         self.load_server_loot();

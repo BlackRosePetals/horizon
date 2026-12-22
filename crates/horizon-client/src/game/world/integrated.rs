@@ -1112,11 +1112,8 @@ impl Game<'_> {
         startup::time("server.wait_rest", || self.join_world_rest())?;
         self.perf.world_opening();
         let open_step = startup::step("server.open_world");
-        self.finish_open_world(prepared)?;
+        self.finish_open_world_with_sync(prepared, opening.sync)?;
         drop(open_step);
-        if let Some(sync) = opening.sync {
-            startup::time("server.sync_adopt", || sync.adopt(&self.pack_files()));
-        }
         let saved = Box::new(self.level.clone());
         // IntegratedServer runs the server mods; the window the client mods.
         startup::time("server.start_mods", || self.start_mods());
