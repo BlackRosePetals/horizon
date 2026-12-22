@@ -18,7 +18,7 @@ use std::{
     net::{SocketAddr, TcpListener},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -407,6 +407,8 @@ pub struct Shared {
     pub proxy: Mutex<Option<crate::proxy::Proxy>>,
     /// The address players connect to, once the supervisor starts it.
     pub hosting: Mutex<Option<Hosting>>,
+    /// The thread that runs the supervise loop, for [`Self::wake`].
+    pub supervisor: OnceLock<std::thread::Thread>,
 }
 
 impl Shared {
@@ -443,7 +445,15 @@ impl Shared {
             management: crate::management::Clients::default(),
             proxy: Mutex::new(None),
             hosting: Mutex::new(None),
+            supervisor: OnceLock::new(),
         })
+    }
+
+    /// Cuts the supervise loop's wait short: something it looks after has changed.
+    pub fn wake(&self) {
+        if let Some(thread) = self.supervisor.get() {
+            thread.unpark();
+        }
     }
 
     /// What `[proxy]` is told as the game starts, stops and ends (proxy/mod.rs); nothing when it is off.
@@ -482,6 +492,7 @@ impl Shared {
         update.busy = Some(format!("Restarting the game on {tag}"));
         update.pending = Some((tag, timeout));
         self.restart.store(true, Ordering::SeqCst);
+        self.wake();
     }
 
     /// `POST /api/v1/update`: switches to `tag`, or downloads the newest release first.
@@ -581,6 +592,7 @@ impl Shared {
     pub fn shut_down(&self) {
         self.shutdown.store(true, Ordering::SeqCst);
         self.stop.store(true, Ordering::SeqCst);
+        self.wake();
     }
 
     /// For a live Anvil backup, the game saves everything and pauses autosaving.
@@ -937,6 +949,7 @@ pub fn route(shared: &Arc<Shared>, request: &Request) -> Response {
                 return Response::error(409, "the game isn't stopped right now");
             }
             shared.restart.store(true, Ordering::SeqCst);
+            shared.wake();
             Response::json(200, &json!({ "ok": true }))
         }
         ("POST", "/api/v1/restart") => {
@@ -944,6 +957,7 @@ pub fn route(shared: &Arc<Shared>, request: &Request) -> Response {
                 return Response::error(409, &error);
             }
             shared.restart.store(true, Ordering::SeqCst);
+            shared.wake();
             Response::json(200, &json!({ "ok": true }))
         }
         ("GET", "/api/v1/backups") => {
@@ -989,6 +1003,7 @@ pub fn route(shared: &Arc<Shared>, request: &Request) -> Response {
                     let mut restore = shared.restore.lock().unwrap();
                     *restore = Some((name.clone(), dimension.clone()));
                     shared.restart.store(true, Ordering::SeqCst);
+                    shared.wake();
                     Response::json(200, &json!({ "name": name, "dimension": dimension }))
                 }
                 Err(e) => Response::error(404, &e),

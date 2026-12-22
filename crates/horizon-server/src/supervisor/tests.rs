@@ -466,6 +466,7 @@ fn pump_waits_for_a_non_error_status_after_done() {
         pid,
         std::io::Cursor::new(b"[12:00:00] [Server thread/INFO]: Done (2.1s)!\n".to_vec()),
         false,
+        Default::default(),
     );
     error_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     assert_eq!(shared.phase(), Phase::Starting);
@@ -541,6 +542,7 @@ fn pump_does_not_mark_ready_after_a_seen_endpoint_disappears() {
         pid,
         std::io::Cursor::new(b"[12:00:00] [Server thread/INFO]: Done (2.1s)!\n".to_vec()),
         false,
+        Default::default(),
     );
     error_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     assert_eq!(shared.phase(), Phase::Starting);
@@ -584,6 +586,7 @@ fn pump_accepts_done_when_no_control_endpoint_exists() {
         pid,
         std::io::Cursor::new(b"[12:00:00] [Server thread/INFO]: Done (2.1s)!\n".to_vec()),
         false,
+        Default::default(),
     );
     let state = shared.state.lock().unwrap();
     let (state, timeout) = shared
@@ -614,6 +617,7 @@ fn pump_keeps_reading_after_a_line_that_is_not_utf8() {
         std::process::id(),
         std::io::Cursor::new(b"a\n\xff\xfe\nb\r\nc".to_vec()),
         true,
+        Default::default(),
     );
     let deadline = Instant::now() + Duration::from_secs(3);
     let lines = loop {
@@ -707,6 +711,7 @@ fn dispatch_after_done_waits_for_readiness_then_answers() {
         pid,
         std::io::Cursor::new(b"[12:00:00] [Server thread/INFO]: Done (2.1s)!\n".to_vec()),
         false,
+        Default::default(),
     );
     error_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     assert_eq!(shared.phase(), Phase::Starting);
@@ -768,6 +773,7 @@ fn dispatch_after_done_fails_when_the_run_ends_before_readiness() {
         pid,
         std::io::Cursor::new(b"[12:00:00] [Server thread/INFO]: Done (2.1s)!\n".to_vec()),
         false,
+        Default::default(),
     );
     error_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     assert_eq!(shared.phase(), Phase::Starting);

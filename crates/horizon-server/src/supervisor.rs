@@ -39,6 +39,8 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(120);
 /// hands its control endpoint from the startup stub to the tick loop. Short, so `Running` (and with
 /// it `notification/server/started`) follows the game's first real answer within milliseconds.
 const READY_PROBE_INTERVAL: Duration = Duration::from_millis(15);
+/// How long the supervise loop waits between looks when nothing wakes it ([`Shared::wake`]).
+const SUPERVISE_INTERVAL: Duration = Duration::from_millis(50);
 
 /// A line from the supervisor, in the game's log format (`[HH:mm:ss] [thread/LEVEL]: message`, local time
 /// as the game's own lines), on stdout and in the log the API serves.
@@ -251,6 +253,8 @@ pub fn run(dir: &Path) -> Result<(), String> {
     engine::check_starts(&program)?;
     let _lock = lock(dir)?;
     let shared = Shared::new(dir);
+    // This thread runs the supervise loop.
+    let _ = shared.supervisor.set(thread::current());
     if config
         .properties
         .contains_key("disable_vanilla_chunk_loaders")
@@ -298,7 +302,7 @@ pub fn run(dir: &Path) -> Result<(), String> {
     // `[proxy]` is decided here, once: its listener lives as long as the supervisor.
     let game_port = start_proxy(&shared, dir, &config)?;
     let force_stop = Arc::new(AtomicBool::new(false));
-    let console = console_lines(force_stop.clone());
+    let console = console_lines(shared.clone(), force_stop.clone());
     // Announce only after the control channel is ready. Hosting panels use this
     // to distinguish this protocol from older supervisors.
     println!("[horizon] force-stop-v1");
@@ -688,7 +692,7 @@ fn backoff(crashes: usize) -> Duration {
 }
 
 /// The supervisor's own stdin, line by line (nothing when it has none, as under a service manager).
-fn console_lines(force_stop: Arc<AtomicBool>) -> mpsc::Receiver<String> {
+fn console_lines(shared: Arc<Shared>, force_stop: Arc<AtomicBool>) -> mpsc::Receiver<String> {
     let (tx, rx) = mpsc::channel();
     let _ = thread::Builder::new()
         .name("console".into())
@@ -701,6 +705,7 @@ fn console_lines(force_stop: Arc<AtomicBool>) -> mpsc::Receiver<String> {
                 if tx.send(line).is_err() {
                     break;
                 }
+                shared.wake();
             }
         });
     rx
@@ -733,6 +738,8 @@ fn mark_running(shared: &Shared, pid: u32) -> bool {
     shared.emit("phase", json!({ "phase": "running" }));
     crate::management::started(shared);
     shared.phase_changed.notify_all();
+    // The proxy lets its held players in from the supervise loop.
+    shared.wake();
     true
 }
 
@@ -803,7 +810,13 @@ fn output_lines(from: impl Read) -> impl Iterator<Item = String> {
     })
 }
 
-fn pump(shared: &Arc<Shared>, pid: u32, from: impl Read + Send + 'static, to_stderr: bool) {
+fn pump(
+    shared: &Arc<Shared>,
+    pid: u32,
+    from: impl Read + Send + 'static,
+    to_stderr: bool,
+    closed: Arc<AtomicBool>,
+) {
     let shared = shared.clone();
     let _ = thread::Builder::new()
         .name("engine-log".into())
@@ -839,6 +852,9 @@ fn pump(shared: &Arc<Shared>, pid: u32, from: impl Read + Send + 'static, to_std
                 }
                 shared.log_line(line);
             }
+            // The game's output ends when it exits: the supervise loop looks at once.
+            closed.store(true, Ordering::SeqCst);
+            shared.wake();
         });
 }
 
@@ -1037,12 +1053,15 @@ fn supervise(
 ) -> Exit {
     let pid = child.id();
     shared.proxy(|proxy| proxy.game_starting(pid));
+    let output_closed = Arc::new(AtomicBool::new(false));
     if let Some(out) = child.stdout.take() {
-        pump(shared, pid, out, false);
+        pump(shared, pid, out, false, output_closed.clone());
     }
     if let Some(err) = child.stderr.take() {
-        pump(shared, pid, err, true);
+        pump(shared, pid, err, true, output_closed.clone());
     }
+    // Looks left at 1 ms once the output closed: the process is reapable a moment later.
+    let mut closing_looks = 200;
     let mut stdin = EngineWriter::new(child.stdin.take());
     let mut stopping: Option<Instant> = None;
     let mut restart = false;
@@ -1181,7 +1200,15 @@ fn supervise(
                 ExitKind::Crashed => Exit::Crashed(status),
             };
         }
-        thread::sleep(Duration::from_millis(50));
+        let closing = closing_looks > 0 && output_closed.load(Ordering::SeqCst);
+        if closing {
+            closing_looks -= 1;
+        }
+        thread::park_timeout(if closing {
+            Duration::from_millis(1)
+        } else {
+            SUPERVISE_INTERVAL
+        });
     }
 }
 
