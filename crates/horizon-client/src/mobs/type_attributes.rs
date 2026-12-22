@@ -79,7 +79,7 @@ impl MobType {
             .get("minecraft:spawn_reinforcements")
             .copied()
             .unwrap_or(0.0);
-        self.attributes = attributes;
+        self.attributes = Arc::new(attributes.iter().map(|(k, v)| (k.clone(), *v)).collect());
         self.attribute_bounds = AttrBounds::of(catalog);
         self.max_health = fields.max_health;
         self.speed = fields.speed;

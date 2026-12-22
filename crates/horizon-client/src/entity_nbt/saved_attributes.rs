@@ -83,17 +83,21 @@ mod saved_attribute_modifier_tests {
         zombie.id = "minecraft:zombie".into();
         zombie.species = Species::Zombie;
         // The zombie's registered defaults.
-        zombie.attributes = Arc::new(HashMap::from([
-            ("minecraft:max_health".to_owned(), 20.0),
-            ("minecraft:movement_speed".to_owned(), 0.23),
-            ("minecraft:attack_damage".to_owned(), 3.0),
-            ("minecraft:follow_range".to_owned(), 40.0),
-            ("minecraft:knockback_resistance".to_owned(), 0.0),
-            ("minecraft:spawn_reinforcements".to_owned(), 0.0),
-            ("minecraft:jump_strength".to_owned(), 0.42),
-            ("minecraft:burning_time".to_owned(), 1.0),
-            ("minecraft:armor".to_owned(), 0.0),
-        ]));
+        zombie.attributes = Arc::new(
+            [
+                ("minecraft:max_health".to_owned(), 20.0),
+                ("minecraft:movement_speed".to_owned(), 0.23),
+                ("minecraft:attack_damage".to_owned(), 3.0),
+                ("minecraft:follow_range".to_owned(), 40.0),
+                ("minecraft:knockback_resistance".to_owned(), 0.0),
+                ("minecraft:spawn_reinforcements".to_owned(), 0.0),
+                ("minecraft:jump_strength".to_owned(), 0.42),
+                ("minecraft:burning_time".to_owned(), 1.0),
+                ("minecraft:armor".to_owned(), 0.0),
+            ]
+            .into_iter()
+            .collect(),
+        );
         HashMap::from([("minecraft:zombie".to_owned(), Arc::new(zombie))])
     }
     fn load(attributes: &str, extra: &str) -> Mob {
