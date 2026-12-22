@@ -1500,7 +1500,7 @@ enum B {
     PlayTag(bool),
 }
 /// `AcquirePoi.JitteredLinearRetry`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Retry {
     previous: i64,
     next: i64,
@@ -1508,11 +1508,7 @@ struct Retry {
 }
 impl Retry {
     fn new(cx: &mut Bx, now: i64) -> Self {
-        let mut r = Retry {
-            previous: 0,
-            next: 0,
-            delay: 0,
-        };
+        let mut r = Self::default();
         r.mark(cx, now);
         r
     }
