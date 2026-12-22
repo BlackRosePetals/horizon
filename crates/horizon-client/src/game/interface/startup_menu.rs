@@ -1661,6 +1661,7 @@ pub(super) fn list_menu_mods(mods: &mut horizon_client::mod_list::ModList) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::native_entity_refs::tests::with_client_game;
 
     #[test]
     #[ignore = "daily"]
@@ -1718,7 +1719,7 @@ mod tests {
             mod_platform::testing::with_mods(
                 vec![ModEntry::new("splash_replacement", Box::new(replacement))].into(),
                 || {
-                    crate::game::native_entity_refs::tests::with_client_game(|game| {
+                    with_client_game(|game| {
                         use horizon_client::{options_file::V, title::Mode};
 
                         let draw = |game: &mut Game<'_>, expected: Option<&str>| {
@@ -2038,7 +2039,7 @@ mod tests {
         }
         let mods: mod_api::Mods = vec![mod_api::ModEntry::new("example", Box::new(Mod))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            with_client_game(|game| {
                 let saves = std::env::temp_dir()
                     .join(format!("horizon-startup-rules-{}", std::process::id()));
                 let _ = std::fs::remove_dir_all(&saves);
@@ -2203,7 +2204,7 @@ mod tests {
         );
         assert!(loading.settings.resource_packs.is_empty());
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        with_client_game(|game| {
             game.title = Some(game.new_title(PathBuf::from("saves")));
             game.open_options_at(true, Page::Packs);
             // `MouseHandler.onDrop` logs the input with the framerate tracker,
