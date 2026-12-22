@@ -2045,7 +2045,6 @@ mod tests {
                 (SPRITE_SIZE, Arc::clone(&native), 1),
                 (8, Arc::clone(&smaller), 0),
             ],
-            pbr: BTreeMap::new(),
             animations: vec![
                 test_frames(0, pixels.clone(), metadata),
                 test_frames(1, smaller.as_ref().clone(), metadata),
@@ -2274,7 +2273,6 @@ mod tests {
     fn textures_without_labpbr_maps_keep_none() {
         let mut sprites = Sprites {
             native: vec![(SPRITE_SIZE, Arc::new(vec![vec![0; 16 * 16 * 4]]), 0)],
-            pbr: BTreeMap::new(),
             ..Default::default()
         };
         sprites.finish();
