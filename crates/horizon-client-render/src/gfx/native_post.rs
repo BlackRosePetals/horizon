@@ -5027,7 +5027,7 @@ fn tonemap(input: TonemapInput) -> vec3<f32> {
             },
         );
         let src_view = src.create_view(&Default::default());
-        let read_alphas = |keep_alpha: bool| {
+        let read_alphas = |keep_alpha: bool| -> [f32; 8] {
             let dst = device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
                 size: wgpu::Extent3d {
@@ -5077,10 +5077,9 @@ fn tonemap(input: TonemapInput) -> vec3<f32> {
             buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             let bytes = buffer.get_mapped_range(..).unwrap();
-            let texels: [f32; 8] = std::array::from_fn(|i| {
+            std::array::from_fn(|i| {
                 half::f16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]).to_f32()
-            });
-            texels
+            })
         };
         let (kept, opaque) = (read_alphas(true), read_alphas(false));
         assert_eq!((kept[3], kept[7]), (0.0, 1.0));
