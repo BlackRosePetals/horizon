@@ -2589,7 +2589,7 @@ mod preview_tests {
         let Some(kind) = player_type(&root) else {
             return;
         };
-        let m = Mob::new(1, kind.clone(), Vec3::ZERO, 0.0);
+        let mut m = Mob::new(1, kind.clone(), Vec3::ZERO, 0.0);
         let armour = [(&*kind.model, [0.5, 0.5, 0.75, 0.75], u32::MAX, 0, false)];
         let atlas = |_: &str| Some([0.0, 0.0, 0.25, 0.25]);
         let data = horizon_client::mobs::MobData {
@@ -2646,14 +2646,13 @@ mod preview_tests {
         assert!(hidden.iter().all(|v| v.uv[0] >= 0.5), "only the armour");
         assert_eq!(hidden.len() * 2, shown.len());
         // AvatarRenderer.shouldRenderLayers: a spectator has no armour layer.
-        let mut ghost = m.clone();
-        ghost.extra.spectator = true;
-        assert!(!horizon_client::mobs::render::layers_shown(&ghost));
+        m.extra.spectator = true;
+        assert!(!horizon_client::mobs::render::layers_shown(&m));
         let mut with_armour = Vec::new();
         let mut without = Vec::new();
         for (armour, out) in [(&armour[..], &mut with_armour), (&[][..], &mut without)] {
             horizon_client::mobs::render::render_layers(
-                &ghost,
+                &m,
                 1.0,
                 glam::DVec3::ZERO,
                 &atlas,
