@@ -114,11 +114,7 @@ pub(super) fn wanted(
         let value: toml::Table = text
             .parse()
             .map_err(|e| format!("{}: {e}", manifest.display()))?;
-        for section in ["patch", "replace", "workspace"] {
-            if value.contains_key(section) {
-                return Err(format!("{}: [{section}] is refused", manifest.display()));
-            }
-        }
+        super::Refusal::check_sections(&mod_id, &manifest, &value)?;
         let mut tables: Vec<&toml::Value> = Vec::new();
         // Cargo still reads the underscore spellings before edition 2024.
         let kinds = [
@@ -630,7 +626,12 @@ mod tests {
             "helper",
             "[patch.crates-io]\nitoa={path='../outside'}\n",
         );
-        assert!(wanted(stage.root()).unwrap_err().contains("[patch]"));
+        // The error names the mod, so the launcher can offer to switch it off.
+        let error = wanted(stage.root()).unwrap_err();
+        let ids = ["other".to_owned(), "bake".to_owned()];
+        let (id, refusal) = super::super::refused_mod(&error, &ids).unwrap();
+        assert_eq!(id, "bake");
+        assert!(refusal.plain().contains("[patch]"), "{}", refusal.plain());
     }
 
     #[test]

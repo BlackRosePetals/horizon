@@ -1667,17 +1667,17 @@ pub fn compile_failed_mod<'a>(error: &str, ids: &'a [String]) -> Option<&'a Stri
         .find(|id| error.contains(&format!("{} failed (", compiling_mod(id))))
 }
 
-/// The mod among `ids` whose build script or features stopped the build `error` describes, and
-/// why: `error` holds that refusal word for word (the build log keeps it).
+/// The mod among `ids` whose build script, features or Cargo.toml sections stopped the build
+/// `error` describes, and why: `error` holds that refusal word for word (the build log keeps it).
 pub fn refused_mod<'a>(error: &str, ids: &'a [String]) -> Option<(&'a String, Refusal)> {
     ids.iter().find_map(|id| {
-        [
-            Refusal::BuildScript { mod_id: id.clone() },
-            Refusal::Features { mod_id: id.clone() },
-        ]
-        .into_iter()
-        .find(|refusal| error.contains(&refusal.to_string()))
-        .map(|refusal| (id, refusal))
+        Refusal::of_mod(id)
+            // The whole line: one mod's id can end another's (`ore`, `fast-ore`).
+            .find(|refusal| {
+                let refusal = refusal.to_string();
+                error.lines().any(|line| line.trim() == refusal)
+            })
+            .map(|refusal| (id, refusal))
     })
 }
 

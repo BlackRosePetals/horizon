@@ -25,14 +25,7 @@ pub(super) fn stage(bundle: &Bundle, output: &Path) -> Result<(), String> {
             .map_err(|e| e.to_string())?
             .parse()
             .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-        for section in ["patch", "replace", "workspace"] {
-            if manifest.contains_key(section) {
-                return Err(format!(
-                    "{}: [{section}] is refused",
-                    manifest_path.display()
-                ));
-            }
-        }
+        super::Refusal::check_sections(&bundle.manifest.id, &manifest_path, &manifest)?;
         for config in [".cargo/config", ".cargo/config.toml"] {
             if input.join(config).exists() {
                 return Err(format!(

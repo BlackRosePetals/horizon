@@ -138,6 +138,11 @@ fn error(key: &str) -> Option<String> {
             mod_id: "fast-ore".into(),
         }
         .to_string(),
+        "section" => nm::Refusal::Section {
+            mod_id: "fast-ore".into(),
+            section: "workspace",
+        }
+        .to_string(),
         "state-layout" => trf(
             "E_MIXIN_STATE_LAYOUT: {mod}:{state}: native state changes the prebuilt game's layout; use an attachment instead",
             &[("mod", "fast-ore"), ("state", "counter")],

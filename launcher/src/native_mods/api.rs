@@ -171,7 +171,7 @@ impl<'a> Project<'a> {
             if cargo.contains_key(section) {
                 return Err(ProjectError::Cargo {
                     mod_id: mod_id(),
-                    reason: format!("[{section}] is not allowed in a native mod"),
+                    reason: super::prebuilt::section_reason(section),
                 });
             }
         }

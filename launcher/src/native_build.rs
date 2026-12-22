@@ -361,8 +361,8 @@ fn native_mods_to_build(folder: std::path::PathBuf) -> Result<std::path::PathBuf
 }
 
 /// What a failed build says, and the mods that stopped it: a mod's own compile failure, or its
-/// build script or features the prebuilt game refuses, in plain words naming it, read against
-/// `built`, the mods the build was given (never the instance selected when it ends); any other
+/// build script, features or Cargo.toml sections the build refuses, in plain words naming it, read
+/// against `built`, the mods the build was given (never the instance selected when it ends); any other
 /// failure as it is.
 fn failure_message(error: String, built: &[String]) -> (String, Vec<String>) {
     if let Some(id) = native_mods::compile_failed_mod(&error, built) {
@@ -441,6 +441,10 @@ mod tests {
             native_mods::Refusal::Features {
                 mod_id: "fast-ore".into(),
             },
+            native_mods::Refusal::Section {
+                mod_id: "fast-ore".into(),
+                section: "workspace",
+            },
         ] {
             // As the build ends: the log's line, after any mods left out before it.
             let error = format!("maps was left out\n\n{refusal}");
@@ -448,5 +452,18 @@ mod tests {
             assert_eq!(text, refusal.plain());
             assert_eq!(failed, ["fast-ore"]);
         }
+    }
+
+    #[test]
+    fn a_refusal_names_the_mod_whose_id_ends_with_anothers() {
+        let refusal = native_mods::Refusal::Section {
+            mod_id: "fast-ore".into(),
+            section: "workspace",
+        };
+        let built = vec!["ore".to_string(), "fast-ore".to_string()];
+        let error = format!("{refusal}\n/mods/fast-ore/Cargo.toml");
+        let (text, failed) = failure_message(error, &built);
+        assert_eq!(text, refusal.plain());
+        assert_eq!(failed, ["fast-ore"]);
     }
 }
