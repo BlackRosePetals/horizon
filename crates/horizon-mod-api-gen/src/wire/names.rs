@@ -11,6 +11,7 @@
 //!   the `Wire` layout of every owned type it reaches, which the generator can't see. The game
 //!   compares the mod's table with its own when the mod loads.
 use super::codecs::Codecs;
+use super::older_events::Grown;
 use super::ty::{BorrowedShape, Ty, Types};
 use super::{Method, exports};
 use std::fmt::Write as _;
@@ -397,6 +398,48 @@ fn answer_crossing(m: &Method) -> Option<&'static str> {
     })
 }
 
+/// What [`signature`] hashed for `m` before its event got its fields.
+fn carried_before(types: &Types<'_>, m: &Method, grown: &Grown) -> String {
+    let written = |ty: &Ty| {
+        let mut text = String::new();
+        canon(types, ty, &mut text, &mut Vec::new());
+        text
+    };
+    let (event, added) = grown.event(types, m);
+    let now = written(&Ty::Named(event));
+    let mut before = now.clone();
+    if grown.owned.is_some() {
+        before.clone_from(&types.defs[event].rust);
+    } else {
+        for field in added {
+            let field = format!("{}:{},", field.rust, written(&field.ty));
+            assert_eq!(before.matches(&field).count(), 1, "{field}");
+            before = before.replace(&field, "");
+        }
+    }
+    carried(types, m).replace(&now, &before)
+}
+
+/// The owned types, by name, that `m` reached before its event got its fields.
+fn owned_before(types: &Types<'_>, m: &Method, grown: &Grown) -> Vec<String> {
+    let (event, _) = grown.event(types, m);
+    let mut found = Vec::new();
+    let mut seen = vec![event];
+    let fields = types.defs[event].borrowed.fields().unwrap_or_default();
+    let kept = fields.iter().filter(|f| !grown.adds(&f.rust));
+    let others = m.params.iter().map(|(_, ty)| ty).chain([&m.ret]);
+    for ty in kept.map(|f| &f.ty).chain(others) {
+        reached(types, ty, &mut found, &mut seen);
+    }
+    let mut names: Vec<_> = (found.iter())
+        .map(|def| types.defs[*def].rust.replace("mod_api::", "crate::"))
+        .collect();
+    names.extend(grown.owned.map(str::to_owned));
+    // By the name each has for a mod, as the calls of today.
+    names.sort_by(|a, b| a.rsplit("::").next().cmp(&b.rsplit("::").next()));
+    names
+}
+
 /// A call both sides know.
 pub(super) struct Call {
     pub key: String,
@@ -408,6 +451,9 @@ pub(super) struct Call {
     /// The hash of the hand-written codecs it reaches ([`Codecs::reached`]), 0 for none.
     pub codecs: u64,
     pub export: bool,
+    /// The revision that has all of its event ([`Grown`]), and its signature and owned types
+    /// before.
+    pub before: Option<(u32, u64, Vec<String>)>,
 }
 
 /// Every call both sides know: the imports, the methods of held handlers and the exports.
@@ -438,11 +484,18 @@ pub(super) fn calls(
             }
             found.sort_by(|a, b| types.defs[*a].rust.cmp(&types.defs[*b].rust));
             let signature = checked_signature(types, m, methods, dropped);
+            let id = export_id(m.owner, m.wire_name());
             let signature = if export {
-                export_hash(signature, export_id(m.owner, m.wire_name()))
+                export_hash(signature, id)
             } else {
                 signature
             };
+            let before = Grown::of(types, m).map(|grown| {
+                let checks = access_checks(m, methods, dropped);
+                let was = fnv(&carried_before(types, m, grown));
+                let was = export_hash(fnv(&format!("{was:016x}:{checks}")), id);
+                (grown.since, was, owned_before(types, m, grown))
+            });
             Call {
                 key: key(m, held),
                 signature,
@@ -451,6 +504,7 @@ pub(super) fn calls(
                 owned: found,
                 codecs: codecs.reached(&carried(types, m)),
                 export,
+                before,
             }
         })
         .collect()
@@ -510,6 +564,7 @@ pub(super) fn layouts(
         export,
         narrower: before,
         codecs,
+        before: grown,
     } in &calls
     {
         let reached: String = owned
@@ -520,11 +575,17 @@ pub(super) fn layouts(
             Some(ty) => format!("<{ty} as crate::wire::Wire>::layout(&mut vec![]),"),
             None => String::new(),
         };
-        writeln!(
-            code,
-            "({key:?},[{reached}{answer}].into_iter().fold({signature:#x},m),{export}),"
-        )
-        .unwrap();
+        let mut hash = format!("[{reached}{answer}].into_iter().fold({signature:#x},m)");
+        if let Some((since, signature, owned)) = grown {
+            let reached: String = owned
+                .iter()
+                .map(|ty| format!("<{ty} as crate::wire::Wire>::layout(&mut vec![]),"))
+                .collect();
+            hash = format!(
+                "if crate::wire::layout_knows({since}) {{ {hash} }} else {{ [{reached}].into_iter().fold({signature:#x},m) }}"
+            );
+        }
+        writeln!(code, "({key:?},{hash},{export}),").unwrap();
         for signature in before {
             writeln!(
                 narrower,

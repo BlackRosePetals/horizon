@@ -138,6 +138,9 @@ wrong mark therefore refuses the mod and never misreads it.
 Only owned types take the mark. A borrowing record or a call's own arguments and answer are part of its signature: add
 a new call beside the published one instead.
 
+A hook's event can still get a field: name it with the same `N` in `GROWN` in
+`crates/horizon-mod-api-gen/src/wire/older_events.rs`. A mod built before gets the event without it.
+
 A call that more load phases may make than before (`#[access(WorldOnly)]` → `#[access(ClientSetup)]`) counts as
 unchanged. A mod may also import a panicking function of core (`Option::unwrap`'s) that this game's std doesn't export:
 it loads, and stops if it panics through it.

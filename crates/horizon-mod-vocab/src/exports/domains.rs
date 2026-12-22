@@ -9,6 +9,7 @@ pub mod permission;
 pub mod runtime;
 pub mod text;
 // Outside `wire`, whose whole text every call's identity covers.
+mod published_events;
 #[allow(missing_docs)]
 pub(crate) mod published_forms;
 pub mod wire;

@@ -490,6 +490,30 @@ fn a_mod_built_before_a_type_grew_loads_and_is_spoken_to_as_then() {
     })
 }
 
+/// Hooks whose events got fields after the SDK of c666da0ce8 (revision 3) hash for its mods as that
+/// SDK's own table has them (the `wire_layouts` example at that commit).
+#[test]
+fn hooks_whose_events_grew_keep_the_hashes_of_the_published_sdk() {
+    let published = [
+        ("Hooks::living_heal", 0xdec3e9623d8548e3),
+        ("Hooks::living_jump_power", 0x5cebeda17e19bc88),
+        ("Hooks::living_speed", 0x58af219f62b8bfc5),
+        ("Hooks::living_flying_speed", 0x0060a059a5fa8881),
+        ("Hooks::entity_leave_level", 0x1504379738d542ad),
+    ];
+    let at = |revision| -> std::collections::HashMap<_, _> {
+        mod_api::wire::layouts_of(revision, mod_api::call_layouts_before_codecs)
+            .into_iter()
+            .map(|(call, hash, _)| (call, hash))
+            .collect()
+    };
+    let (then, now) = (at(3), at(mod_api::wire::REVISION));
+    for (call, hash) in published {
+        assert_eq!(then[call], hash, "{call}");
+        assert_ne!(now[call], hash, "{call}");
+    }
+}
+
 /// The generator's order of the access levels is what the phases allow.
 #[test]
 fn a_narrower_access_allows_no_phase_the_wider_one_does_not() {

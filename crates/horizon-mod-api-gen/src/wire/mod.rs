@@ -7,6 +7,7 @@ mod calls;
 mod codecs;
 mod host;
 mod names;
+mod older_events;
 pub use names::no_wider_than;
 mod prepared;
 #[cfg(test)]

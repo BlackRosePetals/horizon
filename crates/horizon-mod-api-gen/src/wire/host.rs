@@ -2,6 +2,7 @@
 //! `fn call<R>(&self, class: CallClass, frame: Frame, id: u32, handler: Option<Id>,
 //! encode: impl FnOnce(&mut Writer), decode: impl FnOnce(&mut Reader<'_>) -> Result<R, WireError>) -> Option<R>`.
 //! `None` means refused/trapped; the runtime poisons the group before returning it.
+use super::older_events::Grown;
 use super::{Method, calls::*, ty::Ty};
 use heck::ToSnakeCase;
 use std::fmt::Write;
@@ -211,6 +212,7 @@ fn event_input(
     setup: &mut String,
     put: &mut String,
     prepared: Option<&str>,
+    grown: Option<&Grown>,
 ) {
     if types.defs[def].append.is_some() || types.defs[def].projection.is_some() {
         write!(
@@ -248,6 +250,8 @@ fn event_input(
     };
     for f in fields.iter() {
         let path = format!("{expr}.{}", f.rust);
+        let since = grown.filter(|grown| grown.adds(&f.rust)).map(|g| g.since);
+        let written = put.len();
         if prepared == Some(f.rust.as_str()) {
             put.push_str("w.put(&prepared.slot);w.put(&prepared.generation);");
             continue;
@@ -280,7 +284,7 @@ fn event_input(
                     && types.defs[*d].lifetimes != 0
                     && types.defs[*d].view.is_none()
                 {
-                    event_input(types, *d, &path, setup, put, None);
+                    event_input(types, *d, &path, setup, put, None, None);
                 } else if let Ty::Option(opt_inner) = ty
                     && matches!(&**opt_inner, Ty::Named(d) if types.defs[*d].view.is_some())
                 {
@@ -293,6 +297,12 @@ fn event_input(
                     put.push_str(&self::put(ty, &path));
                 }
             }
+        }
+        if let Some(since) = since
+            && put.len() > written
+        {
+            let field = put.split_off(written);
+            write!(put, "if w.knows({since}) {{ {field} }}").unwrap();
         }
     }
 }
@@ -907,6 +917,7 @@ impl Cx {
                 } else {
                     None
                 };
+                let grown = Grown::of(types, m);
                 let (mut setup, mut put, mut take, mut apply) =
                     (String::new(), String::new(), String::new(), String::new());
                 let mut backs = vec!["answer".to_string()];
@@ -930,6 +941,7 @@ impl Cx {
                                 &mut setup,
                                 &mut put,
                                 prepared_field,
+                                grown,
                             );
                         }
                         Ty::Ref(inner, mutable) if matches!(&**inner, Ty::Named(d) if types.defs[*d].lifetimes != 0) =>
@@ -944,6 +956,7 @@ impl Cx {
                                 &mut setup,
                                 &mut put,
                                 prepared_field,
+                                grown,
                             );
                             let leaves =
                                 writeback_fields(types, *d, &format!("p{i}"), *mutable).unwrap();
@@ -981,6 +994,21 @@ impl Cx {
                                         let place = if leaf.reference { "*" } else { "" };
                                         format!("take_back(&{place}{})", leaf.path)
                                     };
+                                    let added = (leaf.path.rsplit_once('.'))
+                                        .zip(grown)
+                                        .filter(|((_, field), grown)| grown.adds(field));
+                                    if let Some((_, grown)) = added {
+                                        // What an older mod was not sent stays as it is.
+                                        let (owned, path, since) =
+                                            (&leaf.owned, &leaf.path, grown.since);
+                                        write!(take, "let {local}: Option<{owned}> = if r.knows({since}) {{ Some(r.{answer}?) }} else {{ None }};").unwrap();
+                                        write!(
+                                            apply,
+                                            "if let Some(value) = {local} {{ {path} = value; }}"
+                                        )
+                                        .unwrap();
+                                        continue;
+                                    }
                                     write!(take, "let {local}: {} = r.{answer}?;", leaf.owned)
                                         .unwrap();
                                 }
