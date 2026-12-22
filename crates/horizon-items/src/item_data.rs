@@ -963,7 +963,7 @@ impl ItemStack {
         .then(|| patch.clone())
     }
     pub fn data_mut(&mut self) -> &mut StackData {
-        Arc::make_mut(self.extra.get_or_insert_with(Arc::default))
+        Arc::make_mut(self.extra.get_or_insert_default())
     }
     /// Drops an all-default component box so equal stacks compare equal.
     pub fn tidy(&mut self) {
