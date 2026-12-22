@@ -4560,7 +4560,7 @@ impl Hub {
         };
         let mut resident = rules
             .is_some()
-            .then(|| self.terrain_resident.get_or_insert_with(Default::default));
+            .then(|| self.terrain_resident.get_or_insert_default());
         let mut terrain_ready = |c: &Chunk| {
             rules.as_ref().is_none_or(|rules| {
                 resident
