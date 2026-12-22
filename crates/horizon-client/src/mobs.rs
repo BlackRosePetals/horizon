@@ -707,7 +707,7 @@ impl NamedDamage {
         use std::{collections::HashSet, sync::Mutex};
         static NAMES: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
         let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
-        let names = names.get_or_insert_with(HashSet::new);
+        let names = names.get_or_insert_default();
         match names.get(name) {
             Some(&found) => found,
             None => {
