@@ -5974,6 +5974,36 @@ mod same_vehicle_push_tests {
                 .extra
                 .set_body(Some("minecraft:iron_horse_armor".into()));
             assert!(can_freeze(&horse, w));
+            let immune = std::collections::HashMap::from([(
+                "minecraft:immune_to_freezing".to_owned(),
+                std::collections::HashSet::from(["minecraft:pig".to_owned()]),
+            )]);
+            let packed = MobWorld {
+                entity_tags: Some(&immune),
+                ..w.clone()
+            };
+            let pig = Mob::new(
+                2,
+                std::sync::Arc::new(types.types["minecraft:pig"].clone()),
+                Vec3::ZERO,
+                0.0,
+            );
+            assert!(can_freeze(&pig, w), "a pig freezes with the game's tag");
+            assert!(!can_freeze(&pig, &packed), "the pack's immune tag");
+            let zombie = Mob::new(
+                3,
+                std::sync::Arc::new(types.types["minecraft:zombie"].clone()),
+                Vec3::ZERO,
+                0.0,
+            );
+            assert!(
+                !can_freeze(&zombie, w),
+                "a zombie is immune with the game's tag"
+            );
+            assert!(
+                can_freeze(&zombie, &packed),
+                "the pack replaces the game's tag, zombie no longer immune"
+            );
         }));
     }
 

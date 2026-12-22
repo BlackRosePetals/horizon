@@ -197,6 +197,12 @@ mod tests {
         assert!(game.is_redirectable_type("minecraft:arrow"));
         assert!(game.is_redirectable_type("minecraft:fireball"));
         assert!(!game.is_redirectable_type("minecraft:wind_charge"));
+        assert!(game.entity_type_is("minecraft:redirectable_projectile", "minecraft:arrow"));
+        assert!(!game.entity_type_is("minecraft:redirectable_projectile", "minecraft:wind_charge"));
+        assert!(game.entity_type_in_tag("minecraft:arrow", "minecraft:redirectable_projectile"));
+        assert!(
+            !game.entity_type_in_tag("minecraft:wind_charge", "minecraft:redirectable_projectile")
+        );
         let registry = game.pack.assets.registry;
         let stone = registry.default_state("minecraft:stone").unwrap();
         let oak_fence = registry.default_state("minecraft:oak_fence").unwrap();

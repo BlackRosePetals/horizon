@@ -395,7 +395,7 @@ impl adv::World for View<'_, '_> {
         match registry {
             "item" => items.item_in_tag(tag, id),
             "block" => items.block_in_tag(tag, id),
-            "entity_type" => self.0.res.mob_data().entity_has(tag, id),
+            "entity_type" => self.0.entity_type_is(tag, id),
             "worldgen/biome" => self.0.res.mob_data().biome_has(tag, id),
             "worldgen/structure" => vanilla_structure_tags(&self.0.options.resources)
                 .get(tag)

@@ -845,10 +845,7 @@ impl Game<'_> {
                         && !m.no_ai
                         && m.extra.rider == Some(rider)
                         && self.mobs.iter().find(|r| r.id == rider).is_some_and(|r| {
-                            !self
-                                .res
-                                .mob_data()
-                                .entity_has("minecraft:non_controlling_rider", &r.kind.id)
+                            !self.entity_type_is("minecraft:non_controlling_rider", &r.kind.id)
                         })
                 };
             } else if self.boats.iter().any(|b| b.id == id) {

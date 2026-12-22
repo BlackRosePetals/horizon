@@ -618,6 +618,18 @@ impl Game<'_> {
         self.world_entity_tags()
             .unwrap_or(&self.res.mob_data().entity_tags)
     }
+    /// `EntityType.is(TagKey)` by type name: the tag this world plays with.
+    /// A remote client answers from the tags its server sent (installed in
+    /// `server_items`), as `is_redirectable_type`; otherwise the world's
+    /// data packs' tags over the game's own.
+    pub(in crate::game) fn entity_type_is(&self, tag: &str, type_name: &str) -> bool {
+        if let Some(items) = &self.server_items {
+            return items.entity_type_in_tag(tag, type_name);
+        }
+        self.entity_type_tags()
+            .get(tag)
+            .is_some_and(|members| members.contains(type_name))
+    }
     /// `LivingEntity.canBreatheUnderwater` for a player (`Player` doesn't override it):
     /// `minecraft:player` in the world's `#can_breathe_under_water`. Vanilla's tag doesn't
     /// list it; a data pack can add it.

@@ -101,3 +101,42 @@ fn content_only_provider_override_applies_on_initial_open_and_reload() {
 
     let _ = std::fs::remove_dir_all(&scratch);
 }
+
+/// A world data pack's entity type tags replace the game's own in
+/// `EntityType.is` checks, including the mod API's `entity_type_in_tag`.
+#[test]
+#[ignore = "daily"]
+fn entity_type_tag_checks_read_the_worlds_packs() {
+    mod_platform::testing::with_mods(Default::default(), || {
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            let root = tempfile::tempdir().unwrap();
+            game.world_root = root.path().to_owned();
+            game.options.dedicated = Some(Vec::new());
+            let pack = root.path().join("datapacks/entity-types");
+            let file = pack.join("data/minecraft/tags/entity_type/undead.json");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(
+                pack.join("pack.mcmeta"),
+                r#"{"pack":{"description":"Entity type tag fixture"}}"#,
+            )
+            .unwrap();
+            std::fs::write(
+                root.path().join("datapacks.json"),
+                r#"{"enabled":["file/entity-types"],"disabled":[]}"#,
+            )
+            .unwrap();
+            std::fs::write(&file, r#"{"replace":true,"values":["minecraft:cow"]}"#).unwrap();
+            let packs = game.reload_datapacks(false, &[]).unwrap();
+            let resources = game.options.resources.clone();
+            game.world_tables = game
+                .stage_world_tables(&packs, false, &resources)
+                .unwrap()
+                .0;
+            assert!(game.entity_type_is("minecraft:undead", "minecraft:cow"));
+            assert!(!game.entity_type_is("minecraft:undead", "minecraft:zombie"));
+            assert!(game.entity_type_in_tag("minecraft:cow", "minecraft:undead"));
+            assert!(!game.entity_type_in_tag("minecraft:zombie", "minecraft:undead"));
+            game.world_tables = None;
+        });
+    });
+}

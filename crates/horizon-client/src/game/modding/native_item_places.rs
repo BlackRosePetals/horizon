@@ -159,7 +159,7 @@ impl Game<'_> {
     /// type tag `tag` (`minecraft:cannot_be_pushed_onto_boats`).
     pub(super) fn entity_type_in_tag(&self, entity_type: &str, tag: &str) -> bool {
         let tag = horizon_client::command::args::normalize(tag);
-        self.res.mob_data().entity_has(&tag, entity_type)
+        self.entity_type_is(&tag, entity_type)
     }
     /// `DefaultAttributes.getSupplier(type).getValue(attribute)`: the entity type's default
     /// value of `attribute`, clamped to the attribute's range, before any saved values or

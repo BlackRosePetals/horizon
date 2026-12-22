@@ -51,9 +51,7 @@ pub fn can_freeze(m: &Mob, w: &MobWorld) -> bool {
     if m.species() == super::Species::SulfurCube && crate::mobs::sulfur_cube::has_body(m) {
         return false;
     }
-    if w.data
-        .entity_has("minecraft:immune_to_freezing", &m.kind.id)
-    {
+    if w.entity_type_is("minecraft:immune_to_freezing", &m.kind.id) {
         return false;
     }
     !wears_freeze_immune(m, w)

@@ -357,4 +357,29 @@ fn ravager_steering_follows_resolved_raiders_tag() {
         ) & CONTROLLED,
         CONTROLLED
     );
+    // A pack's non_controlling_rider tag removes a rider's control.
+    let non_controlling = HashMap::from([(
+        "minecraft:non_controlling_rider".to_owned(),
+        HashSet::from(["minecraft:pillager".to_owned()]),
+    )]);
+    assert_eq!(
+        drive_flags(
+            Species::Spider,
+            Species::Pillager,
+            "minecraft:pillager",
+            None
+        ) & (CONTROLLED | TARGET),
+        CONTROLLED,
+        "a spider disables CONTROLLED for a pillager rider by default"
+    );
+    assert_eq!(
+        drive_flags(
+            Species::Spider,
+            Species::Pillager,
+            "minecraft:pillager",
+            Some(&non_controlling)
+        ) & (CONTROLLED | TARGET),
+        0,
+        "the pack's non_controlling_rider tag clears the spider's disabled flags"
+    );
 }

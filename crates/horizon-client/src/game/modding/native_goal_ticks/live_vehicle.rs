@@ -109,8 +109,7 @@ impl GoalCx<'_, '_> {
         if let Some(rider) = self.entity_mob(first) {
             let tagged = self
                 .w
-                .data
-                .entity_has("minecraft:non_controlling_rider", &rider.kind.id);
+                .entity_type_is("minecraft:non_controlling_rider", &rider.kind.id);
             return (!vehicle.no_ai && !tagged).then(|| LivingRef::new(first));
         }
         // The game only lets a player control this kind when the relevant

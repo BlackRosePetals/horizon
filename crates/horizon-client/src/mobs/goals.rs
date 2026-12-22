@@ -1171,8 +1171,7 @@ impl Goal for ClimbOnTopOfPowderSnow {
         if !super::ai::in_powder_snow(m, cx.w)
             || !cx
                 .w
-                .data
-                .entity_has("minecraft:powder_snow_walkable_mobs", &m.kind.id)
+                .entity_type_is("minecraft:powder_snow_walkable_mobs", &m.kind.id)
         {
             return false;
         }

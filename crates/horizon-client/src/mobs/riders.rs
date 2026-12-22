@@ -708,13 +708,7 @@ fn controller<'a>(m: &Mob, w: &'a MobWorld) -> Option<&'a Seen> {
     m.extra
         .rider
         .and_then(|id| w.passenger_object(id))
-        .filter(|r| {
-            r.alive
-                && !w.data.entity_has(
-                    "minecraft:non_controlling_rider",
-                    &format!("minecraft:{}", super::species::def(r.species).name),
-                )
-        })
+        .filter(|r| r.alive && !w.entity_type_is("minecraft:non_controlling_rider", &r.kind.id))
 }
 /// Vehicle goal flags are independent of whether the rider has a combat target.
 /// Ravager.updateControlFlags permits riders in `minecraft:raiders`, unlike Mob.updateControlFlags.
