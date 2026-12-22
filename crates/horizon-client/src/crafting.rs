@@ -1290,10 +1290,7 @@ impl Special {
                     return None;
                 }
                 let mut out = result.over(target_stack, 0);
-                let explosion = out
-                    .data_mut()
-                    .firework_explosion
-                    .get_or_insert_with(FireworkExplosion::default);
+                let explosion = out.data_mut().firework_explosion.get_or_insert_default();
                 explosion.fade = colors;
                 out
             }
