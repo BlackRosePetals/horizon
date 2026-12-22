@@ -50,8 +50,9 @@ one of three classes:
   has; a behaviour removed. Anything that makes the game refuse a wasm mod built before it: an existing call gone or
   with another signature hash (its arguments or answer, or a field of a borrowing record they reach, reordered too), a
   call reaching other owned types, a wire layout change of an owned type an existing call or the core reaches, hidden
-  ones too (an enum variant inserted or appended too), and a change to the wire core (`core:wire`: a transport
-  value or control payload, a hand-written codec, the NBT tag ids or limits, or a prepared hook's ABI).
+  ones too (an enum variant inserted or appended too), a changed hand-written codec an existing call reaches, and a
+  change to the wire core (`core:wire`: a transport value or control payload, a codec every call shares, the NBT tag
+  ids or limits, or a prepared hook's ABI).
 - **Conditional**: it breaks only some mods, which the [fit test](04-fit.md) finds from each mod's source (except a
   behaviour's `version`, which no fit report shows: a mod relies on a behaviour without naming it). A field
   added to a struct mods can build, or an argument added to a hook (only a mod that writes it out in full); a struct
@@ -68,7 +69,7 @@ same report for two published builds.
 When the `verify (mod API)` check runs on a pull request, its summary carries this report, comparing the merge
 base with the head; `--calls` adds the calls and core each build's wasm mods are checked by (`horizon-stage surface
 ROOT OUT --calls CALLS` writes them). `--layouts` adds what both builds compiled: the core layout and every call's
-hash, exactly as the game compares them (`crates/horizon-mod-api/examples/wire_layouts.rs` prints them). Every
+hash without the codecs it reaches (`crates/horizon-mod-api/examples/wire_layouts.rs` prints them). Every
 compiled change is reported under the call's id or `core:wire`, even when the source shows a cause (a type the call
 reaches, for example): one hash per call cannot tell whether that cause is all of it, so a note names the call or
 `core:wire` too. One note can list all of a change's ids. This also catches what the source shows nothing of, a
@@ -93,7 +94,7 @@ shape and not the layout, and needs a note. It reports, and fails the check only
 A wasm mod keeps loading on a later build that only added to the API: a method anywhere in a trait, a hook, a
 type. Each call the mod makes is its own import, linked by name and signature, and each export is known by its name.
 Before the mod runs, the game compares each of the mod's calls with its own, including the Wire layout of every type
-the call reaches (an enum's case order too). A hook added after the mod was built is never subscribed; a direct
+the call reaches (an enum's case order too) and the text of every hand-written codec it reaches. A hook added after the mod was built is never subscribed; a direct
 call of it answers that the mod has none.
 
 Every mod imports and exports its whole SDK: the generated guest hands out `dyn` host traits, and a vtable keeps
@@ -111,10 +112,11 @@ The game also refuses a mod when:
 
 - what every call shares changed: a transport value (`mod_api::wire::PROTOCOL`: reserved IDs, the group state,
   reply tags and limits, and `CORE_VERSION`, bumped by hand for a transport change no value shows), the file
-  roots, the prepared ABI, or a hand-written codec, including the NBT tag ids and limits and the `serde` shapes
-  some codecs embed (one added counts too). Encodings written outside those files, such as the NBT reader and
-  writer, are pinned byte for byte by `horizon-mod-vocab/tests/wire_golden.rs` instead. Published SDKs reviewed as
-  having the same transport are listed in `mod_surface::boundary::COMPATIBLE_CORES`, and their mods load;
+  roots, the prepared ABI, the NBT tag ids and limits, or the text of the codecs in `horizon-mod-vocab/src/wire/mod.rs`
+  and of the macros that write one. A codec of its own type counts for the calls that reach the type instead, so
+  adding one refuses no mod. Encodings written outside those files, such as the NBT reader and
+  writer, are pinned byte for byte by `horizon-mod-vocab/tests/wire_golden.rs` instead. SDKs published before
+  codecs counted per call are listed in `mod_surface::boundary::COMPATIBLE_CORES`, and their mods load;
 - the members of one linked group were built against different builds;
 - a point it listens to changed or is gone.
 

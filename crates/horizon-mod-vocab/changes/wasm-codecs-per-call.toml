@@ -1,0 +1,3 @@
+ids = ["core:wire"]
+why = "The wire core no longer covers every hand-written codec (#26803). Each call's hash covers the codecs it reaches, so a codec added for a new type refuses no mod, and a changed one only the mods using a call that reaches it. The core changes once for this."
+migrate = "Nothing: mods built with the published SDKs (`COMPATIBLE_CORES`) load as before."

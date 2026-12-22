@@ -101,6 +101,7 @@ fn call(key: &str, signature: &str, export: bool, reached: &[(&str, &str)]) -> C
     Call {
         key: key.into(),
         signature: signature.into(),
+        codecs: None,
         export,
         owned: owned(reached),
     }
@@ -169,8 +170,38 @@ fn a_changed_signature_of_an_existing_call_breaks_under_its_method() {
     assert_eq!(
         d.changes[0].what,
         [
-            "call `Hooks::terrain_model`: its signature hash changed (`00000000000000aa` → `00000000000000bb`), its arguments, answer or a borrowing record they reach: every wasm mod built before it is refused at load"
+            "call `Hooks::terrain_model`: its signature hash changed (`00000000000000aa` → `00000000000000bb`), its arguments, answer or a borrowing record they reach: every wasm mod built before it that uses it is refused at load"
         ]
+    );
+}
+
+#[test]
+fn a_changed_codec_breaks_the_calls_that_reach_it() {
+    let s = surface(&["place_block", "tick"], vec![]);
+    let with = |codecs: [Option<&str>; 2]| {
+        let mut calls = ["Hooks::place_block", "Hooks::tick"].map(|key| call(key, "aa", true, &[]));
+        for (call, codecs) in calls.iter_mut().zip(codecs) {
+            call.codecs = codecs.map(str::to_owned);
+        }
+        boundary("c0", calls.into())
+    };
+    let changed = |old, new| {
+        let d = compared((&s, &with(old)), (&s, &with(new)));
+        undeclared(&d)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let old = [Some("c1"), Some("d1")];
+    assert_eq!(
+        changed(old, [Some("c2"), Some("d1")]),
+        ["method:Hooks::place_block"]
+    );
+    assert_eq!(changed(old, old), Vec::<String>::new());
+    assert_eq!(
+        changed([None, None], old),
+        Vec::<String>::new(),
+        "an SDK from before the codecs were told apart says nothing of them"
     );
 }
 
@@ -386,7 +417,7 @@ fn a_compiled_change_the_source_does_not_show_breaks_under_the_call() {
     assert_eq!(
         d.changes[0].what,
         [
-            "call `Hooks::tick`: its compiled layout changed (`a1` → `a2`): every wasm mod built before it is refused at load"
+            "call `Hooks::tick`: its compiled layout changed (`a1` → `a2`): every wasm mod built before it that uses it is refused at load"
         ]
     );
     let d = compiled(

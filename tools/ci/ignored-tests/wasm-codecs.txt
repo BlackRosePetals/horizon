@@ -1,0 +1,1 @@
+horizon-mod-api-gen wire::codecs::tests::every_codec_is_covered lib daily slow

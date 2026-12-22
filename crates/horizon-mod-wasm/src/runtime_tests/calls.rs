@@ -8,6 +8,11 @@ const NEXT_LONG: (&str, &str) = ("StructureRandom", "next_long");
 /// A guest importing `imports` (wasm import names) and answering `CALLS` with `table`; every
 /// other export runs `body`.
 fn member(imports: &[&str], table: &[(String, u64, bool)], body: &str) -> Vec<u8> {
+    member_of(*mod_api::wire::LAYOUT, imports, table, body)
+}
+
+/// [`member`], answering core `layout`.
+fn member_of(layout: u64, imports: &[&str], table: &[(String, u64, bool)], body: &str) -> Vec<u8> {
     let declared: String = imports
         .iter()
         .enumerate()
@@ -37,7 +42,6 @@ fn member(imports: &[&str], table: &[(String, u64, bool)], body: &str) -> Vec<u8
         else
           global.get $calls i32.const 1 i32.add global.set $calls {body}
         end))"#,
-        layout = *mod_api::wire::LAYOUT,
         calls = mod_api::wire::CALLS as i32,
         answer = (4096u64 << 32) | bytes.bytes().len() as u64,
     ))
@@ -305,27 +309,47 @@ fn a_part_that_cannot_say_what_it_subscribes_to_refuses_the_mod() {
     })
 }
 
-/// `COMPATIBLE_CORES` holds only while the transport is what those SDKs were built with. When
-/// this fails, the transport changed: clear the list, then put the new value here.
+/// A mod of a published SDK hashes its calls without the codecs they reach; a mod of this build
+/// has them in. Each is compared with the game's calls in its own form.
+#[test]
+fn a_mod_of_a_compatible_sdk_answers_calls_without_their_codecs() {
+    crate::test_stack::on_guest_stack(|| {
+        let name = import(("Host", "item_key"));
+        let now = entry(crate::calls::key(name));
+        let before = mod_api::call_layouts_before_codecs()
+            .into_iter()
+            .find(|(key, ..)| *key == now.0)
+            .map(|(key, hash, export)| (key.to_owned(), hash, export))
+            .unwrap();
+        assert_ne!(now, before, "`Identifier` crosses by a codec");
+        let ours = *mod_api::wire::LAYOUT;
+        let theirs = horizon_mod_package::manifest::WASM_COMPATIBLE_CORES[0].compiled;
+        for (core, call, loads) in [
+            (ours, &now, true),
+            (theirs, &before, true),
+            (ours, &before, false),
+            (theirs, &now, false),
+        ] {
+            let module = member_of(core, &[name], std::slice::from_ref(call), "unreachable");
+            assert_eq!(
+                load(&[("test", &module)]).is_ok(),
+                loads,
+                "{core:x} {call:x?}"
+            );
+        }
+    });
+}
+
+/// `COMPATIBLE_CORES` holds only while the transport is what those SDKs were built with, and the
+/// core hash covers all of it: its values, its payloads, the file roots and the codecs every call
+/// shares. When this fails, the transport changed: clear the list, then put the new value here.
 #[test]
 fn compatible_cores_end_with_the_transport() {
-    use crate::calls::core_matches;
-    use mod_api::wire::{Wire, layout_mix, layout_name};
-    let mut transport = mod_api::prepared_abi_layout();
-    for &(name, value) in mod_api::wire::PROTOCOL {
-        transport = layout_mix(layout_mix(transport, layout_name(name)), value);
-    }
-    for payload in [
-        mod_api::wire::InitInput::layout(&mut vec![]),
-        mod_api::wire::ReleaseInput::layout(&mut vec![]),
-        mod_api::wire::Id::layout(&mut vec![]),
-        mod_api::wire::CallsAnswer::layout(&mut vec![]),
-    ] {
-        transport = layout_mix(transport, payload);
-    }
-    assert_eq!(transport, 0x120c_adf7_f624_a417, "{transport:#x}");
-    assert!(core_matches(*mod_api::wire::LAYOUT));
-    assert!(!core_matches(*mod_api::wire::LAYOUT ^ 1));
+    use crate::calls::of_core;
+    let core = *mod_api::wire::LAYOUT;
+    assert_eq!(core, 0xfabf_4054_da41_2bad, "{core:#x}");
+    assert!(of_core(core).is_some());
+    assert!(of_core(core ^ 1).is_none());
 }
 
 /// A mod built when `data_map_value` had another access level answers another hash for it (the

@@ -10,6 +10,7 @@
 //!   the load-phase access the game checks before serving it ([`access_checks`]), mixed with
 //!   the `Wire` layout of every owned type it reaches, which the generator can't see. The game
 //!   compares the mod's table with its own when the mod loads.
+use super::codecs::Codecs;
 use super::ty::{BorrowedShape, Ty, Types};
 use super::{Method, exports};
 use std::fmt::Write as _;
@@ -137,6 +138,11 @@ fn canon(types: &Types<'_>, ty: &Ty, out: &mut String, seen: &mut Vec<usize>) {
 /// and type in order (two swapped arguments of one type mean another call), its answer type,
 /// and the generated shape of each borrowing type among them.
 pub(super) fn signature(types: &Types<'_>, m: &Method) -> u64 {
+    fnv(&carried(types, m))
+}
+
+/// What [`signature`] hashes.
+pub(super) fn carried(types: &Types<'_>, m: &Method) -> String {
     let mut text = format!("receiver:{:?};", m.receiver);
     let mut seen = Vec::new();
     for (name, ty) in &m.params {
@@ -146,7 +152,7 @@ pub(super) fn signature(types: &Types<'_>, m: &Method) -> u64 {
     }
     text.push_str("->");
     canon(types, &m.ret, &mut text, &mut seen);
-    fnv(&text)
+    text
 }
 
 /// The accessor that hands `m`'s trait over (`REACHED`): the generated host checks its access
@@ -328,13 +334,24 @@ fn answer_crossing(m: &Method) -> Option<&'static str> {
     })
 }
 
-/// Every call both sides know, as `(key, signature hash, owned types reached, export)`: the
-/// imports, the methods of held handlers and the exports.
+/// A call both sides know.
+pub(super) struct Call {
+    pub key: String,
+    pub signature: u64,
+    /// The owned types it reaches, by name.
+    pub owned: Vec<usize>,
+    /// The hash of the hand-written codecs it reaches ([`Codecs::reached`]), 0 for none.
+    pub codecs: u64,
+    pub export: bool,
+}
+
+/// Every call both sides know: the imports, the methods of held handlers and the exports.
 pub(super) fn calls(
     types: &Types<'_>,
     methods: &[Method],
     dropped: &[Method],
-) -> Vec<(String, u64, Vec<usize>, bool)> {
+    codecs: &Codecs,
+) -> Vec<Call> {
     let imports = super::calls::imports(methods)
         .into_iter()
         .map(|m| (m, false, false));
@@ -361,26 +378,45 @@ pub(super) fn calls(
             } else {
                 signature
             };
-            (key(m, held), signature, found, export)
+            Call {
+                key: key(m, held),
+                signature,
+                owned: found,
+                codecs: codecs.reached(&carried(types, m)),
+                export,
+            }
         })
         .collect()
 }
 
 /// `call_layouts()`, for the crate that defines `Wire`: each call's key and its whole hash, the
 /// signature hash mixed with the run-time layout of each owned type it reaches in name order.
-/// Each type's layout is computed once.
-pub(super) fn layouts(types: &Types<'_>, methods: &[Method], dropped: &[Method]) -> String {
-    let calls = calls(types, methods, dropped);
+/// Each type's layout is computed once. `call_layouts` also mixes in the codecs it reaches, which
+/// the mods of the SDKs before them don't: the game compares those with `call_layouts_before_codecs`.
+pub(super) fn layouts(
+    types: &Types<'_>,
+    methods: &[Method],
+    dropped: &[Method],
+    codecs: &Codecs,
+) -> String {
+    let calls = calls(types, methods, dropped, codecs);
     let mut used: Vec<usize> = calls
         .iter()
-        .flat_map(|(_, _, d, _)| d.iter().copied())
+        .flat_map(|call| call.owned.iter().copied())
         .collect();
     used.sort_unstable();
     used.dedup();
     let slot = |def: usize| used.binary_search(&def).unwrap();
     let mut code = String::from(
-        "/// Every call of this build by its name, with its signature and the wire layout of each\n/// owned type it reaches, and whether it is an export: what the game compares with a mod's own\n/// when it loads.\n#[doc(hidden)]\npub fn call_layouts() -> ::std::vec::Vec<(&'static str, u64, bool)> {\nlet d: [u64; ",
+        "/// Every call of this build by its name, with its signature, the wire layout of each owned\n/// type and the hand-written codecs it reaches, and whether it is an export: what the game\n/// compares with a mod's own when it loads.\n#[doc(hidden)]\npub fn call_layouts() -> ::std::vec::Vec<(&'static str, u64, bool)> {\nlet mut calls = call_layouts_before_codecs();\nfor (call, codecs) in calls.iter_mut().zip([",
     );
+    for call in &calls {
+        write!(code, "{:#x},", call.codecs).unwrap();
+    }
+    code.push_str(
+        "]) {\nif codecs != 0 { call.1 = crate::wire::layout_mix(call.1, codecs); }\n}\ncalls\n}\n",
+    );
+    code.push_str("/// [`call_layouts`] without the codecs, as the SDKs before them answer.\n#[doc(hidden)]\npub fn call_layouts_before_codecs() -> ::std::vec::Vec<(&'static str, u64, bool)> {\nlet d: [u64; ");
     write!(code, "{}] = [", used.len()).unwrap();
     for def in &used {
         write!(
@@ -395,8 +431,15 @@ pub(super) fn layouts(types: &Types<'_>, methods: &[Method], dropped: &[Method])
         .iter()
         .filter_map(|m| Some((key(m, false), answer_crossing(m)?)))
         .collect();
-    for (key, signature, found, export) in &calls {
-        let reached: String = found
+    for Call {
+        key,
+        signature,
+        owned,
+        export,
+        ..
+    } in &calls
+    {
+        let reached: String = owned
             .iter()
             .map(|def| format!("d[{}],", slot(*def)))
             .collect();
@@ -498,29 +541,30 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let types = Types::new(crate::index::Index::new(&root, &[])).unwrap();
         let started = method("Hooks", "server_started", i32());
-        let (_, hash, _, export) = calls(&types, std::slice::from_ref(&started), &[])
+        let codecs = Codecs::read(&root, &types.index).unwrap();
+        let call = calls(&types, std::slice::from_ref(&started), &[], &codecs)
             .into_iter()
-            .find(|(key, ..)| key == "Hooks::server_started")
+            .find(|call| call.key == "Hooks::server_started")
             .unwrap();
         let id = export_id("Hooks", "server_started");
-        assert!(export);
+        assert!(call.export);
         let signature = checked_signature(&types, &started, &[], &[]);
-        assert_eq!(hash, export_hash(signature, id));
-        assert_ne!(hash, export_hash(signature, id ^ 1));
+        assert_eq!(call.signature, export_hash(signature, id));
+        assert_ne!(call.signature, export_hash(signature, id ^ 1));
     }
 
     /// A subscription export is hashed by the names it sends, not by `HookId`'s layout, which
     /// a hook added to the game changes.
     #[test]
     fn subscriptions_hash_what_they_send() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let types = Types::new(crate::index::Index::new(&root, &[])).unwrap();
+        let codecs = Codecs::read(&root, &types.index).unwrap();
         let code = layouts(
-            &Types::new(crate::index::Index::new(
-                &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
-                &[],
-            ))
-            .unwrap(),
+            &types,
             &[method("Hooks", "subscribed", i32())],
             &[],
+            &codecs,
         );
         assert!(code.contains("crate::wire::SubscribedAnswer as crate::wire::Wire"));
     }
@@ -533,6 +577,7 @@ mod tests {
     fn a_calls_access_is_part_of_its_hash() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let types = Types::new(crate::index::Index::new(&root, &[])).unwrap();
+        let codecs = Codecs::read(&root, &types.index).unwrap();
         let build = |own: &str, accessor: &str| {
             let mut value = method("Host", "data_map_value", i32());
             value.access = Some(own.to_owned());
@@ -548,10 +593,11 @@ mod tests {
             (methods, vec![levels])
         };
         let hashes = |(methods, dropped): (Vec<Method>, Vec<Method>)| {
-            let table: std::collections::HashMap<String, u64> = calls(&types, &methods, &dropped)
-                .into_iter()
-                .map(|(key, hash, ..)| (key, hash))
-                .collect();
+            let table: std::collections::HashMap<String, u64> =
+                calls(&types, &methods, &dropped, &codecs)
+                    .into_iter()
+                    .map(|call| (call.key, call.signature))
+                    .collect();
             let names: Vec<String> = methods
                 .iter()
                 .map(|m| import_name(&types, m, false))

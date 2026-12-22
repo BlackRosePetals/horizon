@@ -1,11 +1,12 @@
 //! Prints what the game compares with a wasm mod's own when it loads, as this build compiled it:
 //! the core layout (`mod_api::wire::LAYOUT`) and every call's key, hash and whether it is an
-//! export (`mod_api::call_layouts`), with how many calls it wrote, so a truncated copy is told
+//! export, with how many calls it wrote, so a truncated copy is told
 //! apart. `tools/ci/surface_report.py` compares a pull request's with
-//! its base's (`mod_surface::boundary::Compiled`). It must build on older trees too: CI builds a
+//! its base's (`mod_surface::boundary::Compiled`). The hashes leave out the hand-written codecs a call
+//! reaches (`mod_api::call_layouts_before_codecs`): the boundary document names those call by call. It must build on older trees too: CI builds a
 //! base with the head's copy of this file.
 fn main() {
-    let mut calls = mod_api::call_layouts();
+    let mut calls = mod_api::call_layouts_before_codecs();
     calls.sort();
     let mut out = format!(
         "{{\n  \"schema\": 1,\n  \"core\": \"{:016x}\",\n  \"count\": {},\n  \"calls\": [",

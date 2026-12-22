@@ -86,6 +86,7 @@ fn hook_methods_boundary(signature: &str) -> Boundary {
             .map(|name| Call {
                 key: format!("Hooks::{name}"),
                 signature: format!("{name}-{signature}"),
+                codecs: None,
                 export: false,
                 owned: vec![],
             })

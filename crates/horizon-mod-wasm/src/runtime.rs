@@ -1394,12 +1394,10 @@ impl WasmMod {
                 .map_err(load)?
                 .call(&mut group.store, ())
                 .map_err(load)?;
-            if !crate::calls::core_matches(layout) {
-                return Err(Refusal::Layout {
-                    built: layout,
-                    game: *mod_api::wire::LAYOUT,
-                });
-            }
+            let game = crate::calls::of_core(layout).ok_or(Refusal::Layout {
+                built: layout,
+                game: *mod_api::wire::LAYOUT,
+            })?;
             let input = instance
                 .get_typed_func(&mut group.store, "horizon_in")
                 .map_err(load)?;
@@ -1409,7 +1407,7 @@ impl WasmMod {
             let mut table = calls_of(&mut group.store, group.memory, &input, &hook)
                 .map_err(|e| Refusal::Runtime(format!("{name}: its calls: {e:#}")))?;
             table.sort();
-            let older = crate::calls::check(&table, &calls, &unlinked, uses)?;
+            let older = crate::calls::check(game, &table, &calls, &unlinked, uses)?;
             for call in &older.stale {
                 imported[call].store(true, Ordering::Relaxed);
             }

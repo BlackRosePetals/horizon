@@ -433,6 +433,7 @@ mod fit_tests {
         .map(|(key, export)| Call {
             key: key.into(),
             signature: "1234".into(),
+            codecs: None,
             export,
             owned: vec![],
         });

@@ -11,13 +11,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// of the mod's exports.
 pub(crate) type Table = mod_api::wire::CallsAnswer;
 
-static GAME: std::sync::LazyLock<HashMap<&'static str, (u64, bool)>> =
-    std::sync::LazyLock::new(|| {
-        mod_api::call_layouts()
-            .into_iter()
-            .map(|(key, hash, export)| (key, (hash, export)))
-            .collect()
-    });
+type Calls = HashMap<&'static str, (u64, bool)>;
+
+fn calls(table: Vec<(&'static str, u64, bool)>) -> Calls {
+    (table.into_iter())
+        .map(|(key, hash, export)| (key, (hash, export)))
+        .collect()
+}
+
+static GAME: std::sync::LazyLock<Calls> =
+    std::sync::LazyLock::new(|| calls(mod_api::call_layouts()));
+
+/// The game's calls as a mod of one of `WASM_COMPATIBLE_CORES` hashes them.
+static BEFORE_CODECS: std::sync::LazyLock<Calls> =
+    std::sync::LazyLock::new(|| calls(mod_api::call_layouts_before_codecs()));
 
 /// A hand-written guest's `horizon_hook` body that answers the game's `CALLS` question as a mod
 /// built against this game whose imports are `keys` would, and runs `body` (leaving an `i64`)
@@ -115,11 +122,15 @@ fn shim_name(owner: &str, method: &str) -> &'static str {
         .unwrap_or_else(|| panic!("{owner}::{method} is no import"))
 }
 
-/// Whether the game reads and writes a mod answering core `layout` as one of its own SDK's: this
-/// build's, or a published one's whose transport is the same.
-pub(crate) fn core_matches(layout: u64) -> bool {
+/// The game's calls as a mod answering core `layout` hashes them, or `None` when it reads and
+/// writes other bytes than this build: neither its own core nor a published one's whose transport
+/// is the same.
+pub(crate) fn of_core(layout: u64) -> Option<&'static Calls> {
     use horizon_mod_package::manifest::WASM_COMPATIBLE_CORES as COMPATIBLE_CORES;
-    layout == *mod_api::wire::LAYOUT || COMPATIBLE_CORES.iter().any(|core| core.compiled == layout)
+    if layout == *mod_api::wire::LAYOUT {
+        return Some(&GAME);
+    }
+    (COMPATIBLE_CORES.iter().any(|core| core.compiled == layout)).then(|| &*BEFORE_CODECS)
 }
 
 /// What the game answers differently for a mod built against an earlier version of the API.
@@ -140,12 +151,13 @@ pub(crate) fn unused(call: &str, uses: Option<&UsedCalls>) -> bool {
     uses.is_some_and(|uses| !uses.may_use(call))
 }
 
-/// Checks a mod's table against the game's: each call in `imported` and `unlinked` (by key,
+/// Checks a mod's table against `game`, the game's own: each call in `imported` and `unlinked` (by key,
 /// `Owner::method`; `unlinked` maps those the game changed or, `false`, doesn't have) and each
 /// export of the mod. Every mod imports and exports its whole SDK, so a call the game changed
 /// refuses the mod only if `uses`, the calls its source names, has it. Without that list any
 /// changed call does, and a changed query for what a handler subscribes to always does.
 pub(crate) fn check(
+    game: &Calls,
     table: &[(String, u64, bool)],
     imported: &BTreeSet<String>,
     unlinked: &BTreeMap<String, bool>,
@@ -171,7 +183,7 @@ pub(crate) fn check(
     }
     for call in imported {
         // Linking found the import under this name, so the game has it.
-        if mine.get(call.as_str()) != GAME.get(call.as_str()) {
+        if mine.get(call.as_str()) != game.get(call.as_str()) {
             tolerate(call, true)?;
             older.stale.insert(call.clone());
         }
@@ -182,7 +194,7 @@ pub(crate) fn check(
         let has = table.iter().any(|(key, _, export)| {
             *export && key.split_once("::").is_some_and(|(of, _)| of == owner)
         });
-        if has && mine.get(query) != GAME.get(query) {
+        if has && mine.get(query) != game.get(query) {
             return Err(Refusal::Call {
                 call: query.to_owned(),
                 changed: true,
@@ -192,8 +204,8 @@ pub(crate) fn check(
     // By the mod's own word for what it exports: one the game dropped, its trait's last
     // included, would never run.
     for (key, hash, _) in table.iter().filter(|(.., export)| *export) {
-        let changed = match GAME.get(key.as_str()) {
-            Some(&(game, true)) if game == *hash => continue,
+        let changed = match game.get(key.as_str()) {
+            Some(&(same, true)) if same == *hash => continue,
             Some(&(_, true)) => true,
             _ => false,
         };
@@ -201,7 +213,7 @@ pub(crate) fn check(
         older.changed_keys.insert(key.clone());
     }
     for (id, name) in crate::boundary::EXPORT_NAMES {
-        if !GAME.get(name).is_some_and(|(_, export)| *export) {
+        if !game.get(name).is_some_and(|(_, export)| *export) {
             continue;
         }
         if older.changed_keys.contains(*name) {
