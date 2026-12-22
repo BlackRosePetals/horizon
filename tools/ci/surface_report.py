@@ -39,6 +39,8 @@ ROOT = Path(__file__).resolve().parents[2]
 NOTES = "crates/horizon-mod-vocab/changes"
 LAYOUTS_EXAMPLE = "crates/horizon-mod-api/examples/wire_layouts.rs"
 LAYOUTS_SCHEMA = 1
+# What a line of a `#[wire(since = N)]` mark, of its handwritten form (`=> since N`) or of the wire revision holds.
+GROWN = "since *=|=> *since |REVISION: u32"
 # Stored compiled layouts kept in the build folder, newest first; one is about 200 KB.
 LAYOUTS_KEPT = 300
 # GitHub refuses a step summary over 1 MiB; the full report stays in the step log.
@@ -87,25 +89,16 @@ def git(*args: str) -> str:
 
 
 def previous_sdk(base: str, run_git=git) -> str | None:
-    """The nearest published SDK tag on `base`, or None when this checkout has no such tag."""
-    def tags() -> list[str]:
-        return run_git("for-each-ref", "--merged", base, "--format=%(refname:strip=2)", "refs/tags/sdk-*").splitlines()
-
-    sdk_tags = tags()
-    if not sdk_tags:
-        try:
-            run_git("fetch", "-q", "--tags", "origin")
-            sdk_tags = tags()
-        except subprocess.CalledProcessError:
-            pass
+    """The nearest published SDK tag on `base`, or None when there is none. The tags are always those of `origin`: a
+    checkout that has an older SDK's only would name that one. A shallow checkout gets its whole history. A fetch or a
+    tag that cannot be read raises, as the answer would then be a guess."""
+    shallow = run_git("rev-parse", "--is-shallow-repository").strip() == "true"
+    run_git("fetch", "-q", "--no-tags", *(["--unshallow"] if shallow else []), "origin",
+            "refs/tags/sdk-*:refs/tags/sdk-*")
     candidates = []
-    for tag in sdk_tags:
-        try:
-            sha = run_git("rev-parse", f"{tag}^{{}}").strip()
-            distance = int(run_git("rev-list", "--count", f"{sha}..{base}").strip())
-        except (ValueError, subprocess.CalledProcessError):
-            continue
-        candidates.append((distance, sha))
+    for tag in run_git("for-each-ref", "--merged", base, "--format=%(refname:strip=2)", "refs/tags/sdk-*").splitlines():
+        sha = run_git("rev-parse", f"{tag}^{{}}").strip()
+        candidates.append((int(run_git("rev-list", "--count", f"{sha}..{base}")), sha))
     return min(candidates)[1] if candidates else None
 
 
@@ -116,9 +109,18 @@ def _tool_argv(tool: str | os.PathLike[str] | Sequence[str]) -> list[str]:
     return [str(part) for part in tool]
 
 
+def fetch_commit(sha: str, run_git=git) -> None:
+    """Have the commit `sha` here with the history `previous_sdk` looks through: a fetch with a depth would cut it,
+    in a full checkout too."""
+    try:
+        run_git("cat-file", "-e", f"{sha}^{{commit}}")
+    except subprocess.CalledProcessError:
+        run_git("fetch", "-q", "--no-tags", "origin", sha)
+
+
 def historical_surface(tool: str | os.PathLike[str] | Sequence[str], sha: str, work: Path) -> tuple[Path, Path]:
     """Export the surface and calls boundary of a published SDK for PR note validation."""
-    git("fetch", "-q", "--no-tags", "--depth", "1", "origin", sha)
+    fetch_commit(sha)
     archive = work / "historical-source.tar"
     source = work / "historical-source"
     source.mkdir()
@@ -135,7 +137,7 @@ def historical_surface(tool: str | os.PathLike[str] | Sequence[str], sha: str, w
 
 
 def unpack(sha: str, into: Path) -> None:
-    git("fetch", "-q", "--no-tags", "--depth", "1", "origin", sha)
+    fetch_commit(sha)
     archive = subprocess.Popen(["git", "archive", sha, "crates", "tools/layering"], cwd=ROOT, stdout=subprocess.PIPE)
     subprocess.run(["tar", "-x", "-C", str(into)], stdin=archive.stdout, check=True)
     if archive.wait() != 0:
@@ -320,6 +322,22 @@ def unchecked(gate_on: bool, why: str) -> tuple[int, str]:
     return 0, f"No surface report: {why}.\n"
 
 
+def notes_and_growth(base: str, run_git=git) -> tuple[bool, bool]:
+    """Whether the change since `base` touches a change note, and a `#[wire(since)]` mark or the wire revision."""
+    def touched(*paths: str) -> bool:
+        return bool(run_git("diff", "--name-only", *paths).strip())
+    return (touched(base, "HEAD", "--", NOTES),
+            touched("-G" + GROWN, base, "HEAD", "--", "crates/horizon-mod-vocab/src"))
+
+
+def unchecked_revision(gate_on: bool, code: int, text: str, why: str) -> tuple[int, str]:
+    """A type grew, and the last published SDK, whose wire revision it must not share, could not be read: a failure
+    with the gate on, which can't pass what it never compared."""
+    text += (f"{'' if gate_on else 'Warning: '}The last published SDK could not be read ({why}), so whether the grown "
+             f"types need a new wire `REVISION` is not known.{' The gate fails without that check.' if gate_on else ''}\n")
+    return (1 if gate_on else code), text
+
+
 def summary(text: str) -> str:
     """The report for the job summary, at most SUMMARY_LIMIT bytes of UTF-8 in all."""
     head, foot = "### Mod API surface\n\n```text\n", "```\n"
@@ -360,13 +378,18 @@ def main() -> int:
             sha, why = None, f"the base could not be fetched: {error}"
         if sha:
             fetched = time.monotonic() - started
-            historical = None
+            historical, unread = None, None
+            # A note may be of a change since that SDK, and a grown type needs a revision it lacks.
+            grown = True
             try:
-                if git("diff", "--name-only", sha, "HEAD", "--", NOTES).strip():
+                noted, grown = notes_and_growth(sha)
+                if noted or grown:
                     if previous := previous_sdk(sha):
                         historical = historical_surface(tool, previous, work)
-            except (OSError, subprocess.CalledProcessError, ValueError):
-                pass
+                    else:
+                        unread = "no published SDK's tag was found"
+            except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                unread = str(error)
             store = os.environ.get("WIRE_LAYOUTS_STORE")
             timed = []
 
@@ -380,6 +403,8 @@ def main() -> int:
                 code, text = report(tool, work / "base", ROOT, work, gate_on, layouts)
             else:
                 code, text = report(tool, work / "base", ROOT, work, gate_on, layouts, historical)
+            if unread and grown:
+                code, text = unchecked_revision(gate_on, code, text, unread)
             text = gate_changed(sha) + text
             built = f", compiled layouts {timed[0]:.1f}s" if timed else ""
             text += f"Base {sha}; fetch {fetched:.1f}s{built}, total {time.monotonic() - started:.1f}s\n"

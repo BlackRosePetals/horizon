@@ -94,6 +94,7 @@ fn hook_methods_boundary(signature: &str) -> Boundary {
             .collect(),
         wrappers: Default::default(),
         loads: None,
+        revision: None,
     }
 }
 

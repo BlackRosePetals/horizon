@@ -401,6 +401,7 @@ pub(super) mod tests {
                     sdks: vec![],
                     unused_calls: true,
                 }),
+                revision: None,
             }
             .to_json();
             let pin = file("calls.json", bytes.as_bytes());

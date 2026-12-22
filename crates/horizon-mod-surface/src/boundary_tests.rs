@@ -2,7 +2,7 @@
 //! hashes are what the generator would write; real trees are checked by replaying
 //! `horizon-stage surface-diff --calls` on them.
 use super::{Boundary, COMPILED_SCHEMA, Call, Compiled, CompiledCall, Owned, SCHEMA, apply};
-use crate::diff::Class;
+use crate::diff::{Class, Note};
 use crate::*;
 
 fn hooks_trait(methods: &[&str]) -> Trait {
@@ -117,6 +117,7 @@ fn boundary(core: &str, calls: Vec<Call>) -> Boundary {
         calls,
         wrappers: Default::default(),
         loads: None,
+        revision: None,
     }
 }
 
@@ -132,12 +133,14 @@ fn built(core: &str, calls: &[(&str, &str)]) -> Compiled {
     Compiled {
         schema: COMPILED_SCHEMA,
         core: core.into(),
+        revisions: 0,
         calls: calls
             .iter()
             .map(|(key, layout)| CompiledCall {
                 key: (*key).into(),
                 layout: (*layout).into(),
                 older: vec![],
+                revisions: vec![],
                 export: true,
             })
             .collect(),
@@ -178,6 +181,163 @@ fn a_changed_signature_of_an_existing_call_breaks_under_its_method() {
             "call `Hooks::terrain_model`: its signature hash changed (`00000000000000aa` → `00000000000000bb`), its arguments, answer or a borrowing record they reach: every wasm mod built before it that uses it is refused at load"
         ]
     );
+}
+
+#[test]
+fn a_type_that_grows_after_an_sdk_needs_a_new_wire_revision() {
+    let with = |revision, shape: &str, older: &[&str]| {
+        let mut calls = vec![call(
+            "Hooks::tick",
+            "aa",
+            true,
+            &[("mod_api::Place", shape)],
+        )];
+        calls[0].owned[0].older = older.iter().map(|was| (*was).to_owned()).collect();
+        Boundary {
+            revision,
+            ..boundary("c0", calls)
+        }
+    };
+    let late =
+        |published, new| Vec::from_iter(super::grown_in_a_published_revision(&published, &new));
+    let published = || with(Some(4), "s1", &[]);
+    assert_eq!(
+        late(published(), with(Some(4), "s2", &["s1"])),
+        ["mod_api::Place"]
+    );
+    // A type the call gained may sort before the grown one.
+    let mut gained = with(Some(4), "s2", &["s1"]);
+    let first = super::Owned {
+        path: "mod_api::Item".into(),
+        ..gained.calls[0].owned[0].clone()
+    };
+    gained.calls[0].owned.insert(0, first);
+    assert_eq!(late(published(), gained), ["mod_api::Place"]);
+    assert_eq!(late(published(), with(Some(5), "s2", &["s1"])), [""; 0]);
+    assert_eq!(late(published(), published()), [""; 0]);
+    assert_eq!(
+        late(with(None, "s1", &[]), with(Some(4), "s2", &["s1"])),
+        [""; 0]
+    );
+}
+
+/// A mark taken off a grown type keeps today's layout and drops the one before it, which mods of
+/// an earlier SDK have.
+#[test]
+fn a_layout_the_game_served_before_stays_served() {
+    let s = surface(&["tick"], vec![]);
+    let with = |older: &[&str], narrower: &[&str]| {
+        let mut calls = vec![call("Hooks::tick", "aa", true, &[("mod_api::Place", "s3")])];
+        calls[0].owned[0].older = older.iter().map(|was| (*was).to_owned()).collect();
+        calls[0].narrower = narrower.iter().map(|was| (*was).to_owned()).collect();
+        boundary("c0", calls)
+    };
+    let was = || with(&["s1", "s2"], &["a0"]);
+    let same = compared((&s, &was()), (&s, &was()));
+    assert_eq!(undeclared(&same), Vec::<&str>::new());
+    let more = compared(
+        (&s, &was()),
+        (&s, &with(&["s0", "s1", "s2"], &["a0", "a1"])),
+    );
+    assert_eq!(undeclared(&more), Vec::<&str>::new());
+
+    let unmarked = compared((&s, &was()), (&s, &with(&["s1"], &["a0"])));
+    assert_eq!(undeclared(&unmarked), ["type:Place"]);
+    assert!(unmarked.changes[0].refuses_wasm);
+    assert!(unmarked.changes[0].what[0].contains("`s2`"));
+    let narrower = compared((&s, &was()), (&s, &with(&["s1", "s2"], &[])));
+    assert_eq!(undeclared(&narrower), ["method:Hooks::tick"]);
+
+    // The compiled tables say so of the whole call, whatever the source shows.
+    let table = |older: &[&str]| Compiled {
+        schema: COMPILED_SCHEMA,
+        core: "c0".into(),
+        revisions: 0,
+        calls: vec![CompiledCall {
+            key: "Hooks::tick".into(),
+            layout: "l3".into(),
+            older: older.iter().map(|was| (*was).to_owned()).collect(),
+            revisions: vec![],
+            export: true,
+        }],
+    };
+    let compiled = |now: &[&str]| {
+        let mut d = diff(&s, &s);
+        let (was_table, now_table) = (table(&["l1", "l2"]), table(now));
+        apply(
+            &mut d,
+            &s,
+            &s,
+            &was(),
+            &was(),
+            Some((&was_table, &now_table)),
+        );
+        d
+    };
+    assert_eq!(undeclared(&compiled(&["l1", "l2"])), Vec::<&str>::new());
+    assert_eq!(undeclared(&compiled(&["l1"])), ["method:Hooks::tick"]);
+}
+
+/// The game speaks to a mod in one revision: a call whose addition moves to a later one leaves the
+/// mods that use it beside another grown call without any, though every hash is still served.
+#[test]
+fn every_earlier_revision_keeps_one_that_has_all_its_calls() {
+    let s = surface(&["place", "tick"], vec![]);
+    // Per revision, the hash of `Hooks::place` and of `Hooks::tick`.
+    let table = |rows: &[[&str; 2]]| Compiled {
+        schema: COMPILED_SCHEMA,
+        core: "c0".into(),
+        revisions: rows.len(),
+        calls: (["Hooks::place", "Hooks::tick"].iter().enumerate())
+            .map(|(call, key)| CompiledCall {
+                key: (*key).into(),
+                layout: rows.last().unwrap()[call].into(),
+                older: rows.iter().map(|row| row[call].to_owned()).collect(),
+                revisions: rows.iter().map(|row| vec![row[call].to_owned()]).collect(),
+                export: true,
+            })
+            .collect(),
+    };
+    let said = |was: &[[&str; 2]], now: &[[&str; 2]]| {
+        let mut d = diff(&s, &s);
+        let b = boundary("c0", vec![]);
+        apply(&mut d, &s, &s, &b, &b, Some((&table(was), &table(now))));
+        (undeclared(&d).into_iter().map(str::to_owned)).collect::<Vec<_>>()
+    };
+    let was = [["p0", "t0"], ["p1", "t0"], ["p1", "t1"]];
+    assert_eq!(said(&was, &was), [""; 0]);
+    // The addition to `place` moved from revision 1 to 2.
+    let moved = [["p0", "t0"], ["p0", "t0"], ["p1", "t1"]];
+    assert_eq!(said(&was, &moved), ["method:Hooks::place"]);
+    // A new revision, and a call more in the newest one.
+    let next = [was[0], was[1], was[2], ["p2", "t1"]];
+    assert_eq!(said(&was, &next), [""; 0]);
+    assert_eq!(
+        said(&next, &[was[0], was[1], was[2], ["p2", "t2"]]),
+        [""; 0]
+    );
+    // The newest revision counts too once there is a later one.
+    let apart = [was[0], was[1], ["p1", "t2"], ["p2", "t1"]];
+    assert_eq!(said(&was, &apart), ["method:Hooks::tick"]);
+}
+
+#[test]
+fn a_change_that_refuses_built_wasm_mods_needs_a_note_that_says_so() {
+    let s = surface(&["tick"], vec![]);
+    let with = |signature| boundary("c0", vec![call("Hooks::tick", signature, false, &[])]);
+    let mut d = compared((&s, &with("aa")), (&s, &with("bb")));
+    let ids = ["method:Hooks::tick".to_owned()];
+    let mut note = Note {
+        file: "tick.toml".into(),
+        why: "It says more.".into(),
+        migrate: None,
+        refuses_wasm: None,
+    };
+    assert!(d.attach(&note, &ids).is_empty());
+    assert_eq!(undeclared(&d), ["method:Hooks::tick"]);
+    note.refuses_wasm = Some("Its answer is another type.".into());
+    d.attach(&note, &ids);
+    assert_eq!(undeclared(&d), Vec::<&str>::new());
 }
 
 #[test]
@@ -227,6 +387,28 @@ fn a_changed_codec_breaks_the_calls_that_reach_it() {
         Vec::<String>::new(),
         "an SDK from before the codecs were told apart says nothing of them"
     );
+}
+
+/// `ModContainer` lost a field and crosses as a type that has it.
+#[test]
+fn a_type_declared_another_way_breaks_nothing_while_its_calls_stay_the_same() {
+    let s = surface(&["tick"], vec![]);
+    let with = |shape| {
+        let calls = vec![call(
+            "Hooks::tick",
+            "aa",
+            true,
+            &[("mod_api::Place", shape)],
+        )];
+        boundary("c0", calls)
+    };
+    let (was, now) = (with("s1"), with("s2"));
+    let same = built("k0", &[("Hooks::tick", "l1")]);
+    let d = compiled((&s, &was, &same), (&s, &now, &same));
+    assert_eq!(undeclared(&d), Vec::<&str>::new());
+    let other = built("k0", &[("Hooks::tick", "l2")]);
+    let d = compiled((&s, &was, &same), (&s, &now, &other));
+    assert_eq!(undeclared(&d), ["method:Hooks::tick", "type:Place"]);
 }
 
 #[test]

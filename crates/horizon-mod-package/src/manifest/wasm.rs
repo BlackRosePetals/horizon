@@ -500,6 +500,7 @@ mod fit_tests {
                 calls: calls.into(),
                 wrappers: Default::default(),
                 loads: None,
+                revision: None,
             },
         )
     }

@@ -880,6 +880,44 @@ pub(crate) fn boundary(
             .map(|(item, calls)| (item, calls.into_iter().collect()))
             .collect(),
         loads: Some(mod_surface::boundary::Loads::here()),
+        revision: revision(root)?,
+    })
+}
+
+/// `mod_api::wire::REVISION` in the API at `root`; `None` before it had one.
+fn revision(root: &Path) -> Result<Option<u32>, String> {
+    let path = root.join("crates/horizon-mod-vocab/src/wire/mod.rs");
+    match std::fs::read_to_string(&path) {
+        Ok(source) => read_revision(&source).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// The wire revision a source declares. One that is there in a form this cannot read is an error:
+/// taken as absent, a type could grow without a new revision.
+fn read_revision(source: &str) -> Result<Option<u32>, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut found = file.items.iter().filter_map(|item| match item {
+        Item::Const(item) if item.ident == "REVISION" => Some(&*item.expr),
+        _ => None,
+    });
+    match (found.next(), found.next()) {
+        (Some(syn::Expr::Lit(value)), None) => match &value.lit {
+            syn::Lit::Int(number) => number.base10_parse().map(Some).map_err(|e| e.to_string()),
+            _ => Err("REVISION is no whole number".to_string()),
+        },
+        (None, _) if !names_revision(source.parse().map_err(|e| format!("{e}"))?) => Ok(None),
+        _ => Err("REVISION has to be one constant with a plain number".to_string()),
+    }
+}
+
+/// Whether `REVISION` occurs in the code, which leaves comments out.
+fn names_revision(code: proc_macro2::TokenStream) -> bool {
+    code.into_iter().any(|token| match token {
+        proc_macro2::TokenTree::Ident(name) => name == "REVISION",
+        proc_macro2::TokenTree::Group(group) => names_revision(group.stream()),
+        _ => false,
     })
 }
 

@@ -5,7 +5,11 @@
 //! ids = ["hook:player_logged_in", "type:PlayerLoggedIn.player"]
 //! why = "The hook now fires on the server only."
 //! migrate = "Take `ServerPlayerRef` instead of `PlayerRef`."   # optional
+//! refuses_wasm = "The player's handle has another form."   # see below
 //! ```
+//!
+//! A change that makes the game refuse the wasm mods built before it needs `refuses_wasm`: why
+//! `#[wire(since)]` can't serve them. A new field or enum case never does.
 //!
 //! [`read`] refuses an unreadable file, bad TOML, an unknown key (by name), a missing or
 //! mistyped key and an empty `ids` with a typed [`NoteError`]. A note is *new* when the base
@@ -48,7 +52,7 @@ impl std::fmt::Display for NoteError {
             Self::Toml { file, error } => write!(f, "change note {file} is not TOML: {error}"),
             Self::UnknownKey { file, key } => write!(
                 f,
-                "change note {file} has the unknown key `{key}` (a note has `ids`, `why` and `migrate`)"
+                "change note {file} has the unknown key `{key}` (a note has `ids`, `why`, `migrate` and `refuses_wasm`)"
             ),
             Self::Missing { file, key } => write!(f, "change note {file} has no `{key}`"),
             Self::WrongType {
@@ -71,7 +75,7 @@ pub fn parse(file: &str, text: &str) -> Result<NoteFile, NoteError> {
     })?;
     if let Some(key) = table
         .keys()
-        .find(|k| !["ids", "why", "migrate"].contains(&k.as_str()))
+        .find(|k| !["ids", "why", "migrate", "refuses_wasm"].contains(&k.as_str()))
     {
         return Err(NoteError::UnknownKey {
             file: file.into(),
@@ -106,20 +110,19 @@ pub fn parse(file: &str, text: &str) -> Result<NoteFile, NoteError> {
         .as_str()
         .ok_or_else(|| wrong("why", "text"))?
         .to_owned();
-    let migrate = match table.get("migrate") {
-        None => None,
-        Some(value) => Some(
-            value
-                .as_str()
-                .ok_or_else(|| wrong("migrate", "text"))?
-                .to_owned(),
-        ),
+    let optional = |key: &'static str| match table.get(key) {
+        None => Ok(None),
+        Some(value) => match value.as_str() {
+            Some(text) => Ok(Some(text.to_owned())),
+            None => Err(wrong(key, "text")),
+        },
     };
     Ok(NoteFile {
         note: Note {
             file: file.into(),
             why,
-            migrate,
+            migrate: optional("migrate")?,
+            refuses_wasm: optional("refuses_wasm")?,
         },
         ids,
     })

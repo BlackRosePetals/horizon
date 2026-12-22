@@ -322,3 +322,34 @@ fn coverage_page_is_well_formed() {
         .join()
         .unwrap();
 }
+
+/// The gate compares what grew only between builds of one revision, so a revision it took as
+/// absent would let every growth pass.
+#[test]
+fn a_wire_revision_is_read_in_every_spelling_or_refused() {
+    use super::read_revision;
+    for (source, revision) in [
+        ("pub const REVISION: u32 = 4;", Some(4)),
+        ("pub const REVISION: u32 = 4u32;", Some(4)),
+        ("pub(crate) const REVISION : u32 =\n    1_0_u32;", Some(10)),
+        ("pub const REVISION: u32 = 0x1F;", Some(31)),
+        (
+            "//! No [`REVISION`] yet.\n/// REVISION\npub const OTHER: u32 = 4;",
+            None,
+        ),
+    ] {
+        assert_eq!(read_revision(source), Ok(revision), "{source}");
+    }
+    for source in [
+        "pub const REVISION: u32 = OTHER + 1;",
+        "pub const REVISION: u32 = 4i64 as u32;",
+        "pub const REVISION: u32 = 5_000_000_000;",
+        "pub static REVISION: u32 = 4;",
+        "pub use crate::other::REVISION;",
+        "revision! { REVISION = 4 }",
+        "#[cfg(a)]\npub const REVISION: u32 = 4;\n#[cfg(b)]\npub const REVISION: u32 = 5;",
+        "pub const REVISION: u32 = ;",
+    ] {
+        assert!(read_revision(source).is_err(), "{source}");
+    }
+}

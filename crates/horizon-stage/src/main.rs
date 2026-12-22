@@ -300,15 +300,21 @@ fn surface_diff(args: &[PathBuf]) -> ! {
     if historical_calls.is_some() && historical.is_none() {
         fail("--historical-calls needs --historical")
     }
+    let historical_calls = historical_calls.map(|path| {
+        mod_surface::boundary::Boundary::read(&bytes(path))
+            .unwrap_or_else(|e| fail(format!("{}: {e}", path.display())))
+    });
+    let late = match (&historical_calls, &current_calls) {
+        (Some(published), Some((_, new))) => {
+            mod_surface::boundary::grown_in_a_published_revision(published, new)
+        }
+        _ => Default::default(),
+    };
     let historical_changes = historical.map(|previous| {
         let mut changes = mod_surface::diff(&previous, &old);
-        if let (Some(previous_calls), Some((_, base_calls))) = (
-            historical_calls.map(|path| {
-                mod_surface::boundary::Boundary::read(&bytes(path))
-                    .unwrap_or_else(|e| fail(format!("{}: {e}", path.display())))
-            }),
-            current_calls.as_ref(),
-        ) {
+        if let (Some(previous_calls), Some((_, base_calls))) =
+            (historical_calls, current_calls.as_ref())
+        {
             mod_surface::boundary::apply(
                 &mut changes,
                 &previous,
@@ -352,8 +358,25 @@ fn surface_diff(args: &[PathBuf]) -> ! {
         eprintln!("{line}");
     }
     if gate {
+        for path in late {
+            eprintln!(
+                "{path} grew, and the last published SDK has this wire revision already: raise \
+                 `REVISION` in crates/horizon-mod-vocab/src/wire/mod.rs and mark what is new \
+                 `since` that"
+            );
+            failed = true;
+        }
         for change in diff.undeclared() {
-            eprintln!("breaking change without a change note: {}", change.id);
+            match change.refuses_wasm {
+                true => eprintln!(
+                    "{} makes the game refuse the wasm mods built before it: mark a new field or enum case \
+                     `#[wire(since = N, absent = ...)]` (crates/horizon-mod-vocab/src/wire/mod.rs), keep the \
+                     published signature and add a new name, or, where neither can serve them, say why in the \
+                     change note's `refuses_wasm`",
+                    change.id
+                ),
+                false => eprintln!("breaking change without a change note: {}", change.id),
+            }
             failed = true;
         }
     }
