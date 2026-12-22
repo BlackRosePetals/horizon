@@ -1,6 +1,43 @@
 use super::*;
 
 #[test]
+#[ignore = "daily"]
+fn vanished_staff_are_excluded_from_the_arena_ticket() {
+    use horizon_client::lan::guest::SPECTATOR;
+    use mod_api::{PermissionNode, PermissionValueType};
+
+    crate::game::native_guest_turn_tests::with_guests(|game| {
+        let hub = &mut game.lan.as_mut().unwrap().hub;
+        hub.guests.remove(1);
+        hub.update_guest(12, |g| g.loaded = true).unwrap();
+        let node = PermissionNode::new("staff-tools.vanish.see", PermissionValueType::Boolean);
+        hub.set_node_hidden(12, Some(node));
+        game.update_chunk_tickets();
+        assert!(!game.fight_has_players());
+        assert!(game.fight_players().is_empty());
+        assert!(!game.tickets.levels().entity_ticking(0, 0));
+        game.lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .update_guest(12, |g| g.game_mode = SPECTATOR)
+            .unwrap();
+        game.update_chunk_tickets();
+        assert!(!game.fight_has_players());
+        assert!(!game.tickets.levels().entity_ticking(0, 0));
+        let other = PermissionNode::new("other.vanish.see", PermissionValueType::Boolean);
+        game.lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .set_node_hidden(12, Some(other));
+        game.update_chunk_tickets();
+        assert!(game.fight_has_players());
+        assert!(game.tickets.levels().entity_ticking(0, 0));
+    });
+}
+
+#[test]
 fn strafe_fireball_uses_the_float_dot_at_the_edge_of_its_arc() {
     // At 9.5 degrees the biased angle rounds to 9.99999F, not 10.
     assert!(within_strafe_angle(0.0, 0.16734260908141957, -1.0));

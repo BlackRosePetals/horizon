@@ -19,14 +19,18 @@ impl Game<'_> {
         let distance = |feet: &[f64; 3]| -> f64 {
             (feet[0] - at.x).powi(2) + (feet[1] - at.y).powi(2) + (feet[2] - at.z).powi(2)
         };
+        // Positions are cached for the tick. A player can vanish between orb turns.
+        let visible = |c: &&OrbCandidate| !c.2.is_some_and(|uuid| self.staff_vanished(uuid));
         let kept = o
             .following
             .and_then(|id| followed.iter().find(|c| c.3 == id))
+            .filter(visible)
             .filter(|c| distance(&c.0) <= SCAN_DISTANCE * SCAN_DISTANCE);
         let nearest = kept.or_else(|| {
             followed
                 .iter()
                 .filter(|c| distance(&c.0) < SCAN_DISTANCE * SCAN_DISTANCE)
+                .filter(visible)
                 .min_by(|a, b| distance(&a.0).total_cmp(&distance(&b.0)))
         });
         self.orbs[i].following = nearest.map(|c| c.3);
@@ -43,12 +47,12 @@ impl Game<'_> {
         let mut following = found;
         self.native_xp_orb_targeting(orb, SCAN_DISTANCE, &mut following);
         let i = self.orbs.locate(join)?;
-        if following == found {
-            return nearest.map(|c| c.1);
+        let chosen = if following == found {
+            nearest
+        } else {
+            following.and_then(|p| followed.iter().find(|c| c.2 == Some(p.uuid())))
         }
-        // Vanilla keeps the answer only for a living player who isn't a
-        // spectator: the candidates are exactly those.
-        let chosen = following.and_then(|p| followed.iter().find(|c| c.2 == Some(p.uuid())));
+        .filter(|c| !c.2.is_some_and(|uuid| self.staff_vanished(uuid)));
         self.orbs[i].following = chosen.map(|c| c.3);
         chosen.map(|c| c.1)
     }
@@ -108,6 +112,38 @@ mod tests {
             first_tick: false,
             size_answer: None,
         }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn staff_vanish_drops_existing_orb_targets_and_allows_visible_fallback() {
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            with_game(|game| {
+                open_to_lan(game);
+                for (conn, x) in [(1, 0.0), (2, 4.0)] {
+                    let mut g = guest(conn);
+                    g.loaded = true;
+                    g.position = [x, 64.0, 0.0];
+                    game.lan.as_mut().unwrap().hub.guests.push(g);
+                }
+                game.orbs.push(orb(900, [1.0, 64.0, 0.0]));
+                let staff = game.player(123).unwrap();
+                let other = game.player(124).unwrap();
+                let node = mod_api::PermissionNode::new(
+                    "staff-tools.vanish.see",
+                    mod_api::PermissionValueType::Boolean,
+                );
+                // Ordered ticks share the same position snapshot across orbs.
+                let followed = game.orb_followed();
+                assert_eq!(game.orb_target(0, &followed).unwrap()[0], 0.0);
+                assert!(game.player_hide_node(staff, Some(&node)));
+                assert_eq!(game.orb_target(0, &followed).unwrap()[0], 4.0);
+                assert!(game.player_hide_node(other, Some(&node)));
+                assert_eq!(game.orb_target(0, &followed), None);
+                assert!(game.player_hide_node(staff, None));
+                assert_eq!(game.orb_target(0, &followed).unwrap()[0], 0.0);
+            });
+        });
     }
 
     /// `XpOrbTargetingEvent`: each orb asks with the nearest guest as the

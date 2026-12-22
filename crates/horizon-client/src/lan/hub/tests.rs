@@ -35,6 +35,7 @@ mod provenance_tests;
 mod shadow_score_tests;
 mod skin_outer_layer_tests;
 mod sound_tests;
+mod tab_sync_tests;
 mod terrain_send_bench;
 mod terrain_view_tests;
 mod timer_stall_tests;
@@ -1002,6 +1003,8 @@ fn a_list_name_replaces_the_tab_list_name_and_goes_back() {
     let (mut hub, bob) = hub_with_a_guest();
     let alice = add_alice(&mut hub);
     hub.nicknames.insert(1, "Bobby".into());
+    hub.publish_roster();
+    hub.sync_tab_lists();
     let names = |rx: &std::sync::mpsc::Receiver<crate::lan::Out>| {
         sent(rx)
             .into_iter()
@@ -1029,7 +1032,9 @@ fn a_list_name_replaces_the_tab_list_name_and_goes_back() {
         assert_eq!(names(rx), [(1, Some(Some(bobby_tag.clone())))]);
     }
     // A viewer Bob is hidden from gets nothing; Bob's own client still does.
-    hub.hidden.insert(1, 3);
+    hub.set_hidden(1, Some(3));
+    hub.sync_tab_lists();
+    let _ = (sent(&bob), sent(&alice));
     hub.set_list_name(1, Some(red.clone()));
     assert_eq!(names(&bob), [(1, Some(Some(red_tag)))]);
     assert!(names(&alice).is_empty(), "no entry, no update");
@@ -1952,11 +1957,10 @@ fn held_network_guests_keep_level_updates_without_including_fake_actors() {
         param: 1.0,
     });
     hub.broadcast_level(&packet);
-    hub.broadcast_watching(&packet);
     hub.broadcast(&packet);
     assert_eq!(
         rx.try_iter().count(),
-        2,
+        1,
         "held guests watch but are not placed online players"
     );
     assert_eq!(fake_rx.try_iter().count(), 0);
@@ -2002,6 +2006,7 @@ fn fake_is_not_advertised_in_player_latency_updates() {
     fake.kind = super::super::guest::GuestKind::Fake;
     fake.placed = true;
     hub.guests.push(fake);
+    hub.publish_roster();
     assert_eq!(hub.online_count(), 1);
     let reply = hub.list_reply(false);
     let Some(Tag::List(args)) = reply.get("with") else {
@@ -2312,6 +2317,10 @@ fn a_named_effect_particle_is_sent_only_to_horizon_clients() {
 #[test]
 fn a_new_chat_session_waits_behind_chat_the_mods_hold() {
     let (mut hub, rx) = hub_with_a_guest();
+    hub.guests.update(0, |g| g.placed = true);
+    hub.publish_roster();
+    hub.sync_tab_lists();
+    let _ = sent(&rx);
     let update = || play::PlayerInfoUpdate {
         actions: 2,
         entries: vec![play::PlayerInfo {

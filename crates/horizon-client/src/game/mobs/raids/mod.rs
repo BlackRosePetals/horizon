@@ -446,7 +446,7 @@ impl Game<'_> {
     /// player's effect tick: Bad Omen inside a village becomes Raid Omen,
     /// whose last tick starts or extends a raid where it began.
     pub(super) fn omen_tick(&mut self, e: &EffectInstance) -> OmenTick {
-        if self.spectator() || self.player.is_none() {
+        if self.spectator() || self.current_staff_vanished() || self.player.is_none() {
             return OmenTick::Continue;
         }
         let Some(pos) = self.player_block() else {
@@ -498,6 +498,7 @@ impl Game<'_> {
         amplifier: Option<i32>,
     ) -> Option<i32> {
         if self.spectator()
+            || self.current_staff_vanished()
             || !self
                 .ui
                 .rules

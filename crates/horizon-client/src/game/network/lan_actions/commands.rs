@@ -401,13 +401,8 @@ impl Game<'_> {
         };
         // The players this viewer may see (local and in the server's other regions).
         if let Some(viewer) = host.hub.guest(conn) {
-            players.extend(
-                host.hub
-                    .online_players()
-                    .filter(|g| g.uuid == viewer.uuid || host.hub.sees_from(viewer, g.uuid))
-                    .map(|g| g.name.clone()),
-            );
-            players.extend(host.hub.roster_player_names(viewer));
+            let seen = host.hub.visible_online_players(Some(viewer));
+            players.extend(seen.into_iter().map(|(_, name)| name));
         }
         let (ops, banned_players, banned_ips, whitelisted) = match &self.server_lists {
             Some(lists) => {

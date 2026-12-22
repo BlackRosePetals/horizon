@@ -47,6 +47,104 @@ fn drain(rxs: &[&std::sync::mpsc::Receiver<crate::lan::Out>]) {
 }
 
 #[test]
+fn hidden_mode_changes_and_latency_do_not_reveal_the_observers_uuid() {
+    let (mut hub, normal) = hub_with_a_guest();
+    let staff = add_alice(&mut hub);
+    let granted = add_named_guest(&mut hub, 3, "Viewer", 0);
+    let mut remote = hub.region_shell();
+    let far = add_named_guest(&mut remote, 4, "Far", 0);
+    remote.publish_roster();
+    hub.publish_roster();
+    hub.sync_tab_lists();
+    remote.sync_tab_lists();
+    let node = mod_api::PermissionNode::new(
+        "staff-tools.vanish.see",
+        mod_api::PermissionValueType::Boolean,
+    );
+    assert!(hub.set_node_hidden(2, Some(node)));
+    hub.update_guest(3, |g| g.tracker.set_sees_hidden([2].into_iter().collect()));
+    remote.sync_tab_lists();
+    hub.sync_tab_lists();
+    drain(&[&normal, &staff, &granted, &far]);
+    hub.set_game_mode(
+        2,
+        3,
+        &World::new(horizon_world::registry::BlockStateId(0), 0),
+        None,
+    );
+    hub.ticks = 601;
+    hub.end_tick();
+    for (rx, sees) in [
+        (&normal, false),
+        (&staff, true),
+        (&granted, true),
+        (&far, false),
+    ] {
+        let updates = sent(rx);
+        let received = |uuid, action| {
+            updates.iter().any(|packet| {
+                matches!(packet, C::PlayerInfoUpdate(u)
+                    if u.actions == action && u.entries.iter().any(|e| e.uuid == uuid))
+            })
+        };
+        assert!(received(1, 16));
+        assert_eq!(received(2, 4), sees);
+        assert_eq!(received(2, 16), sees);
+    }
+}
+
+#[test]
+fn vanished_whispers_display_on_both_ends_without_a_sender_profile() {
+    let (mut hub, recipient) = hub_with_a_guest();
+    let sender = add_alice(&mut hub);
+    let bystander = add_named_guest(&mut hub, 3, "Bystander", 0);
+    let node = mod_api::PermissionNode::new("staff.see", mod_api::PermissionValueType::Boolean);
+    let message = chat::ChatMessage {
+        sender: 2,
+        index: 0,
+        signature: None,
+        content: "Can you move?".into(),
+        timestamp: 0,
+        salt: 0,
+        last_seen: Vec::new(),
+        unsigned_content: None,
+    };
+    assert!(hub.set_node_hidden(2, Some(node)));
+    drain(&[&recipient, &sender, &bystander]);
+    hub.whisper(
+        1,
+        &[0],
+        Some(message.clone()),
+        &horizon_client_core::text::Text::literal(message.content.clone()),
+        false,
+    );
+    for (rx, outgoing) in [(&sender, true), (&recipient, false)] {
+        let packets = sent(rx);
+        let [C::DisguisedChat(line)] = packets.as_slice() else {
+            panic!("expected exactly one whisper independent of the sender profile");
+        };
+        assert_eq!(
+            line.message,
+            horizon_protocol::text::literal(&message.content)
+        );
+        assert_eq!(line.chat_type.target.is_some(), outgoing);
+    }
+    assert!(sent(&bystander).is_empty());
+    assert!(hub.set_node_hidden(2, None));
+    hub.whisper(
+        1,
+        &[0],
+        Some(message.clone()),
+        &horizon_client_core::text::Text::literal(message.content.clone()),
+        false,
+    );
+    for rx in [&sender, &recipient] {
+        assert!(matches!(sent(rx).as_slice(), [C::PlayerChat(line)]
+            if line.sender == 2 && line.content == message.content && line.global_index == 0));
+    }
+}
+
+#[test]
 fn hidden_advancement_broadcast_only_reaches_actor_and_seeing_viewers() {
     let (mut hub, normal_rx) = hub_with_a_guest();
     let alice_rx = add_alice(&mut hub);
@@ -232,11 +330,13 @@ fn cross_region_node_vanish_syncs_tab_list_and_completion_with_sees_hidden() {
     hub_a.publish_guest(&hub_a.guests[0]);
     hub_a.publish_guest(&hub_a.guests[1]);
 
+    hub_a.sync_tab_lists();
+
     // Staff runs `/vanish` in Region C (`player_hide_node`).
     let node = mod_api::PermissionNode::new("staff.see", mod_api::PermissionValueType::Boolean);
     assert!(hub_c.set_node_hidden(2, Some(node.clone())));
 
-    // Region A pulls shared names, refreshes local `sees_hidden`, and runs `sync_hidden`.
+    // Region A pulls shared names, refreshes local `sees_hidden`, and runs `sync_tab_lists`.
     assert!(
         hub_a.sync_shared_names(),
         "Region A must observe node_hidden change from Region C"
@@ -249,7 +349,7 @@ fn cross_region_node_vanish_syncs_tab_list_and_completion_with_sees_hidden() {
         g.tracker.set_sees_hidden(sees);
     });
     drain(&[&normal_rx, &staff_viewer_rx]);
-    hub_a.sync_hidden();
+    hub_a.sync_tab_lists();
 
     let normal_packets = sent(&normal_rx);
     assert!(
@@ -258,11 +358,10 @@ fn cross_region_node_vanish_syncs_tab_list_and_completion_with_sees_hidden() {
             .any(|p| matches!(p, C::PlayerInfoRemove(r) if r.uuids == vec![2])),
         "normal player in Region A must receive PlayerInfoRemove for vanished Staff in Region C"
     );
-    assert!(hub_a.guest(3).unwrap().tab_hidden.contains(&2));
     assert!(
         !hub_a
-            .roster_player_names(hub_a.guest(3).unwrap())
-            .contains(&"Staff".to_owned()),
+            .visible_online_players(hub_a.guest(3))
+            .contains(&(2, "Staff".to_owned())),
         "normal player in Region A must not see vanished Staff in cross-region tab completion"
     );
 
@@ -273,11 +372,10 @@ fn cross_region_node_vanish_syncs_tab_list_and_completion_with_sees_hidden() {
             .any(|p| matches!(p, C::PlayerInfoRemove(r) if r.uuids.contains(&2))),
         "granted StaffViewer in Region A must keep seeing vanished Staff without removal"
     );
-    assert!(!hub_a.guest(4).unwrap().tab_hidden.contains(&2));
     assert!(
         hub_a
-            .roster_player_names(hub_a.guest(4).unwrap())
-            .contains(&"Staff".to_owned()),
+            .visible_online_players(hub_a.guest(4))
+            .contains(&(2, "Staff".to_owned())),
         "granted StaffViewer in Region A must still see vanished Staff in tab completion"
     );
 
@@ -287,7 +385,7 @@ fn cross_region_node_vanish_syncs_tab_list_and_completion_with_sees_hidden() {
         g.tracker.set_sees_hidden(FxHashSet::default());
     });
     drain(&[&normal_rx, &staff_viewer_rx]);
-    hub_a.sync_hidden();
+    hub_a.sync_tab_lists();
 
     let unhide_packets = sent(&normal_rx);
     assert!(
@@ -297,11 +395,10 @@ fn cross_region_node_vanish_syncs_tab_list_and_completion_with_sees_hidden() {
         )),
         "normal player in Region A must receive PlayerInfoUpdate when Staff unvanishes"
     );
-    assert!(!hub_a.guest(3).unwrap().tab_hidden.contains(&2));
     assert!(
         hub_a
-            .roster_player_names(hub_a.guest(3).unwrap())
-            .contains(&"Staff".to_owned()),
+            .visible_online_players(hub_a.guest(3))
+            .contains(&(2, "Staff".to_owned())),
         "normal player in Region A must see Staff in tab completion again after unvanish"
     );
     assert!(hub_c.sync_shared_names());
@@ -427,6 +524,7 @@ fn tick_level_sync_closes_stale_node_sight_and_marks_node_sight_dirty() {
 
     // Direction 1: Hub B replaces the node hide with a plain level hide (level 3).
     // Run only Hub A's tick sync (no `refresh_node_sight`), leaving stale `sees_hidden(2)`.
+    hub_a.sync_tab_lists();
     hub_b.set_hidden(2, Some(3));
     drain(&[&viewer_rx]);
     let _ = hub_a.tick_level(&mut ctx);
@@ -436,8 +534,8 @@ fn tick_level_sync_closes_stale_node_sight_and_marks_node_sight_dirty() {
         "stale tracker.sees_hidden must not bypass a plain level hide before refresh_node_sight"
     );
     assert!(
-        hub_a.guest(3).unwrap().tab_hidden.contains(&2),
-        "tick_level's sync_hidden must hide the level-hidden player from the stale node viewer"
+        !hub_a.guest(3).unwrap().sender.has_tab_entry(2),
+        "tick_level's sync_tab_lists must hide the level-hidden player from the stale node viewer"
     );
     assert!(
         sent(&viewer_rx)
@@ -513,7 +611,7 @@ fn far_list_uses_server_username_while_tab_list_keeps_profile_name_override() {
         "remote /list must report the server username rather than the tab-list profile override"
     );
     assert_eq!(
-        hub_b.lan.shared.roster_info(10).and_then(|info| info.name),
+        hub_b.roster_others_list()[0].info.name.clone(),
         Some("Zed".to_owned()),
         "tab-list roster info must keep the profile_name override"
     );

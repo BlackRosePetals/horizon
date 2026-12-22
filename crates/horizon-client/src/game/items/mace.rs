@@ -809,6 +809,13 @@ impl Game<'_> {
     /// in): not the target, a spectator, an ally of the attacker (`isAlliedTo`:
     /// the same team) or a creative player flying.
     fn smash_push_player(&mut self, push: &SmashPush) {
+        if let (Some(host), Some(attacker), Some(target)) =
+            (&self.lan, push.attacker, self.lan_acting)
+            && let (Some(from), Some(to)) = (host.hub.guest(attacker), host.hub.guest(target))
+            && !host.hub.guests_can_melee(from, to)
+        {
+            return;
+        }
         let id = self.player.as_ref().map(|p| p.entity_id);
         if id.is_some_and(|id| push.target == Spared::Player(id))
             || self.spectator()
@@ -1053,6 +1060,33 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "daily"]
+    fn vanished_guest_cannot_push_a_bystander_with_a_smash() {
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            let push = SmashPush {
+                center: Vec3::new(2.0, 64.0, 5.0),
+                heavy: 1.0,
+                attacker: Some(12),
+                target: Spared::Nothing,
+                team: None,
+            };
+            for hidden in [true, false] {
+                game.lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .set_hidden(12, hidden.then_some(3));
+                game.as_guest(13, |g| {
+                    let before = g.player.as_ref().unwrap().velocity;
+                    g.smash_push_player(&push);
+                    assert_eq!(g.player.as_ref().unwrap().velocity == before, hidden);
+                })
+                .unwrap();
+            }
+        });
+    }
 
     #[test]
     #[ignore = "daily"]

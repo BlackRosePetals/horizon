@@ -5002,6 +5002,68 @@ pub(super) mod tests {
         });
     }
 
+    #[test]
+    #[ignore = "daily"]
+    fn vanished_staff_keep_a_view_across_a_region_split() {
+        use horizon_client::lan::guest::SPECTATOR;
+        use mod_api::{PermissionNode, PermissionValueType};
+
+        crate::game::region_teleport_tests::on_server_stack(|| {
+            region_of_two_far_players(|game, spare, shared, spares| {
+                let hub = &mut game.lan.as_mut().unwrap().hub;
+                hub.update_guest(13, |g| g.game_mode = 0).unwrap();
+                let node =
+                    PermissionNode::new("staff-tools.vanish.see", PermissionValueType::Boolean);
+                hub.set_node_hidden(13, Some(node));
+                game.update_chunk_tickets();
+                spares.give(spare);
+                let mut observer = game.region_topology().born.into_iter().next().unwrap().game;
+                assert_eq!(
+                    shared.map.owner_of_chunk((300, 0)).unwrap().kind,
+                    Kind::View
+                );
+                assert_eq!(
+                    shared.map.owner_of_chunk((0, 0)).unwrap().kind,
+                    Kind::Ticking
+                );
+                observer.update_chunk_tickets();
+                assert!(!observer.tickets.levels().entity_ticking(300, 0));
+                observer
+                    .world
+                    .chunks
+                    .mutate_chunk((300, 0), |chunk| {
+                        Arc::make_mut(chunk).lit = true;
+                    })
+                    .unwrap();
+                observer.lan.as_mut().unwrap().hub.ticks = 3;
+                observer.tick_lan(false);
+                let guest = observer.lan.as_ref().unwrap().hub.guest(13).unwrap();
+                assert!(guest.sent_chunks.contains(&(300, 0)));
+                assert!(observer.streaming.extra.contains(&((300, 0), 3)));
+
+                observer
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(13, |g| g.game_mode = SPECTATOR)
+                    .unwrap();
+                observer.update_chunk_tickets();
+                assert!(!observer.tickets.levels().entity_ticking(300, 0));
+
+                // The original hub changes the hide before the next network pass.
+                game.lan.as_mut().unwrap().hub.set_node_hidden(13, None);
+                observer.update_chunk_tickets();
+                assert!(observer.tickets.levels().entity_ticking(300, 0));
+                observer.region_topology();
+                assert_eq!(
+                    shared.map.owner_of_chunk((300, 0)).unwrap().kind,
+                    Kind::Ticking
+                );
+            });
+        });
+    }
+
     /// A spare region game made as the server's thread makes them, for the abandonment tests below.
     pub(in crate::game) fn spare_game(game: &mut Game<'_>) -> Box<Game<'static>> {
         let res = game.static_resources();

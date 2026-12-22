@@ -2081,6 +2081,10 @@ impl Game<'_> {
             &mut self.world.random,
             &mut random_source::entity(),
         );
+        // Preserve the modifier, boot wear and random draws during vanish.
+        if self.current_staff_vanished() {
+            return None;
+        }
         if let Some(pitch) = pitch {
             self.audio.play(
                 "minecraft:particle.soul_escape",
@@ -3049,6 +3053,40 @@ mod tests {
         assert_eq!(block_break_speed_factor(Some(2.0)), 2.0);
         assert_eq!(8.0 * block_break_speed_factor(Some(0.5)), 4.0);
         assert_eq!(8.0 * block_break_speed_factor(Some(2.0)), 16.0);
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn vanished_guest_soul_speed_hides_particles_but_keeps_speed() {
+        use crate::game::lan_mobs::view_tests::game_of;
+
+        let mut resources = None;
+        let (mut game, _received) = game_of(&mut resources, &[(2, "Staff", 8.5)]);
+        game.tick_guests();
+        let node = mod_api::PermissionNode::new(
+            "staff-tools.vanish.see",
+            mod_api::PermissionValueType::Boolean,
+        );
+        let hub = &mut game.lan.as_mut().unwrap().hub;
+        assert!(hub.set_node_hidden(2, Some(node)));
+        game.as_guest(2, |game| {
+            let mut boots = ItemStack::new("minecraft:diamond_boots", 1);
+            boots.data_mut().enchantments = vec![("minecraft:soul_speed".into(), 1)];
+            game.armor[3] = Some(boots);
+            let player = game.player.as_mut().unwrap();
+            player.ground.on_ground = true;
+            player.location_effects.on_soul_speed_block = true;
+            player.health.tick_count = 5;
+            player.old_position.x = player.position.x - 0.1;
+            assert!(game.tick_soul_speed(false).is_none());
+            assert_eq!(
+                game.player.as_ref().unwrap().location_effects.applied_level,
+                1
+            );
+            assert!(game.lan.as_mut().unwrap().hub.set_node_hidden(2, None));
+            assert!(game.tick_soul_speed(false).is_some());
+        })
+        .unwrap();
     }
 
     /// #11309: `EnchantmentHelper.getRandomItemWith` picks among damaged

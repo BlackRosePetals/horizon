@@ -85,6 +85,15 @@ impl Game<'_> {
     /// `Player.getSoundSource`'s `SoundSource.PLAYERS` whatever the event's family
     /// (a footstep on stone is a player's sound, not a block's).
     pub(super) fn own_sound(&mut self, conn: u32, sound: &str, volume: f32, pitch: f32) {
+        // A vanished guest is not heard: no step, stroke, splash or chime.
+        if self
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .is_some_and(|g| self.staff_vanished(g.uuid))
+        {
+            return;
+        }
         let Some((at, address)) = self
             .lan
             .as_ref()
@@ -145,6 +154,7 @@ impl Game<'_> {
         let g = self.lan.as_ref().unwrap().hub.guest(conn).unwrap();
         // Each move the player sent put it somewhere (`handleMovePlayer`'s `setPos`).
         let (id, end) = (g.entity_id as u32, g.position);
+        let vanished = self.staff_vanished(g.uuid);
         self.entity_section_walked(id, end, moves.iter().map(|m| m.delta()));
         let g = self.lan.as_ref().unwrap().hub.guest(conn).unwrap();
         if g.spectator() {
@@ -448,10 +458,15 @@ impl Game<'_> {
             if let Some((at, alive)) = rose {
                 game.end_tracked_fall(at, alive);
             }
-            // Powder snow and cauldrons put the fire out along those moves.
-            game.block_extinguish_player(&events);
-            // Entity.baseTick: rain puts out a burning player.
-            game.rain_extinguish_player();
+            // Hidden bodies must not melt snow, drain cauldrons or broadcast a hiss.
+            if vanished {
+                if let Some(player) = game.player.as_mut() {
+                    player.fire_ticks = player.fire_ticks.min(0);
+                }
+            } else {
+                game.block_extinguish_player(&events);
+                game.rain_extinguish_player();
+            }
             // WitherRoseBlock.entityInside along those moves, and an
             // `entity_inside` part's typed effect writes. The rose keeps its
             // own rule; a part's `AddEffect` is plain `LivingEntity.addEffect`
@@ -479,12 +494,16 @@ impl Game<'_> {
             // enchantments' location_changed effects (frost walker). A
             // spectator exit since the last tick forces the run in both
             // location paths below, taken once here.
-            let force_location_effects = std::mem::take(&mut game.force_location_effects);
-            game.location_changed_effects(
-                [start.x, start.y, start.z],
-                from_ground,
-                force_location_effects,
-            );
+            // A vanished guest keeps the forced run pending until it is visible again.
+            let force_location_effects =
+                !vanished && std::mem::take(&mut game.force_location_effects);
+            if !vanished {
+                game.location_changed_effects(
+                    [start.x, start.y, start.z],
+                    from_ground,
+                    force_location_effects,
+                );
+            }
             // LivingEntity.baseTick: outside the world border (the `else` of
             // the in-wall hurt above), then tickEffects.
             game.border_damage(in_wall);
@@ -638,12 +657,56 @@ impl Game<'_> {
         if !self.conn_is_integrated_owner(conn) {
             self.as_guest(conn, |game| game.drain_motion_triggers(&events));
         }
+        // The landing rules wrote these blocks raw: a vanished player tramples no farmland
+        // and breaks no turtle egg.
+        if vanished {
+            use horizon_client::landing::FallEvent;
+            for event in events.iter().rev() {
+                let (position, from) = match *event {
+                    MotionEvent::Fall(FallEvent::Write { position, from, .. }) => (position, from),
+                    MotionEvent::Fall(FallEvent::Destroy {
+                        position, state, ..
+                    }) => (position, state),
+                    _ => continue,
+                };
+                let _ = self.world.set(position.x, position.y, position.z, from);
+            }
+        }
         for event in events {
             match event {
                 MotionEvent::Health(horizon_client::health::HealthEvent::DamageBroadcast {
                     source,
                 }) => self.guest_damage_broadcast(conn, source),
-                // LivingEntity.makeSound: every player around but that one.
+                // Player.causeFallDamage, mayfly: the mods hear the landing.
+                MotionEvent::Fall(horizon_client::landing::FallEvent::FlyableFall {
+                    distance,
+                    multiplier,
+                }) => {
+                    if let Some((uuid, id, name)) = self
+                        .lan
+                        .as_ref()
+                        .and_then(|host| host.hub.guest(conn))
+                        .map(|g| (g.uuid, g.entity_id, g.name.clone()))
+                    {
+                        self.as_guest(conn, |game| {
+                            game.native_player_flyable_fall(uuid, id, &name, distance, multiplier);
+                        });
+                    }
+                }
+                // These broadcasts and block updates can reveal an otherwise hidden player.
+                MotionEvent::Fall(_)
+                | MotionEvent::Snowflake { .. }
+                | MotionEvent::Drown(_)
+                | MotionEvent::HurtSound(_)
+                | MotionEvent::HoneySlide { .. }
+                | MotionEvent::LavaBurn { .. }
+                    if vanished =>
+                {
+                    continue;
+                }
+                // LivingEntity.playHurtSound: the server's `Entity.playSound`
+                // reaches every player around but the hurt one, whose own
+                // client plays it from handleDamageEvent (arismoko/horizon#4149).
                 MotionEvent::HurtSound(sound) => self.guest_hurt_sound(conn, sound),
                 // `Player.playStepSound` (the muffled step under a swim sound
                 // too), `Entity.playAmethystStepSound`, `Entity.playSwimSound`
@@ -733,22 +796,6 @@ impl Game<'_> {
                     if let Some(name) = sound.player_fall_sound() {
                         self.audio.play_unshared(name, Some(at), volume, pitch);
                         self.send_level_sound(LevelSound::new(name, at, volume, pitch), Some(conn));
-                    }
-                }
-                // Player.causeFallDamage, mayfly: the mods hear the landing.
-                MotionEvent::Fall(horizon_client::landing::FallEvent::FlyableFall {
-                    distance,
-                    multiplier,
-                }) => {
-                    if let Some((uuid, id, name)) = self
-                        .lan
-                        .as_ref()
-                        .and_then(|host| host.hub.guest(conn))
-                        .map(|g| (g.uuid, g.entity_id, g.name.clone()))
-                    {
-                        self.as_guest(conn, |game| {
-                            game.native_player_flyable_fall(uuid, id, &name, distance, multiplier);
-                        });
                     }
                 }
                 // HoneyBlock.fallOn: entity event 54, including the player who

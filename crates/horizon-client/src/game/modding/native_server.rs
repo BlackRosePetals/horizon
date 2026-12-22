@@ -547,6 +547,19 @@ impl Game<'_> {
             ));
         }
         let Some((_, id)) = self.player_lookup(uuid) else {
+            // Spawn-location listeners can hide the newcomer before the first roster packet.
+            // Keep them out of online enumeration and normal player-state lookups until placed.
+            if let Some(host) = &self.lan
+                && let Some(conn) = host.placing
+                && let Some(guest) = host.hub.guest(conn)
+                && guest.uuid == uuid
+                && guest.participates_online()
+            {
+                return Some(mod_api::__private::game::player_ref(
+                    mod_api::EntityRef::new(epoch, guest.entity_id as u32),
+                    uuid,
+                ));
+            }
             // A player another region holds (native_far_players.rs).
             return self.far_player_ref(&self.far_player(uuid)?);
         };

@@ -1481,13 +1481,12 @@ impl Game<'_> {
             self.record_refused_attack(gi, id);
             return Ok(false);
         }
-        // Reject attacks on players hidden from this attacker (`player_hide` / `player_hide_node` /
-        // per-viewer entity hiding) before range, hook, or combat processing.
+        // Reject hidden targets and vanished attackers before range checks or hooks.
         if host.hub.guests.iter().any(|g| {
             g.entity_id == id
                 && g.conn != conn
                 && host.hub.here(g)
-                && !host.hub.viewer_sees_guest(attacker, g)
+                && !host.hub.guests_can_melee(attacker, g)
         }) {
             self.record_refused_attack(gi, id);
             return Ok(false);
@@ -1552,7 +1551,7 @@ impl Game<'_> {
             .iter()
             .find(|g| g.entity_id == id && g.conn != conn && host.hub.here(g))
         {
-            if !host.hub.viewer_sees_guest(attacker, g) {
+            if !host.hub.guests_can_melee(attacker, g) {
                 if packet_reach {
                     self.record_refused_attack(gi, id);
                 }

@@ -1169,6 +1169,12 @@ fn list_command_includes_worker_region_players_and_respects_cross_region_vanish(
             let mut b = a.region_topology().born.into_iter().next().unwrap().game;
             b.regions.worker = true;
 
+            // Make a the global command host. Otherwise it forwards /list to an absent server.
+            a.regions.worker = false;
+            a.regions.link = None;
+            // This fixture skips the ticks that publish the guests to other hubs.
+            a.lan.as_ref().unwrap().hub.publish_roster();
+            b.lan.as_ref().unwrap().hub.publish_roster();
             let list_ctx = a.ui.dispatcher.0.parse("list", &a.ui.registries).context;
 
             // Server console `/list` on `a`: `a` holds guest 12 locally, `b` holds guest 13 in a

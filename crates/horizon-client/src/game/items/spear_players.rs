@@ -137,6 +137,7 @@ impl Game<'_> {
                     && g.loaded
                     && !g.dead
                     && !g.spectator()
+                    && host.hub.guests_can_melee(attacker, g)
                     && g.motion.as_ref().is_none_or(|m| {
                         !m.health.permanently_invulnerable && m.health.invulnerable_time <= 0
                     })
@@ -298,10 +299,12 @@ impl Game<'_> {
         let host = self.lan.as_ref()?;
         let g = host.hub.guest(s.victim).filter(|g| !g.dead)?;
         let id = g.entity_id;
-        let (attacker_id, attacker_name) = host
+        // Either side may have vanished since the jab queued this stab.
+        let a = host
             .hub
             .guest(attacker)
-            .map(|a| (a.entity_id, self.player_text(&a.name, a.uuid)))?;
+            .filter(|a| host.hub.guests_can_melee(a, g))?;
+        let (attacker_id, attacker_name) = (a.entity_id, self.player_text(&a.name, a.uuid));
         let attack = self.attack_of(attacker_id);
         let land = |g: &mut Self| {
             g.with_attack(attack.clone(), |g| {

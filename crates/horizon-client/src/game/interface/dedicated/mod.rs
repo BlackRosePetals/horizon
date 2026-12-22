@@ -3502,9 +3502,7 @@ impl Game<'_> {
         self.lan.as_ref().and_then(|h| {
             // A held player (arriving from another server) is sent the level too, so it
             // holds the world loaded around it as a placed player does.
-            h.hub
-                .loading_chunks(|g| super::game_mode::loads_chunks(rule, g.spectator()))
-                .next()
+            h.loading_chunks(rule).next()
         })
     }
 

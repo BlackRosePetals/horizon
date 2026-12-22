@@ -1,0 +1,4 @@
+horizon-client game::sculk::tests::vanished_guest_moves_silently_and_can_stand_on_a_sensor lib daily resources
+horizon-client game::block_ticks::tests::vanished_guest_contributes_no_weight_to_a_shared_plate lib daily resources
+horizon-client game::enchant_effects::tests::vanished_guest_soul_speed_hides_particles_but_keeps_speed lib daily resources
+horizon-client game::block_ticks::tests::vanished_guest_only_trips_wire_after_reappearing lib daily resources

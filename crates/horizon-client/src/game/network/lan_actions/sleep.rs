@@ -190,6 +190,7 @@ impl Game<'_> {
             && !self.lan_acting_fake
             && !self.lan_acting_virtual_operator
             && !self.spectator()
+            && !self.current_staff_vanished()
         {
             count(self.sleeping.is_some(), self.sleep_timer);
         }
@@ -223,6 +224,7 @@ impl Game<'_> {
         g.placed
             && g.participates_in_player_simulation()
             && !g.spectator()
+            && !self.staff_vanished(g.uuid)
             && (g.bed.is_some()
                 || !self
                     .lan
@@ -423,6 +425,10 @@ mod sleep_hooks_tests;
 #[cfg(test)]
 #[path = "tests/sleep_level_tests.rs"]
 mod sleep_level_tests;
+#[cfg(test)]
+#[path = "tests/vanished_leak_tests.rs"]
+mod vanished_leak_tests;
+
 #[cfg(test)]
 mod sleep_status_tests {
     use crate::game::Game;

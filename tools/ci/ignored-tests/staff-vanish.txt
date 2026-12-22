@@ -1,0 +1,11 @@
+horizon-client game::dragon::tests::vanished_staff_are_excluded_from_the_arena_ticket lib daily resources
+horizon-client game::levels::tests::vanished_staff_stream_both_centers_without_running_the_world lib daily resources
+horizon-client game::regions::tests::vanished_staff_keep_a_view_across_a_region_split lib daily resources
+horizon-client game::lan_actions::tick::building_cache_tests::vanished_guest_allows_clicking_an_armor_stand_through_them lib daily resources
+horizon-client game::lan_actions::tick::building_cache_tests::vanished_guest_allows_placement_in_the_same_cached_turns lib daily resources
+horizon-client game::lan_actions::tick::building_cache_tests::vanished_guest_cannot_exchange_melee_hits_but_can_target_for_staff_tools lib daily resources
+horizon-client game::lan_actions::tick::building_cache_tests::vanished_guest_does_not_count_toward_cramming lib daily resources
+horizon-client game::mace::tests::vanished_guest_cannot_push_a_bystander_with_a_smash lib daily resources
+horizon-client game::lan::spawn_location_hook_tests::vanished_join_sends_no_announcement_or_tab_entry lib daily resources
+horizon-client-lib mobs::tame::tests::a_pet_only_follows_its_owner_after_vanish_ends lib daily resources
+horizon-client game::lan::spawn_location_hook_tests::a_held_arrival_is_in_no_status_answer lib daily resources

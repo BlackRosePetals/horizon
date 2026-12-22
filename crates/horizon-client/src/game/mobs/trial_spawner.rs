@@ -46,6 +46,9 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
             alive: g.alive,
             omen: g.omen,
         });
+        if self.game.current_staff_vanished() {
+            return guests.collect();
+        }
         let (Some(p), Some(view)) = (self.game.player.as_ref(), self.game.player_view()) else {
             return guests.collect();
         };

@@ -1,0 +1,6 @@
+# What a vanished staff member does must not reach others; the game tests need prepared resources.
+horizon-client game::lan_actions::sleep::vanished_leak_tests::a_vanished_guests_own_sounds_reach_no_one lib daily resources
+horizon-client game::lan_actions::sleep::vanished_leak_tests::a_vanished_guest_is_neither_needed_nor_counted_for_sleeping lib daily resources
+horizon-client game::lan_actions::sleep::vanished_leak_tests::a_vanished_guests_landing_leaves_farmland_alone lib daily resources
+horizon-client game::lan_actions::sleep::vanished_leak_tests::a_sound_bound_to_a_vanished_guest_reaches_no_one lib daily resources
+horizon-client game::lan_actions::sleep::vanished_leak_tests::a_vanished_guests_riptide_spin_hits_no_mob lib daily resources

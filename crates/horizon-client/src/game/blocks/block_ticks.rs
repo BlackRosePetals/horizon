@@ -65,10 +65,12 @@ impl Game<'_> {
         // below).
         scratch.inside.clear();
         let guests = self.lan_block_trigger_boxes();
-        let boxes = self
+        let triggering_player = self
             .player
-            .iter()
-            .filter(|_| !self.spectator())
+            .as_ref()
+            .filter(|_| !self.spectator() && !self.current_staff_vanished());
+        let boxes = triggering_player
+            .into_iter()
             .map(|p| {
                 let w = f64::from(p.dimensions.width) / 2.0;
                 let h = f64::from(p.dimensions.height);
@@ -139,7 +141,7 @@ impl Game<'_> {
             (v as usize) < state_count && behaviours.senses_entities(BlockStateId(v))
         });
         if any_dripleaf {
-            for p in self.player.iter().filter(|_| !self.spectator()) {
+            if let Some(p) = triggering_player {
                 standing_feet(
                     &mut scratch.standing,
                     [p.position.x, p.position.y, p.position.z],
@@ -1000,6 +1002,56 @@ mod tests {
                 "queued piston block event must still execute"
             );
         });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn vanished_guest_only_trips_wire_after_reappearing() {
+        use crate::game::lan_mobs::view_tests::game_of;
+
+        let mut resources = None;
+        let (mut game, _received) = game_of(&mut resources, &[(2, "Staff", 8.5)]);
+        game.tick_guests();
+        let node = mod_api::PermissionNode::new(
+            "staff-tools.vanish.see",
+            mod_api::PermissionValueType::Boolean,
+        );
+        let hub = &mut game.lan.as_mut().unwrap().hub;
+        assert!(hub.set_node_hidden(2, Some(node)));
+        let registry = game.pack.assets.registry;
+        let wire = registry.default_state("minecraft:tripwire").unwrap();
+        game.world.set(8, 100, 8, wire).unwrap();
+        game.tick_blocks().unwrap();
+        assert_eq!(game.world.block(8, 100, 8), wire);
+        assert!(game.lan.as_mut().unwrap().hub.set_node_hidden(2, None));
+        game.tick_blocks().unwrap();
+        let state = registry.state(game.world.block(8, 100, 8)).unwrap();
+        assert_eq!(state.properties.get("powered").unwrap(), "true");
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn vanished_guest_contributes_no_weight_to_a_shared_plate() {
+        use crate::game::lan_mobs::view_tests::game_of;
+
+        let mut resources = None;
+        let (mut game, _received) =
+            game_of(&mut resources, &[(2, "Staff", 8.5), (3, "Guest", 8.5)]);
+        game.tick_guests();
+        let node = mod_api::PermissionNode::new(
+            "staff-tools.vanish.see",
+            mod_api::PermissionValueType::Boolean,
+        );
+        let hub = &mut game.lan.as_mut().unwrap().hub;
+        assert!(hub.set_node_hidden(2, Some(node)));
+        let registry = game.pack.assets.registry;
+        let plate = registry
+            .default_state("minecraft:light_weighted_pressure_plate")
+            .unwrap();
+        game.world.set(8, 100, 8, plate).unwrap();
+        game.tick_blocks().unwrap();
+        let state = registry.state(game.world.block(8, 100, 8)).unwrap();
+        assert_eq!(state.properties.get("power").unwrap(), "1");
     }
 }
 

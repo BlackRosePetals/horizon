@@ -50,6 +50,11 @@ impl Game<'_> {
             self.native_client_information_updated(player, entity_id, name, &old, &new);
         }
         self.native_player_logged_in(player, name);
+        // After every join hook: one that hides the player has by now. A held arrival comes
+        // here only once it is placed.
+        if let Some(host) = self.lan.as_ref() {
+            host.hub.mark_joined(player);
+        }
     }
 }
 

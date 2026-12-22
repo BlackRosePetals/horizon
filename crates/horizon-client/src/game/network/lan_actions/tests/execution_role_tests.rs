@@ -202,6 +202,8 @@ fn guest_suggestions_select_players_by_the_execution_role() {
     with_guests(|game| {
         game.build_registries();
         let rx = listen(game, 12);
+        // This fixture skips the tick that publishes the guests.
+        game.lan.as_ref().unwrap().hub.publish_roster();
         for (role, dedicated, local) in [
             (ExecutionRole::IntegratedServer, false, false),
             (ExecutionRole::DedicatedServer, false, false),

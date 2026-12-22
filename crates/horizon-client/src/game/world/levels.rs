@@ -3985,6 +3985,95 @@ mod tests {
         )
     }
 
+    #[test]
+    #[ignore = "daily"]
+    fn vanished_staff_stream_both_centers_without_running_the_world() {
+        use horizon_client::{lan::guest::SPECTATOR, ticket_levels::FULL};
+        use mod_api::{PermissionNode, PermissionValueType};
+
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.settings.render_distance = 2;
+            game.settings.simulation_distance = 2;
+            let hub = &mut game.lan.as_mut().unwrap().hub;
+            hub.update_guest(13, |g| g.placed = false).unwrap();
+            hub.update_guest(12, |g| {
+                g.game_mode = 0;
+                g.view_center = Some((50, 0));
+            })
+            .unwrap();
+            let node = PermissionNode::new("staff-tools.vanish.see", PermissionValueType::Boolean);
+            hub.set_node_hidden(12, Some(node));
+            game.load_ticking_neighbourhood(0, 0);
+            let torch = [8, 64, 8];
+            let registry = game.pack.assets.registry;
+            for (y, name) in [
+                (63, "minecraft:redstone_block"),
+                (64, "minecraft:redstone_torch"),
+            ] {
+                game.world
+                    .set(8, y, 8, registry.default_state(name).unwrap())
+                    .unwrap();
+            }
+            game.world
+                .chunks
+                .mutate_chunk((0, 0), |chunk| Arc::make_mut(chunk).lit = true)
+                .unwrap();
+            let due = game.world.game_time;
+            schedule_torch_tick(game, torch, due);
+            game.update_chunk_tickets();
+            game.tick_scheduled().unwrap();
+            assert!(torch_lit(game, &game.world, torch));
+            assert_eq!(queued_deadline(game, (0, 0), torch), Some(due));
+            for x in [0, 50] {
+                assert_eq!(game.tickets.loading_level(x, 0), FULL);
+                assert!(!game.tickets.levels().block_ticking(x, 0));
+                assert!(!game.tickets.levels().random_ticking(x, 0));
+                assert!(!game.entity_ticking_area()(x * 16, 0));
+            }
+
+            // An active player overlapping the observer releases the due tick immediately.
+            game.lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .update_guest(13, |g| g.placed = true)
+                .unwrap();
+            game.update_chunk_tickets();
+            game.tick_scheduled().unwrap();
+            assert!(!torch_lit(game, &game.world, torch));
+            assert!(game.tickets.levels().entity_ticking(0, 0));
+            assert!(!game.tickets.levels().entity_ticking(50, 0));
+
+            // Moving away still streams the new view with normal spectator generation disabled.
+            assert!(
+                game.ui
+                    .rules
+                    .set_string("spectators_generate_chunks", "false")
+            );
+            let hub = &mut game.lan.as_mut().unwrap().hub;
+            hub.update_guest(13, |g| g.game_mode = SPECTATOR).unwrap();
+            hub.update_guest(12, |g| {
+                g.game_mode = SPECTATOR;
+                g.accept_move([-160.0, 64.0, 5.0]);
+            })
+            .unwrap();
+            game.update_chunk_tickets();
+            game.lan_update_streaming();
+            assert!(game.streaming.extra.contains(&((-10, 0), 3)));
+            assert!(game.streaming.extra.contains(&((50, 0), 3)));
+            assert!(!game.streaming.extra.contains(&((0, 0), 3)));
+            assert_eq!(game.tickets.loading_level(-10, 0), FULL);
+            assert!(!game.tickets.levels().entity_ticking(-10, 0));
+            assert!(!game.tickets.levels().block_ticking(0, 0));
+
+            game.streaming.set_forced(-10, 0, true);
+            game.tickets.add_portal((50, 0));
+            game.update_chunk_tickets();
+            assert!(game.tickets.levels().entity_ticking(-10, 0));
+            assert!(game.tickets.levels().entity_ticking(50, 0));
+        });
+    }
+
     /// The game time the block tick at `p` in chunk `key` waits for.
     fn queued_deadline(game: &Game<'_>, key: (i32, i32), p: [i32; 3]) -> Option<i64> {
         let at = horizon_core::position::BlockPos::new(p[0], p[1], p[2]);

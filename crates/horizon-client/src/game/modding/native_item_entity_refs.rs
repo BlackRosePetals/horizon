@@ -278,7 +278,8 @@ impl Game<'_> {
     /// `remove_orb`. Returns `true` when one count of the orb was taken.
     pub(in crate::game) fn host_take_orb(&mut self, orb_id: u32) -> bool {
         use horizon_core::random::RandomSource;
-        if self.xp_delay > 0 {
+        let uuid = horizon_client::lan::playerdata::ints_uuid(self.acting_uuid());
+        if self.xp_delay > 0 || self.staff_vanished(uuid) {
             return false;
         }
         let Some(index) = self.orbs.iter().position(|o| o.id == orb_id) else {
@@ -297,7 +298,10 @@ impl Game<'_> {
                 &mut orb.count,
                 &mut canceled,
             );
-            if canceled || self.target_removed(&crate::game::commands::Target::Orb(orb_id)) {
+            if canceled
+                || self.staff_vanished(player)
+                || self.target_removed(&crate::game::commands::Target::Orb(orb_id))
+            {
                 return false;
             }
             let Some(at) = self.orbs.iter().position(|o| o.id == orb_id) else {

@@ -119,7 +119,9 @@ fn game<'a>(resources: &'a mut Option<std::sync::Arc<crate::game::Resources>>) -
 
 /// The other players' boxes in the Builder's turn: what blocks its placing.
 fn seen_by_builder(game: &mut Game<'_>) -> Boxes {
-    let seen = game.as_guest(3, |g| g.lan_building_boxes.boxes(Dim::Overworld));
+    let seen = game.as_guest(3, |g| {
+        g.lan_building_boxes.boxes(Dim::Overworld, g.lan.as_ref())
+    });
 
     seen.unwrap()
 }
@@ -175,6 +177,124 @@ fn a_guest_put_in_spectator_mid_tick_no_longer_blocks() {
     assert!(mover_at(&before, 8.5));
     assert!(!mover_at(&cached, 8.5));
     assert_eq!(cached, fresh);
+}
+
+/// The mover overlaps the builder and extends into the adjacent block.
+fn vanished_mover(game: &mut Game<'_>) {
+    let hub = &mut game.lan.as_mut().unwrap().hub;
+    hub.update_guest(2, |g| g.place([14.1, 100.0, 8.5]))
+        .unwrap();
+    let node = mod_api::PermissionNode::new(
+        "staff-tools.vanish.see",
+        mod_api::PermissionValueType::Boolean,
+    );
+    assert!(hub.set_node_hidden(2, Some(node)));
+}
+
+#[test]
+#[ignore = "daily"]
+fn vanished_guest_allows_placement_in_the_same_cached_turns() {
+    use horizon_client::{first_person::Hand, items::ItemStack};
+
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    vanished_mover(&mut game);
+    let hub = &mut game.lan.as_mut().unwrap().hub;
+    hub.update_guest(3, |g| {
+        g.inventory[g.selected] = Some(ItemStack::new("minecraft:stone", 2));
+        g.tracker.set_sees_hidden([2].into_iter().collect());
+    })
+    .unwrap();
+    let hit = Hit {
+        pos: [13, 99, 8],
+        face: [0, 1, 0],
+        point: [13.5, 100.0, 8.5],
+        inside: false,
+    };
+    crate::game::lan_actions::building_cache(game.lan.as_ref());
+    let stone = game.world.block(13, 99, 8);
+    // A denied placement consumes the click too. Check the actual block.
+    game.guest_use_item_on(3, 1, hit, Hand::Main).unwrap();
+    assert_ne!(game.world.block(13, 100, 8), stone);
+    game.lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .update_guest(3, |g| {
+            g.tracker.set_sees_hidden(Default::default());
+        })
+        .unwrap();
+    game.guest_use_item_on(3, 1, hit, Hand::Main).unwrap();
+    assert_eq!(game.world.block(13, 100, 8), stone);
+    crate::game::lan_actions::building_cache(None);
+}
+
+#[test]
+#[ignore = "daily"]
+fn vanished_guest_does_not_count_toward_cramming() {
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    vanished_mover(&mut game);
+    for expected in [0, 1] {
+        game.as_guest(3, |g| {
+            let own = g.player.as_ref().unwrap().bounds();
+            for grid in [false, true] {
+                assert_eq!(g.cramming_crowd(own, grid).all, expected);
+            }
+        })
+        .unwrap();
+        game.lan.as_mut().unwrap().hub.set_node_hidden(2, None);
+    }
+}
+
+#[test]
+#[ignore = "daily"]
+fn vanished_guest_cannot_exchange_melee_hits_but_can_target_for_staff_tools() {
+    use horizon_client::first_person::Hand;
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    vanished_mover(&mut game);
+    assert!(game.guest_target_box(1, 2).is_none());
+    assert!(game.guest_target_box(0, 3).is_some());
+    assert_eq!(
+        game.guest_interact(3, 1, 2, Hand::Main, [0.0; 3]),
+        Err(mod_api::ActionRefused::InvalidTarget)
+    );
+    assert_eq!(game.guest_attack(3, 1, 2), Ok(false));
+    assert_eq!(game.guest_attack(2, 0, 3), Ok(false));
+    assert!(game.stab_players_for(2).is_empty());
+    assert!(game.stab_players_for(3).is_empty());
+    game.lan.as_mut().unwrap().hub.set_node_hidden(2, None);
+    assert_eq!(game.stab_players_for(2).len(), 1);
+    assert_eq!(game.stab_players_for(3).len(), 1);
+    assert!(game.pvp_victim(2, 3).is_some());
+}
+
+#[test]
+#[ignore = "daily"]
+fn vanished_guest_allows_clicking_an_armor_stand_through_them() {
+    use horizon_client::{first_person::Hand, items::ItemStack};
+
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    vanished_mover(&mut game);
+    game.next_entity = game.next_entity.max(1000);
+    assert!(game.run_command("summon armor_stand 12.5 100 8.5 {NoGravity:1b,ShowArms:1b}"));
+    let stand = game.armor_stands[0].id as i32;
+    game.lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .update_guest(3, |g| {
+            g.inventory[g.selected] = Some(ItemStack::new("minecraft:diamond", 1));
+        })
+        .unwrap();
+    assert_eq!(
+        game.guest_interact(3, 1, stand, Hand::Main, [0.0, 1.0, 0.0]),
+        Ok(true)
+    );
+    let displayed = game.armor_stands[0].equipment[0].as_ref().unwrap();
+    assert_eq!(displayed.item.as_ref(), "minecraft:diamond");
 }
 
 /// A guest list's bodies as bits: what `boxes` and the turns' ancestors read of each.

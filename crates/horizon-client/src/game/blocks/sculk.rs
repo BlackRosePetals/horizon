@@ -781,6 +781,20 @@ impl Game<'_> {
     fn state_dampens(&self, state: Option<BlockStateId>) -> bool {
         state.is_some_and(|s| self.state_is(&self.sculk.tables.dampens, s))
     }
+    fn current_sculk_player_uuid(&self) -> Option<u128> {
+        self.lan_acting_uuid.or_else(|| {
+            self.level
+                .player_uuid
+                .map(horizon_client::lan::playerdata::ints_uuid)
+        })
+    }
+
+    /// During a guest turn the level still carries the host's UUID.
+    pub(super) fn current_staff_vanished(&self) -> bool {
+        self.current_sculk_player_uuid()
+            .is_some_and(|uuid| self.staff_vanished(uuid))
+    }
+
     /// `GameEvent.Context.of(player, state)`.
     pub(super) fn player_context(&self, state: Option<BlockStateId>) -> Context {
         let (dead, creative) = self
@@ -788,12 +802,7 @@ impl Game<'_> {
             .as_ref()
             .map_or((true, true), |p| (p.health.dead_or_dying(), self.creative));
         let hidden = self.lan.as_ref().is_some_and(|host| {
-            self.lan_acting_uuid
-                .or_else(|| {
-                    self.level
-                        .player_uuid
-                        .map(horizon_client::lan::playerdata::ints_uuid)
-                })
+            self.current_sculk_player_uuid()
                 .is_some_and(|uuid| host.hub.hidden.contains_key(&uuid))
         });
         Context {
@@ -1059,6 +1068,28 @@ impl Game<'_> {
             return;
         }
         let ctx = ctx.unwrap_or_else(|| make_ctx(self));
+        // Keep tracking motion through vanish so revealing a stationary player
+        // cannot replay a landing or step from their last visible position.
+        if ctx.source == Some(EventSource::Player)
+            && matches!(
+                event,
+                "minecraft:step"
+                    | "minecraft:swim"
+                    | "minecraft:splash"
+                    | "minecraft:hit_ground"
+                    | "minecraft:bounce"
+                    | "minecraft:elytra_glide"
+                    | "minecraft:entity_mount"
+                    | "minecraft:entity_dismount"
+            )
+            && ctx
+                .source_uuid
+                .map(horizon_client::lan::playerdata::ints_uuid)
+                .or_else(|| self.current_sculk_player_uuid())
+                .is_some_and(|uuid| self.staff_vanished(uuid))
+        {
+            return;
+        }
         let ctx = self.with_vibration_uuids(ctx);
         for key in near {
             self.sculk_listen(key, event, pos, &ctx);
@@ -1527,7 +1558,7 @@ impl Game<'_> {
             )
         });
         if let Some((at, on_ground, health)) = player {
-            if on_ground && !self.spectator() {
+            if on_ground && !self.spectator() && !self.current_staff_vanished() {
                 let crouch = self.keys.held(Action::Sneak);
                 self.step_on_redstone_ore(at, crouch, true);
             }
@@ -2024,7 +2055,7 @@ impl Game<'_> {
     /// `stepOn` for the player in place: the host, or a guest swapped in
     /// (`guest_server_tick`), as a server has no player of its own.
     pub(super) fn sculk_step_on_player(&mut self) {
-        if self.sculk.index.set.is_empty() {
+        if self.sculk.index.set.is_empty() || self.current_staff_vanished() {
             return;
         }
         if let Some(p) = self.player.as_ref()
@@ -3025,7 +3056,7 @@ impl Game<'_> {
         });
         if let Some((at, on_ground, health, flying)) = player {
             let crouch = self.keys.held(Action::Sneak);
-            if on_ground && !self.spectator() {
+            if on_ground && !self.spectator() && !self.current_staff_vanished() {
                 self.step_on_redstone_ore(at, crouch, true);
             }
             self.mount_events(Who::Player, self.riding, true);
@@ -3041,6 +3072,7 @@ impl Game<'_> {
             );
             if let Some(last) = self.sculk.last_health
                 && health < last
+                && !self.current_staff_vanished()
             {
                 self.post_entity_event("minecraft:entity_damage", Who::Player);
             }
@@ -3782,6 +3814,52 @@ fn event_cause(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "daily"]
+    fn vanished_guest_moves_silently_and_can_stand_on_a_sensor() {
+        use crate::game::lan_mobs::view_tests::game_of;
+
+        let mut resources = None;
+        let (mut game, _received) = game_of(&mut resources, &[(2, "Staff", 8.5)]);
+        game.tick_guests();
+        let registry = game.pack.assets.registry;
+        let sensor = registry.default_state("minecraft:sculk_sensor").unwrap();
+        let ore = registry.default_state("minecraft:redstone_ore").unwrap();
+        game.sculk_prepare();
+        game.world.set(10, 99, 8, sensor).unwrap();
+        game.world.set(8, 99, 8, ore).unwrap();
+        game.sculk_sync_index();
+        let node = mod_api::PermissionNode::new(
+            "staff-tools.vanish.see",
+            mod_api::PermissionValueType::Boolean,
+        );
+        let hub = &mut game.lan.as_mut().unwrap().hub;
+        assert!(hub.set_node_hidden(2, Some(node)));
+        let heard = |game: &mut Game<'_>| {
+            game.sculk_entity((10, 99, 8))
+                .unwrap()
+                .vibration
+                .selector
+                .current
+                .map(|(info, _)| info.event)
+        };
+        game.as_guest(2, |game| {
+            game.player.as_mut().unwrap().ground.on_ground = true;
+            game.tick_player_sculk_events();
+            assert_eq!(game.world.block(8, 99, 8), ore);
+            game.player.as_mut().unwrap().position.x = 10.5;
+            game.tick_player_sculk_events();
+            game.sculk_step_on_player();
+            assert_eq!(heard(game), None);
+            assert!(game.lan.as_mut().unwrap().hub.set_node_hidden(2, None));
+            game.tick_player_sculk_events();
+            assert_eq!(heard(game), None);
+            game.sculk_step_on_player();
+        })
+        .unwrap();
+        assert_eq!(heard(&mut game), Some("minecraft:step"));
+    }
 
     #[test]
     fn game_event_cause_uses_acting_guest() {

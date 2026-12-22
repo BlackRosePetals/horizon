@@ -514,6 +514,45 @@ pub enum Ruling {
 struct ConnectionInfo {
     client_build: Option<String>,
     far: std::sync::OnceLock<std::sync::Weak<crate::lod_net::Seat>>,
+    /// The players it holds a tab list entry for, as the packets it was sent left it.
+    tab: Mutex<Tab>,
+    /// Changes with each change of `tab`'s `listed`.
+    tab_version: std::sync::atomic::AtomicU64,
+    /// Its player left the server: no hub may list it again.
+    left: AtomicBool,
+}
+#[derive(Default)]
+struct Tab {
+    listed: crate::fast_hash::FxHashSet<u128>,
+    /// What the packets out for a mod's ruling ([`PlayerSender::take_staged`]) would change.
+    ruling: Vec<TabChange>,
+}
+/// What a packet does to a client's tab list.
+#[derive(Clone, Copy)]
+enum TabChange {
+    Add(u128),
+    Remove(u128),
+    /// The client goes back to configuration.
+    Clear,
+}
+impl TabChange {
+    /// Whether that changed `listed`.
+    fn apply(self, listed: &mut crate::fast_hash::FxHashSet<u128>) -> bool {
+        match self {
+            Self::Add(uuid) => listed.insert(uuid),
+            Self::Remove(uuid) => listed.remove(&uuid),
+            Self::Clear => !std::mem::take(listed).is_empty(),
+        }
+    }
+}
+/// A client's tab list as [`PlayerSender::tab_list`] finds it.
+pub(crate) struct TabList {
+    /// The entries it was sent.
+    pub now: crate::fast_hash::FxHashSet<u128>,
+    /// The entries it has once the packets waiting for the tick or a mod's ruling are sent.
+    pub then: crate::fast_hash::FxHashSet<u128>,
+    /// [`PlayerSender::tab_version`] of `now`.
+    pub version: u64,
 }
 
 /// The sending half given to the game thread.
@@ -817,10 +856,62 @@ impl PlayerSender {
     pub fn send(&self, body: Vec<u8>) {
         self.send_body(body.into());
     }
+    /// Whether this client was sent `uuid`'s tab list entry and no removal since.
+    pub fn has_tab_entry(&self, uuid: u128) -> bool {
+        self.tab().listed.contains(&uuid)
+    }
+    fn tab(&self) -> std::sync::MutexGuard<'_, Tab> {
+        self.info.tab.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    /// Changes whenever a packet changed the client's tab list.
+    pub(crate) fn tab_version(&self) -> u64 {
+        self.info.tab_version.load(Ordering::Acquire)
+    }
+    /// The client's tab list, as it is and as the packets still waiting will leave it.
+    pub(crate) fn tab_list(&self) -> TabList {
+        // The waiting packets first, as where they are handed over.
+        let held = self.held();
+        let tab = self.tab();
+        let now = tab.listed.clone();
+        let mut then = now.clone();
+        for change in &tab.ruling {
+            change.apply(&mut then);
+        }
+        let version = self.tab_version();
+        drop(tab);
+        tab_changes(&held, |change| {
+            change.apply(&mut then);
+        });
+        TabList { now, then, version }
+    }
+    pub(crate) fn mark_left(&self) {
+        self.info.left.store(true, Ordering::Release);
+    }
+    pub(crate) fn has_left(&self) -> bool {
+        self.info.left.load(Ordering::Acquire)
+    }
+
+    /// Call with the finished packets about to enter the connection's queue, and hold what it
+    /// returns until they are in: it follows their tab list packets under one lock, so the set
+    /// changes as the queue does, in the queue's order. A packet a mod's ruling cancels never
+    /// comes here.
+    #[must_use]
+    fn note_tab(&self, bodies: &[Body]) -> Option<std::sync::MutexGuard<'_, Tab>> {
+        let mut tab = None;
+        tab_changes(bodies, |change| {
+            let tab = tab.get_or_insert_with(|| self.tab());
+            if change.apply(&mut tab.listed) {
+                self.info.tab_version.fetch_add(1, Ordering::Release);
+            }
+        });
+        tab
+    }
+
     fn send_body(&self, body: Body) {
         match &self.to {
             To::Disabled => return,
             To::Virtual(sink) => {
+                let _order = self.note_tab(std::slice::from_ref(&body));
                 for packet in body.packets() {
                     sink.record_packet(packet);
                 }
@@ -844,6 +935,7 @@ impl PlayerSender {
                     self.held().push(body);
                 } else {
                     self.flush();
+                    let _order = self.note_tab(std::slice::from_ref(&body));
                     match &self.to {
                         To::Disabled | To::Virtual(_) => {}
                         To::Channel(tx) => {
@@ -901,6 +993,7 @@ impl PlayerSender {
             To::Virtual(sink) => {
                 for body in bodies {
                     let body = body.into();
+                    let _order = self.note_tab(std::slice::from_ref(&body));
                     for packet in body.packets() {
                         sink.record_packet(packet);
                     }
@@ -922,7 +1015,8 @@ impl PlayerSender {
         let start = held.len();
         let mut cost = 0usize;
         for body in bodies {
-            for body in cauldron_wire::project(body.into(), self.hidden_cauldron_kind) {
+            let body = body.into();
+            for body in cauldron_wire::project(body, self.hidden_cauldron_kind) {
                 for body in expand_run_for_ruling(body, from_mod) {
                     let body = Body::marked(body, from_mod);
                     cost = cost.saturating_add(io_pool::charge(body.retained()));
@@ -1000,6 +1094,8 @@ impl PlayerSender {
         let taken_before = self.taken.load(Ordering::Relaxed);
         let held_bodies = {
             let mut held = self.held();
+            let mut tab = self.tab();
+            tab_changes(&held, |change| tab.ruling.push(change));
             std::mem::take(&mut *held)
         };
         let mut staged = Vec::with_capacity(held_bodies.len());
@@ -1084,6 +1180,7 @@ impl PlayerSender {
             None => starts[at],
             Some(after) => ruled_len + after,
         });
+        self.tab().ruling.clear();
         // Only now: what a mod sent while it ruled stayed behind what it ruled on.
         self.set_staging(false);
         drop(late);
@@ -1112,6 +1209,10 @@ impl PlayerSender {
         if bodies.is_empty() {
             return;
         }
+        let _order = match &self.to {
+            To::Disabled => None,
+            _ => self.note_tab(bodies),
+        };
         match &self.to {
             To::Disabled => bodies.clear(),
             To::Virtual(sink) => {
@@ -1149,6 +1250,10 @@ impl PlayerSender {
         if held.is_empty() {
             return;
         }
+        let _order = match &self.to {
+            To::Disabled => None,
+            _ => self.note_tab(&held),
+        };
         match &self.to {
             To::Disabled => held.clear(),
             To::Virtual(sink) => {
@@ -1191,6 +1296,36 @@ impl PlayerSender {
                 self.count_body(&body);
                 outbox.send(vec![body], Some(io_pool::End::Disconnect));
             }
+        }
+    }
+}
+
+/// What `bodies` do to the client's tab list, in order.
+fn tab_changes(bodies: &[Body], mut each: impl FnMut(TabChange)) {
+    use horizon_protocol::ids::play::clientbound as pid;
+    for packet in bodies.iter().flat_map(Body::packets) {
+        let mut reader = horizon_protocol::buf::Reader::new(packet);
+        let Ok(id) = reader.varint() else {
+            continue;
+        };
+        let payload = &packet[reader.position()..];
+        if id == pid::START_CONFIGURATION {
+            each(TabChange::Clear);
+            continue;
+        }
+        // Only an update that adds matters: its first action bit.
+        let adds = id == pid::PLAYER_INFO_UPDATE && payload.first().is_some_and(|a| a & 1 != 0);
+        if !adds && id != pid::PLAYER_INFO_REMOVE {
+            continue;
+        }
+        match play::Clientbound::decode(id, payload) {
+            Ok(play::Clientbound::PlayerInfoUpdate(p)) => {
+                p.entries.iter().for_each(|e| each(TabChange::Add(e.uuid)));
+            }
+            Ok(play::Clientbound::PlayerInfoRemove(p)) => {
+                p.uuids.into_iter().for_each(|u| each(TabChange::Remove(u)));
+            }
+            _ => {}
         }
     }
 }
@@ -1260,6 +1395,10 @@ pub fn flush_all<'a>(senders: impl IntoIterator<Item = &'a PlayerSender>) {
         if held.is_empty() {
             continue;
         }
+        let _order = match &s.to {
+            To::Disabled => None,
+            _ => s.note_tab(&held),
+        };
         match &s.to {
             To::Disabled => held.clear(),
             To::Virtual(sink) => {
@@ -1318,7 +1457,7 @@ fn serve_legacy(mut stream: TcpStream, shared: &Shared) -> Result<(), String> {
         ))
     };
     let motd = shared.motd();
-    let (online, max) = (shared.online(), shared.max_players());
+    let (online, max) = (shared.listed_online().len(), shared.max_players());
     let body = if data.len() == 1 {
         format!("{motd}\u{a7}{online}\u{a7}{max}")
     } else {

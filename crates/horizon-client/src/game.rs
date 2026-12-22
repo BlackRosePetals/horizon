@@ -3367,7 +3367,8 @@ impl Game<'_> {
         self.ensure_stateful_entity_table();
         // Spectators ignore block triggers (Entity.isIgnoringBlockTriggers).
         let spectator = self.spectator();
-        let player_box = self.player.as_ref().filter(|_| !spectator).map(|p| {
+        let triggers_blocks = !spectator && !self.current_staff_vanished();
+        let player_box = self.player.as_ref().filter(|_| triggers_blocks).map(|p| {
             let w = f64::from(p.dimensions.width) / 2.0;
             (
                 [p.position.x - w, p.position.y, p.position.z - w],
@@ -3420,12 +3421,12 @@ impl Game<'_> {
         } else {
             Default::default()
         };
-        let building_player_boxes =
-            (players && self.lan_acting.is_some()).then(|| self.lan_building_boxes.boxes(self.dim));
+        let building_player_boxes = (players && self.lan_acting.is_some())
+            .then(|| self.lan_building_boxes.boxes(self.dim, self.lan.as_ref()));
         let fire_players: Vec<[f64; 3]> = self
             .player
             .iter()
-            .filter(|_| !spectator)
+            .filter(|_| triggers_blocks)
             .map(|p| [p.position.x, p.position.y, p.position.z])
             .chain(guest_fire)
             .collect();
@@ -3452,7 +3453,7 @@ impl Game<'_> {
         for key in self
             .container
             .into_iter()
-            .filter(|_| !spectator)
+            .filter(|_| triggers_blocks)
             .chain(guest_containers)
         {
             open_containers.push(key);
@@ -3798,32 +3799,45 @@ impl Game<'_> {
             .ui
             .rules
             .bool_at(horizon_client::gamerules::vanilla::SPECTATORS_GENERATE_CHUNKS);
-        let mut players: Vec<((i32, i32), bool)> = self.lan.as_ref().map_or_else(Vec::new, |h| {
-            h.hub
+        let view_distance = self.settings.render_distance.clamp(2, 32);
+        let mut viewed = self.viewed_tickets();
+        let mut players = Vec::new();
+        // Even a skipped spectator must keep the headless tick-everywhere fallback off.
+        let mut any_player = self.player.is_some();
+        if let Some(host) = &mut self.lan {
+            // A region can inherit a guest before its first network visibility sync.
+            host.hub.sync_shared_names();
+            for guest in host
+                .hub
                 .guests
                 .iter()
-                .filter(|g| h.hub.here(g))
-                .filter(|g| !g.is_fake()) // fake players hold small forced tickets below
-                // A mod's view centre loads around it as around the player, who keeps their own
-                // chunks loaded where they stand (`Hub::set_view_center`).
-                .flat_map(|g| {
-                    std::iter::once((g.ticket_chunk(), g.spectator()))
-                        .chain(g.view_center.map(|c| (c, g.spectator())))
-                })
-                .collect()
-        });
-        if let Some(p) = &self.player {
+                .filter(|g| host.hub.here(g) && !g.is_fake())
+            {
+                any_player = true;
+                // A mod's view centre supplements the player's own ticket.
+                let centers = std::iter::once(guest.ticket_chunk()).chain(guest.view_center);
+                if host.staff_vanished(guest.uuid) {
+                    viewed.extend(centers.map(|center| {
+                        horizon_client::ticket_levels::ViewedTicket {
+                            center,
+                            radius: view_distance + 1,
+                            ticking: false,
+                        }
+                    }));
+                } else if game_mode::loads_chunks(rule, guest.spectator()) {
+                    players.extend(centers);
+                }
+            }
+        }
+        if let Some(p) = &self.player
+            && !self.acting_view_only()
+            && game_mode::loads_chunks(rule, self.spectator())
+        {
             players.push((
-                (
-                    (p.position.x.floor() as i32) >> 4,
-                    (p.position.z.floor() as i32) >> 4,
-                ),
-                self.spectator(),
+                (p.position.x.floor() as i32) >> 4,
+                (p.position.z.floor() as i32) >> 4,
             ));
         }
-        // A spectator the rule skips is still a player: a game that has one
-        // must not take the headless fixtures' tick-everywhere case below.
-        let any_player = !players.is_empty();
         let sources = (!self.options.execution_role.is_client() || any_player).then(|| {
             let mut forced = Vec::with_capacity(self.streaming.forced.len());
             let mut compact = Vec::with_capacity(self.streaming.compact_forced.len());
@@ -3849,11 +3863,7 @@ impl Game<'_> {
                 }
             }
             horizon_client::ticket_levels::Sources {
-                players: players
-                    .into_iter()
-                    .filter(|&(_, spectator)| game_mode::loads_chunks(rule, spectator))
-                    .map(|(chunk, _)| chunk)
-                    .collect(),
+                players,
                 forced,
                 compact,
                 // Filled from the `PORTAL` tickets by `update`.
@@ -3864,8 +3874,8 @@ impl Game<'_> {
                 dragon: (self.dimension_type().has_ender_dragon_fight
                     && self.fight.arena_watched())
                 .then_some((0, 0)),
-                viewed: self.viewed_tickets(),
-                view_distance: self.settings.render_distance.clamp(2, 32),
+                viewed,
+                view_distance,
                 // As written: DistanceManager.getPlayerTicketLevel floors the level, not the
                 // distance (the integrated server raises its window's option to 2 itself).
                 simulation_distance: self.settings.simulation_distance,

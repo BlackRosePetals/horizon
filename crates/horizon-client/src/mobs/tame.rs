@@ -280,7 +280,7 @@ fn owner_view<'a>(m: &Mob, w: &'a MobWorld) -> Option<&'a PlayerView> {
 }
 /// The owner's position, eye height and spectator flag when tame.
 fn owner(m: &Mob, w: &MobWorld) -> Option<(Vec3, f64, bool)> {
-    let p = owner_view(m, w)?;
+    let p = owner_view(m, w).filter(|p| !p.hidden)?;
     Some((p.position, p.eye[1], p.spectator))
 }
 /// Whether the player the mob sees is the one saved as its owner (with
@@ -2290,6 +2290,31 @@ mod tests {
             eprintln!("skipped: no extracted vanilla data");
         }
     }
+    #[test]
+    #[ignore = "daily"]
+    fn a_pet_only_follows_its_owner_after_vanish_ends() {
+        let ran = crate::mobs::world::with_test_world(&[], |world, _| {
+            let mut world = world.clone();
+            let mut player = crate::mobs::world::test_player(Vec3::new(20.5, 64.0, 0.5));
+            let mut pet = wolf();
+            set_tame(&mut pet, true);
+            pet.extra.owner = Some(player.uuid);
+            let mut goal = FollowOwner::new(1.0, 10.0, 2.0);
+            let mut fixture = crate::health::TestLevel::new(0);
+            for hidden in [true, false] {
+                player.hidden = hidden;
+                world.player = Some(player.clone());
+                let mut cx = Cx {
+                    w: &world,
+                    level: &mut fixture.level(),
+                    events: &mut Vec::new(),
+                };
+                assert_eq!(goal.can_use(&mut pet, &mut cx), !hidden);
+            }
+        });
+        assert!(ran, "requires extracted vanilla data");
+    }
+
     /// A stone slab thick enough that the morning-gift hop's target height
     /// (the centre's block y plus -2..=2) always has teleportable ground
     /// below it within the loaded chunks.

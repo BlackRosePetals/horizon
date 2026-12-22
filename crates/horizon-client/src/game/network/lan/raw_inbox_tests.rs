@@ -115,8 +115,8 @@ fn the_outer_body_stays_in_its_own_level_during_the_turn() {
             .as_guest(13, |g| {
                 g.as_payload_sender(12, |g| {
                     (
-                        g.lan_building_boxes.boxes(Dim::Nether),
-                        g.lan_building_boxes.boxes(Dim::Overworld),
+                        g.lan_building_boxes.boxes(Dim::Nether, g.lan.as_ref()),
+                        g.lan_building_boxes.boxes(Dim::Overworld, g.lan.as_ref()),
                     )
                 })
             })

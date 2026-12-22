@@ -152,6 +152,7 @@ impl Game<'_> {
             .collect();
         if let Some(p) = self.player_view()
             && p.alive
+            && !p.hidden
         {
             targets.push((Who::Player, p.bounds));
         }
@@ -177,7 +178,10 @@ impl Game<'_> {
             tnts: self.tnts.stamp(),
             item_frames: self.item_frames.stamp(),
             armor_stands: self.armor_stands.stamp(),
-            player: self.player_view().filter(|p| p.alive).map(|p| p.bounds),
+            player: self
+                .player_view()
+                .filter(|p| p.alive && !p.hidden)
+                .map(|p| p.bounds),
             special: self.special_targets(),
             guests: self.lan.as_ref().map_or_else(Vec::new, |h| {
                 h.hub
@@ -190,7 +194,7 @@ impl Game<'_> {
                             g.entity_id as u32,
                             g.position,
                             g.dead,
-                            g.spectator(),
+                            g.spectator() || !g.loaded || h.hub.hidden.contains_key(&g.uuid),
                         )
                     })
                     .collect()

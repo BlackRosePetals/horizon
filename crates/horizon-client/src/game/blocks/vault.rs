@@ -49,7 +49,7 @@ impl Game<'_> {
         let host = self.player.as_ref().map(|p| VaultPlayer {
             uuid: self.acting_uuid(),
             block: [p.position.x, p.position.y, p.position.z].map(|v| v.floor() as i32),
-            spectator: self.spectator(),
+            spectator: self.spectator() || self.current_staff_vanished(),
         });
         let guests = self.lan_present().into_iter().map(|g| VaultPlayer {
             uuid: g.uuid,

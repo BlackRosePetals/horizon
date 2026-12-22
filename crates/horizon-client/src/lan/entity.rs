@@ -1089,7 +1089,7 @@ pub struct Tracker {
     hide_added: Vec<u128>,
     /// Players hidden by a permission node (`Hub::hidden` at `Hub::NODE_HIDDEN`, the game's
     /// `player_hide_node`) whom this client's player is granted to see: the game sets it.
-    sees_hidden: crate::fast_hash::FxHashSet<u128>,
+    sees_hidden: Arc<crate::fast_hash::FxHashSet<u128>>,
 }
 
 /// Where the ids of a client's fake entities start: far above any id the level hands out.
@@ -1132,9 +1132,21 @@ impl Tracker {
     }
     /// Sets the node-hidden players this client's player may see; true when that changed.
     pub fn set_sees_hidden(&mut self, players: crate::fast_hash::FxHashSet<u128>) -> bool {
-        let changed = self.sees_hidden != players;
-        self.sees_hidden = players;
+        let changed = *self.sees_hidden != players;
+        if changed {
+            self.sees_hidden = Arc::new(players);
+        }
         changed
+    }
+    /// The set itself: another one whenever it changed.
+    pub(super) fn node_grants(&self) -> &Arc<crate::fast_hash::FxHashSet<u128>> {
+        &self.sees_hidden
+    }
+    /// `uuid` is hidden by another node than the one its place in the set was granted for.
+    pub(super) fn forget_node_grant(&mut self, uuid: u128) {
+        if self.sees_hidden.contains(&uuid) {
+            Arc::make_mut(&mut self.sees_hidden).remove(&uuid);
+        }
     }
     /// Whether this client's player may see `uuid`, a player hidden by a permission node.
     pub fn sees_hidden(&self, uuid: u128) -> bool {

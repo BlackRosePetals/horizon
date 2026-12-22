@@ -67,6 +67,8 @@ fn a_lowered_limit_refuses_logins_and_keeps_the_players_on() {
         shared.try_admit(address, 13, "Third").is_some(),
         "2 places, 2 on"
     );
+    shared.mark_joined(11);
+    shared.mark_joined(12);
     shared.set_max_players(1);
     assert_eq!(shared.online(), 2, "both stay on");
     let status: serde_json::Value = serde_json::from_str(&shared.status_json()).unwrap();

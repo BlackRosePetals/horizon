@@ -326,7 +326,7 @@ impl Game<'_> {
         if let Some(cooldown) = cooldown {
             self.native_player_exp_cooldown_change(player, &name, cooldown);
         }
-        if unable {
+        if unable || self.staff_vanished(player) {
             return;
         }
         let area = match vehicle.and_then(|v| self.guest_target_box(gi, v as i32)) {
@@ -397,6 +397,9 @@ impl Game<'_> {
             };
             (g.entity_id, g.position, g.uuid, g.name.clone())
         };
+        if self.staff_vanished(player) {
+            return false;
+        }
         let Some(index) = self.orbs.iter().position(|o| o.id == orb_id) else {
             return false;
         };
@@ -420,6 +423,7 @@ impl Game<'_> {
             });
             if called.is_none()
                 || canceled
+                || self.staff_vanished(player)
                 || self.target_removed(&crate::game::commands::Target::Orb(orb_id))
             {
                 return false;

@@ -532,9 +532,8 @@ pub struct Guest {
     /// It accepted a move since the last entity range checks
     /// (ServerChunkCache.move), which then check all of its pairs again.
     pub moved: bool,
-    /// The players a native mod hid from it (`Hub::hidden`) that its player
-    /// list no longer has.
-    pub tab_hidden: crate::fast_hash::FxHashSet<u128>,
+    /// Its client's player list (`Hub::sync_tab_list`).
+    pub(super) tab: super::hub::TabState,
     /// The client finished loading terrain (ServerboundPlayerLoadedPacket).
     pub loaded: bool,
     /// Since it joined or respawned, the client hasn't said it loaded the level
@@ -1182,7 +1181,7 @@ impl Guest {
             pings: Default::default(),
             new_player: Default::default(),
             moved: false,
-            tab_hidden: Default::default(),
+            tab: Default::default(),
             loaded: false,
             loading: true,
             load_timeout: CLIENT_LOADED_TIMEOUT,

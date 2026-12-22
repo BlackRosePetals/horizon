@@ -178,6 +178,14 @@ impl Game<'_> {
     /// The tick's bound sounds, in the order they played, for the players.
     pub(super) fn send_bound_sounds(&mut self) {
         for s in std::mem::take(&mut self.bound_sounds) {
+            // A vanished player's own, as riptide's, is heard by no one else.
+            if self
+                .lan
+                .as_ref()
+                .is_some_and(|host| host.hub.vanished_entity(s.emitter))
+            {
+                continue;
+            }
             let sound = LevelSound {
                 name: &s.name,
                 at: s.at,

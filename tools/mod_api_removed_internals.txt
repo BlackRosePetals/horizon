@@ -684,3 +684,14 @@ horizon_client_lib::lan::far::Done  kind=type  #25993
 horizon_client_lib::lan::far::Key  kind=type  #25993
 horizon_client_lib::lan::far::ReadBody  kind=type  #25993
 horizon_client_lib::lan::far::Reader  kind=type  #25993
+
+# Every player list follows from one comparison (`Hub::sync_tab_list`), not from packets sent per event.
+horizon_client_lib::lan::hub::Hub::INFO_ACTIONS  kind=const  #25381
+horizon_client_lib::lan::hub::Hub::broadcast_watching  kind=method  #25381
+horizon_client_lib::lan::hub::Hub::hidden_candidates_scratch  kind=field  #25381
+horizon_client_lib::lan::hub::Hub::roster_infos  kind=method  #25381
+horizon_client_lib::lan::hub::Hub::roster_player_names  kind=method  #25381
+horizon_client_lib::lan::hub::Hub::send_player_list  kind=method  #25381
+horizon_client_lib::lan::hub::Hub::sync_hidden  kind=method  #25381
+horizon_client_lib::lan::hub::Hub::sync_hidden_far  kind=method  #25381
+horizon_client_lib::lan::hub::Hub::tab_hidden_scratch  kind=field  #25381

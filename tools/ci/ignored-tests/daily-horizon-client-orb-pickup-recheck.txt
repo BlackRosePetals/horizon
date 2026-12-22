@@ -1,2 +1,5 @@
 horizon-client game::lan_actions::pickups::orb_pickup_recheck_tests::guest_pickup_xp_killing_orb_grants_no_xp_and_leaves_other_orb_untouched lib daily resources
 horizon-client game::lan_actions::pickups::orb_pickup_recheck_tests::local_pickup_xp_killing_orb_grants_no_xp_and_leaves_other_orb_untouched lib daily resources
+horizon-client game::lan_actions::pickups::orb_pickup_recheck_tests::staff_vanish_blocks_guest_orb_pickup_until_shown lib daily resources
+horizon-client game::lan_actions::pickups::orb_pickup_recheck_tests::staff_vanish_blocks_local_orb_pickup_until_shown lib daily resources
+horizon-client game::xp_orb_targeting::tests::staff_vanish_drops_existing_orb_targets_and_allows_visible_fallback lib daily resources

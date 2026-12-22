@@ -1090,6 +1090,9 @@ mod hub_tests {
         let (mut watcher, seen) = guest(1, 1, "Watcher");
         watcher.placed = true;
         hub.guests.push(watcher);
+        hub.publish_roster();
+        hub.sync_tab_lists();
+        let _ = ids(&seen);
         let (newcomer, mine) = guest(2, 2, "Newcomer");
         hub.guests.push(newcomer);
         table(&hub)
@@ -1189,6 +1192,9 @@ mod hub_tests {
         let (mut leaver, _mine) = guest(2, 2, "Leaver");
         leaver.placed = true;
         hub.guests.push(leaver);
+        hub.publish_roster();
+        hub.sync_tab_lists();
+        let _ = ids(&seen);
         hub.remove_guest(1, "bye");
         let told = ids(&seen);
         assert!(told.contains(&id::PLAYER_INFO_REMOVE), "{told:?}");
@@ -1989,6 +1995,8 @@ mod hub_tests {
         let (mut mover, mine) = guest(2, UUID_N, "Mover");
         mover.placed = true;
         hub.guests.push(mover);
+        hub.publish_roster();
+        hub.sync_tab_lists();
         hub.ticks = 50;
         let record = super::export_record(&mut hub, 1, true, Default::default()).unwrap();
         let handover = record["handover"].as_str().unwrap().to_owned();
@@ -2262,6 +2270,7 @@ mod hub_tests {
         let (mut watcher, seen) = guest(1, 1, "Watcher");
         watcher.placed = true;
         hub.guests.push(watcher);
+        hub.publish_roster();
         table(&hub)
             .expect(2, Duration::from_secs(10), Instant::now())
             .unwrap();

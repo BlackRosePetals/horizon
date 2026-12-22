@@ -107,7 +107,12 @@ impl Game<'_> {
             boxes.extend(self.player.as_ref().map(|p| p.bounds()));
         }
         if self.lan_acting.is_some() {
-            boxes.extend(self.lan_building_boxes.boxes(self.dim).iter().map(boxed));
+            boxes.extend(
+                self.lan_building_boxes
+                    .boxes(self.dim, self.lan.as_ref())
+                    .iter()
+                    .map(boxed),
+            );
         } else {
             boxes.extend(self.lan_block_trigger_boxes().iter().map(boxed));
         }

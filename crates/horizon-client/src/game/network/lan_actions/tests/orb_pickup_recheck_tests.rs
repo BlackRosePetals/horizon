@@ -68,6 +68,68 @@ fn test_orb(id: u32, x: f64, value: i32, count: u32) -> ExperienceOrb {
 
 #[test]
 #[ignore = "daily"]
+fn staff_vanish_blocks_guest_orb_pickup_until_shown() {
+    mod_platform::testing::with_mods(Vec::new().into(), || {
+        with_game(|game| {
+            open_to_lan(game);
+            let mut g = guest(1);
+            g.loaded = true;
+            g.position = [0.5, 70.0, 0.5];
+            game.lan.as_mut().unwrap().hub.guests.push(g);
+            game.orbs.push(test_orb(40, 0.5, 7, 1));
+            let staff = game.player(123).unwrap();
+            let node = mod_api::PermissionNode::new(
+                "staff-tools.vanish.see",
+                mod_api::PermissionValueType::Boolean,
+            );
+            assert!(game.player_hide_node(staff, Some(&node)));
+            game.guest_orbs(0);
+            assert!(!game.guest_take_orb(1, 40));
+            assert_eq!(game.orbs.len(), 1);
+            assert_eq!(game.lan.as_ref().unwrap().hub.guests[0].xp_total, 0);
+            assert!(game.player_hide_node(staff, None));
+            game.guest_orbs(0);
+            assert!(game.orbs.is_empty());
+            assert_eq!(game.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn staff_vanish_blocks_local_orb_pickup_until_shown() {
+    mod_platform::testing::with_mods(Vec::new().into(), || {
+        with_game(|game| {
+            open_to_lan(game);
+            game.player = Some(
+                horizon_client::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 70.0, 0.5))
+                    .unwrap(),
+            );
+            game.experience = Default::default();
+            let uuid = game.native_acting_id();
+            let node = mod_api::PermissionNode::new(
+                "staff-tools.vanish.see",
+                mod_api::PermissionValueType::Boolean,
+            );
+            game.orbs.push(test_orb(40, 0.5, 7, 1));
+            game.lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .set_node_hidden(uuid, Some(node));
+            game.tick_experience();
+            assert_eq!(game.experience.total, 0);
+            assert_eq!(game.orbs.len(), 1);
+            game.lan.as_mut().unwrap().hub.set_node_hidden(uuid, None);
+            game.tick_experience();
+            assert_eq!(game.experience.total, 7);
+            assert!(game.orbs.is_empty());
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
 fn guest_pickup_xp_killing_orb_grants_no_xp_and_leaves_other_orb_untouched() {
     for mode in [KillMode::RemoveKilled, KillMode::KillCommand] {
         let mods = vec![mod_api::ModEntry::new(

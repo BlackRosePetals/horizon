@@ -652,7 +652,9 @@ impl Game<'_> {
         let Some(host) = self.lan.as_ref() else {
             return Vec::new();
         };
-        guest_block_trigger_boxes(&host.hub.guests, &host.hub.config.dimension)
+        guest_block_trigger_boxes(&host.hub.guests, &host.hub.config.dimension, |uuid| {
+            self.staff_vanished(uuid)
+        })
     }
     /// Everything `with_level_players` lists from the guests, in one pass over the
     /// simulation guests instead of one scan per list (a level call's guest lists
@@ -676,7 +678,7 @@ impl Game<'_> {
         let mut hooks = Vec::new();
         let mut containers = Vec::new();
         for g in host.hub.guests.simulation_iter() {
-            if !host.hub.here(g) || g.spectator() {
+            if !host.hub.here(g) || g.spectator() || self.staff_vanished(g.uuid) {
                 continue;
             }
             fire.push(g.position);
@@ -706,32 +708,41 @@ impl Game<'_> {
         host.hub
             .guests
             .iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
+            .filter(|g| {
+                host.hub.here(g)
+                    && g.loaded
+                    && !g.dead
+                    && !g.spectator()
+                    && !self.staff_vanished(g.uuid)
+            })
             .map(|g| (g.position, g.on_ground, g.entity_id as u32))
             .collect()
     }
 
+    /// Omit vanished players before ray intersection, so the projectile continues
+    /// to the first real target instead of stopping at an invulnerable guest.
+    fn projectile_guests(&self) -> impl Iterator<Item = &horizon_client::lan::guest::Guest> {
+        self.lan.iter().flat_map(|host| {
+            host.hub.guests.iter().filter(move |g| {
+                host.hub.here(g)
+                    && g.loaded
+                    && !g.dead
+                    && !g.spectator()
+                    && !host.hub.hidden.contains_key(&g.uuid)
+            })
+        })
+    }
+
     /// The guests a projectile can hit, under their entity ids.
     pub(super) fn lan_projectile_targets(&self) -> Vec<(Who, Aabb)> {
-        let Some(host) = self.lan.as_ref() else {
-            return Vec::new();
-        };
-        host.hub
-            .guests
-            .iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
+        self.projectile_guests()
             .map(|g| (Who::Mob(g.entity_id as u32), guest_bounds(g)))
             .collect()
     }
 
     /// Whether `lan_projectile_targets` lists any guest.
     pub(super) fn lan_has_projectile_targets(&self) -> bool {
-        self.lan.as_ref().is_some_and(|host| {
-            host.hub
-                .guests
-                .iter()
-                .any(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
-        })
+        self.projectile_guests().next().is_some()
     }
 
     /// Whether `tick_projectiles_now` gathers the guests' boxes at the first projectile that asks for them
@@ -865,14 +876,14 @@ pub(super) struct Present {
 }
 
 impl Game<'_> {
-    /// Every guest in the world (`ServerLevel.getPlayers` past the host).
+    /// Guests visible to passive detectors, including vaults, allays and trial spawners.
     pub(super) fn lan_present(&self) -> Vec<Present> {
         let guests = self
             .lan
             .iter()
             .flat_map(|h| h.hub.guests.simulation_iter().filter(|g| h.hub.here(g)));
         guests
-            .filter(|g| g.loaded)
+            .filter(|g| g.loaded && !self.staff_vanished(g.uuid))
             .map(|g| {
                 let [x, y, z] = g.position;
                 // The acting guest's effects are on the game while their turn runs.
@@ -924,10 +935,17 @@ pub(super) fn guest_bounds(g: &horizon_client::lan::guest::Guest) -> Aabb {
 fn guest_block_trigger_boxes(
     guests: &horizon_client::lan::guest_list::GuestList,
     dimension: &str,
+    vanished: impl Fn(u128) -> bool,
 ) -> Vec<([f64; 3], [f64; 3])> {
     guests
         .simulation_iter()
-        .filter(|g| g.placed_in(dimension) && g.loaded && g.body_present() && !g.spectator())
+        .filter(|g| {
+            g.placed_in(dimension)
+                && g.loaded
+                && g.body_present()
+                && !g.spectator()
+                && !vanished(g.uuid)
+        })
         .map(|g| {
             let b = g.bounds();
             let (lo, hi) = (b.min_position(), b.max_position());
@@ -1646,7 +1664,7 @@ mod tests {
         alive_spectator.game_mode = SPECTATOR;
         guests.push(alive_spectator);
 
-        let boxes = guest_block_trigger_boxes(&guests, "minecraft:overworld");
+        let boxes = guest_block_trigger_boxes(&guests, "minecraft:overworld", |_| false);
         let centers: Vec<i32> = boxes
             .iter()
             .map(|(lo, hi)| ((lo[0] + hi[0]) * 0.5).floor() as i32)

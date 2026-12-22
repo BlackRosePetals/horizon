@@ -775,6 +775,8 @@ impl Hub {
             m
         });
         let sender = self.player_display_name(self.guests[i].uuid, &self.guests[i].name);
+        // Neither endpoint can validate signed chat without the sender's roster entry.
+        let message = message.filter(|_| self.tracker_hidden(self.guests[i].uuid).is_none());
         let mut outgoing = self.bind_chat_type("msg_command_outgoing", sender.clone(), None);
         let incoming = self.bind_chat_type("msg_command_incoming", sender, None);
         for &t in targets {

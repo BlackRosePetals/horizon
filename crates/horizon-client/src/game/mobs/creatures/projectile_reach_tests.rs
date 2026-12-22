@@ -5,6 +5,36 @@ use crate::game::lan_mobs::view_tests::{cmd, game_of};
 use crate::game::lan_mobs::{EAGER_PROJECTILE_GUESTS, PROJECTILE_GUESTS_GATHERED};
 use std::fmt::Write as _;
 
+#[test]
+#[ignore = "daily"]
+fn vanished_guest_cannot_intercept_an_arrow() {
+    let mut resources = None;
+    let (mut game, _received) = game_of(&mut resources, &[(2, "Staff", 8.5), (3, "Target", 12.5)]);
+    game.tick_guests();
+    game.next_entity = 100;
+    let node = mod_api::PermissionNode::new("staff.see", mod_api::PermissionValueType::Boolean);
+    let before = game.projectile_target_stamp();
+    assert!(
+        game.lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .set_node_hidden(2, Some(node))
+    );
+    assert!(before != game.projectile_target_stamp());
+    cmd(
+        &mut game,
+        "summon minecraft:arrow 6.5 101.0 8.5 {Motion:[3.0d,0.0d,0.0d],damage:4.0d}",
+    );
+    for _ in 0..4 {
+        let _ = game.tick_projectiles();
+        game.tick_guests();
+    }
+    let hub = &game.lan.as_ref().unwrap().hub;
+    assert_eq!(hub.guest(2).unwrap().health, 20.0);
+    assert!(hub.guest(3).unwrap().health < 20.0);
+}
+
 /// An arrow that sticks in the ground away from everyone (once stuck it asks for no box, and nothing
 /// is gathered), then arrows falling onto two of the three guests. Tick by tick the same guests and the
 /// same projectiles; the guests' boxes are gathered on few of the ticks.
