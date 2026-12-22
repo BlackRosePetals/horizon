@@ -492,7 +492,13 @@ fn a_tile_being_sampled_answers_the_players_who_ask_meanwhile() {
     service.shared.push(job(&seats[2].0, 7, -16, &source), now);
     wait_for("the other thread takes both jobs", || {
         let queue = lock(&service.shared.queue);
-        queue.players.is_empty() && queue.sampling.values().map(Vec::len).sum::<usize>() == 2
+        queue.players.is_empty()
+            && queue
+                .sampling
+                .values()
+                .map(|s| s.waiting.len())
+                .sum::<usize>()
+                == 2
     });
     gate.open();
     wait_for("three replies", || {
@@ -508,6 +514,148 @@ fn a_tile_being_sampled_answers_the_players_who_ask_meanwhile() {
     let worked = *lock(&service.shared.worked);
     assert_eq!((worked.sample.count(), worked.hits), (1, 2));
     assert!(lock(&service.shared.queue).sampling.is_empty());
+}
+
+/// Far terrain read from a world that changes: each sampler reads the height
+/// first, then waits at the gate, as one that read a chunk before it was saved.
+struct Dated {
+    gate: Arc<Gate>,
+    height: Arc<std::sync::atomic::AtomicI32>,
+}
+struct Flat(i32);
+impl LodSampler for Flat {
+    fn sample(&mut self, _: i32, _: i32) -> Option<crate::lod::Surface> {
+        Some(crate::lod::Surface {
+            height: self.0,
+            state: horizon_world::registry::BlockStateId(1),
+            water: None,
+            biome: 0,
+        })
+    }
+}
+impl LodSampler for Dated {
+    fn sample(&mut self, _: i32, _: i32) -> Option<crate::lod::Surface> {
+        None
+    }
+    fn grid(&mut self, x: i32, z: i32, stride: i32, side: usize) -> Vec<crate::lod::Column> {
+        let height = self.height.load(Ordering::SeqCst);
+        self.gate.pass(usize::MAX);
+        Flat(height).grid(x, z, stride, side)
+    }
+}
+impl LodSource for Dated {
+    fn sampler(self: Arc<Self>) -> Box<dyn LodSampler> {
+        Box::new(Dated {
+            gate: self.gate.clone(),
+            height: self.height.clone(),
+        })
+    }
+}
+/// The reply to request `id` for the tile at `x` = -16 of a world `height` high.
+fn flat(id: u32, height: i32) -> Vec<u8> {
+    encode_reply(id, Some(&Flat(height).grid(-16, 0, 1, SIDE)), &[])
+}
+/// A service of two threads over a save in a fresh folder, whose first thread
+/// has read the tile at `x` = -16 (for request 1) and waits at the gate, and
+/// whose chunk under that tile was saved since, a block higher.
+struct Changed {
+    service: Service,
+    gate: Arc<Gate>,
+    source: Arc<dyn LodSource>,
+    save: Arc<crate::save::SaveDir>,
+    seats: Vec<(Arc<Seat>, Arc<Tap>)>,
+    dir: std::path::PathBuf,
+}
+impl Changed {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("horizon-far-{name}-{}", std::process::id()));
+        let shape = crate::chunk::LevelShape::OVERWORLD;
+        let save = Arc::new(crate::save::SaveDir::new(dir.clone(), shape));
+        let gate = Arc::new(Gate::default());
+        let height = Arc::new(std::sync::atomic::AtomicI32::new(0));
+        let source: Arc<dyn LodSource> = Arc::new(Dated {
+            gate: gate.clone(),
+            height: height.clone(),
+        });
+        let service = Service::with_workers(64, Vec::new(), 2);
+        let seats = (1..=3)
+            .map(|conn| seat(&service, conn, OVERWORLD, &source))
+            .collect();
+        let world = Self {
+            service,
+            gate,
+            source,
+            save,
+            seats,
+            dir,
+        };
+        world.ask(0, 1, -16);
+        wait_for("the first thread read the tile", || {
+            world.gate.arrived() == 1
+        });
+        height.store(1, Ordering::SeqCst);
+        world.save.clear_chunks(&[(-1, 0)]).unwrap();
+        world
+    }
+    fn ask(&self, player: usize, id: u32, x: i32) {
+        let mut job = job(&self.seats[player].0, id, x, &self.source);
+        job.save = Some(self.save.clone());
+        self.service.shared.push(job, Instant::now());
+    }
+    /// The gate held the first sampling until the chunk was saved: one that
+    /// timed out could have ended before the save.
+    fn assert_held(&self) {
+        assert!(!lock(&self.gate.state).timed_out);
+    }
+}
+impl Drop for Changed {
+    fn drop(&mut self) {
+        // Also as a failed assertion unwinds: the threads end.
+        self.gate.open();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn a_tile_asked_for_after_a_chunk_under_it_was_saved_is_sampled_anew() {
+    let world = Changed::new("joined");
+    // The second player asks once the chunk is saved: the sampling that read
+    // it before doesn't answer them.
+    world.ask(1, 2, -16);
+    wait_for("the second thread samples it too", || {
+        world.gate.arrived() == 2
+    });
+    world.gate.open();
+    wait_for("both replies", || {
+        world.seats[0].1.count() + world.seats[1].1.count() == 2
+    });
+    world.assert_held();
+    assert_eq!(world.seats[0].1.replies(), [flat(1, 0)]);
+    assert_eq!(world.seats[1].1.replies(), [flat(2, 1)]);
+    // The later sample is the one kept, whichever thread ended last.
+    world.ask(2, 3, -16);
+    wait_for("the third reply", || world.seats[2].1.count() == 1);
+    assert_eq!(world.seats[2].1.replies(), [flat(3, 1)]);
+}
+
+#[test]
+fn a_tile_whose_chunk_was_saved_while_it_was_sampled_is_not_kept() {
+    let world = Changed::new("kept");
+    // Another tile meanwhile: its thread takes the save's change off the kept
+    // tiles before the first thread has a tile to keep.
+    world.ask(1, 2, 0);
+    wait_for("the second thread samples the other tile", || {
+        world.gate.arrived() == 2
+    });
+    world.gate.open();
+    wait_for("both replies", || {
+        world.seats[0].1.count() + world.seats[1].1.count() == 2
+    });
+    world.assert_held();
+    assert_eq!(world.seats[0].1.replies(), [flat(1, 0)]);
+    world.ask(2, 3, -16);
+    wait_for("the third reply", || world.seats[2].1.count() == 1);
+    assert_eq!(world.seats[2].1.replies(), [flat(3, 1)]);
 }
 
 #[test]
@@ -572,9 +720,10 @@ fn each_thread_takes_the_next_players_next_tile() {
     let mut seen_evict = 0;
     let order: Vec<(u32, i32)> = (0..5)
         .map(|_| {
-            let (job, _, _) = shared
+            let job = shared
                 .take(0, now, &mut samplers, &mut seen_evict)
-                .expect("a job");
+                .expect("a job")
+                .job;
             (job.seat.conn, job.request.x)
         })
         .collect();
@@ -588,7 +737,9 @@ fn takes(shared: &WorkerShared, count: usize, now: Instant) -> Vec<i32> {
     let mut seen_evict = 0;
     (0..count)
         .map(|_| {
-            let (job, queued, key) = shared
+            let Taken {
+                job, queued, key, ..
+            } = shared
                 .take(0, now, &mut samplers, &mut seen_evict)
                 .expect("a job");
             let x = job.request.x;
@@ -799,7 +950,7 @@ fn a_tile_whose_asker_moved_away_while_it_was_sampled_still_serves_the_others() 
         lock(&service.shared.queue)
             .sampling
             .values()
-            .map(Vec::len)
+            .map(|s| s.waiting.len())
             .sum::<usize>()
             == 1
     });

@@ -7,7 +7,8 @@
 //! thread does nothing per request or per tile: it settles each player's
 //! position and level once a tick. A tile sampled once answers every player
 //! who asks for it next (`cache`), and one being sampled answers the players
-//! who ask meanwhile: no two threads sample a tile at once.
+//! who ask meanwhile. Two threads sample a tile at once only when a chunk
+//! under it was saved after the first began: the later players get it anew.
 //!
 //! # A tile never reaches a client that left its level
 //!
@@ -24,7 +25,7 @@
 //! and no request of the new level is judged against the old one.
 use super::{
     Bucket, MAX_DISTANCE, Offer, Request, SIDE,
-    cache::TileCache,
+    cache::{self, TileCache},
     encode_tile, refusal, reply, reply_id,
     throttle::Throttle,
     timing::{self, Worked},
@@ -706,7 +707,7 @@ struct Queue {
     players: VecDeque<(u32, VecDeque<(Job, Instant)>)>,
     /// The tiles a thread is sampling now, with the jobs that asked for them
     /// meanwhile: they are answered by that sample, not sampled again.
-    sampling: HashMap<TileKey, Vec<(Job, Instant)>>,
+    sampling: HashMap<TileKey, Sampling>,
     /// Players with replies held for their connection's backlog. Under this
     /// queue's lock, the one `wake` is waited on with, so a player blocked
     /// between an idle thread's check and its wait is not missed.
@@ -715,6 +716,23 @@ struct Queue {
     evict_levels: Vec<String>,
     evict_acks: usize,
     stop: bool,
+}
+/// A tile a thread is sampling.
+struct Sampling {
+    /// Where the save's changes stood before it began: it may have read a
+    /// chunk changed since as it was before.
+    start: Option<u64>,
+    waiting: Vec<(Job, Instant)>,
+}
+/// A tile for a thread to sample.
+struct Taken {
+    job: Job,
+    queued: Instant,
+    /// The entry of [`Queue::sampling`] it answers; None for a tile another
+    /// thread samples too, from an older save: that one keeps its entry.
+    key: Option<TileKey>,
+    /// As [`Sampling::start`].
+    start: Option<u64>,
 }
 /// A tile as the cache keeps it: its level under one source, and what the
 /// request asks for. The source is held by the job sampling it, so its
@@ -778,8 +796,12 @@ impl WorkerShared {
         let mut samplers: HashMap<String, (Arc<dyn LodSource>, Box<dyn LodSampler>)> =
             HashMap::new();
         let mut seen_evict = 0;
-        while let Some((job, queued, key)) =
-            self.take(n, Instant::now(), &mut samplers, &mut seen_evict)
+        while let Some(Taken {
+            job,
+            queued,
+            key,
+            start,
+        }) = self.take(n, Instant::now(), &mut samplers, &mut seen_evict)
         {
             let taken = Instant::now();
             let r = job.request;
@@ -826,7 +848,15 @@ impl WorkerShared {
             // The tile, not this request's reply: a refusal kept is
             // one every request gets (`encode_tile`).
             if sampled {
-                lock(&self.tiles).put(&job.level, &job.source, &r, &tile);
+                let mut tiles = lock(&self.tiles);
+                // Under the lock `follow` takes: a change another thread's
+                // `follow` already took off the kept tiles is seen here, and
+                // a later one is taken off by the next.
+                let changed = (job.save.as_ref().zip(start))
+                    .is_some_and(|(save, start)| cache::changed_under(save, start, &r));
+                if !changed {
+                    tiles.put(&job.level, &job.source, &r, &tile);
+                }
             }
             lock(&self.worked)
                 .sample
@@ -864,7 +894,8 @@ impl WorkerShared {
     }
 
     /// The next player's next tile that no thread is sampling already (a
-    /// tile being sampled takes the job along, to answer it too), None once
+    /// tile being sampled takes the job along, to answer it too, unless a
+    /// chunk under it was saved since that sampling began), None once
     /// the service stops. The tile is marked as sampling: [`Self::finish`] it.
     /// Thread `n` takes none while the brake allows `n` threads or fewer: it waits
     /// (thread 0 too, but it goes on retrying the connections with a backlog). `now` judges how
@@ -875,7 +906,7 @@ impl WorkerShared {
         now: Instant,
         samplers: &mut HashMap<String, (Arc<dyn LodSource>, Box<dyn LodSampler>)>,
         seen_evict: &mut u64,
-    ) -> Option<(Job, Instant, TileKey)> {
+    ) -> Option<Taken> {
         let mut queue = lock(&self.queue);
         // When the blocked players are next retried: set on first finding
         // them, kept across wakeups (a pushed job must not put it off).
@@ -964,13 +995,34 @@ impl WorkerShared {
                 .queue
                 .add(Instant::now().saturating_duration_since(queued));
             let key = TileKey::new(&job);
-            match queue.sampling.get_mut(&key) {
-                Some(waiting) => waiting.push((job, queued)),
-                None => {
-                    queue.sampling.insert(key.clone(), Vec::new());
-                    return Some((job, queued, key));
+            let start = job.save.as_ref().map(|save| save.far_changes().end());
+            let key = match queue.sampling.get_mut(&key) {
+                Some(sampling) => {
+                    let stale =
+                        (job.save.as_ref().zip(sampling.start)).is_some_and(|(save, start)| {
+                            cache::changed_under(save, start, &job.request)
+                        });
+                    if !stale {
+                        sampling.waiting.push((job, queued));
+                        continue;
+                    }
+                    None
                 }
-            }
+                None => {
+                    let sampling = Sampling {
+                        start,
+                        waiting: Vec::new(),
+                    };
+                    queue.sampling.insert(key.clone(), sampling);
+                    Some(key)
+                }
+            };
+            return Some(Taken {
+                job,
+                queued,
+                key,
+                start,
+            });
         }
     }
 
@@ -1055,8 +1107,10 @@ impl WorkerShared {
 
     /// `job`'s tile is `tile`: answer it and every job that waited for it,
     /// each to its player, from here.
-    fn finish(&self, key: TileKey, tile: &[u8], job: Job, queued: Instant) {
-        let waiting = lock(&self.queue).sampling.remove(&key).unwrap_or_default();
+    fn finish(&self, key: Option<TileKey>, tile: &[u8], job: Job, queued: Instant) {
+        let waiting = key
+            .and_then(|key| lock(&self.queue).sampling.remove(&key))
+            .map_or_else(Vec::new, |sampling| sampling.waiting);
         let finished = Instant::now();
         lock(&self.worked).hits += waiting.len() as u64;
         for (job, queued) in std::iter::once((job, queued)).chain(waiting) {
