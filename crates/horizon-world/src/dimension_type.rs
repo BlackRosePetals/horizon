@@ -132,7 +132,14 @@ pub const MOON_BRIGHTNESS_PER_PHASE: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25
 #[derive(Clone, Debug)]
 pub struct DimensionFacts {
     pub id: String,
+    /// `DimensionType.hasFixedTime`: whether the level counts as neither bright nor dark
+    /// outside. A type that also names [`fixed_time`](Self::fixed_time) holds the time itself.
     pub has_fixed_time: bool,
+    /// `DimensionType.fixedTime` from before 26.3, in ticks (6000 is noon). 26.3's type keeps
+    /// only `has_fixed_time` and ignores a `fixed_time` key, so Horizon reads this from
+    /// `horizon.fixed_time`; a level's time is fixed by holding its default clock at the
+    /// value, so such a type names a clock of its own in `default_clock`.
+    pub fixed_time: Option<i64>,
     pub has_ender_dragon_fight: bool,
     pub coordinate_scale: f64,
     pub height: LevelHeight,
@@ -179,6 +186,7 @@ static VANILLA: LazyLock<[DimensionFacts; 4]> = LazyLock::new(|| {
     let overworld = |id: &str, has_ceiling: bool| DimensionFacts {
         id: id.to_owned(),
         has_fixed_time: false,
+        fixed_time: None,
         has_ender_dragon_fight: false,
         coordinate_scale: 1.0,
         height: LevelHeight {
@@ -455,9 +463,17 @@ impl DimensionFacts {
         };
         let (hide_sun, hide_moon, hide_sunrise) =
             Self::sky_visibility(json, (false, false, false))?;
+        // A held time needs a clock to read it from: a type that names only the value runs on
+        // its own clock, named after the type.
+        let fixed_time = json["horizon"]["fixed_time"].as_i64();
+        let default_clock = match fixed_time {
+            Some(_) => Some(Self::held_clock(default_clock.as_deref(), id)),
+            None => default_clock,
+        };
         Ok(Self {
             id: id.to_owned(),
-            has_fixed_time: flag("has_fixed_time", false),
+            has_fixed_time: flag("has_fixed_time", false) || fixed_time.is_some(),
+            fixed_time,
             has_ender_dragon_fight: flag("has_ender_dragon_fight", false),
             coordinate_scale: Some(number("coordinate_scale")?)
                 .filter(|scale| Self::valid_coordinate_scale(*scale))
@@ -622,11 +638,43 @@ impl DimensionFacts {
                 *rule = BedRule::from_json(attribute(key))?;
             }
         }
+        if let Some(v) = json["horizon"]["fixed_time"].as_i64() {
+            out.fixed_time = Some(v);
+            out.has_fixed_time = true;
+            let named = match &json["default_clock"] {
+                Value::String(s) => Some(s.as_str()),
+                Value::Object(o) => o.get("id").and_then(Value::as_str),
+                _ => None,
+            };
+            out.default_clock = Some(Self::held_clock(named, &out.id));
+        }
         Ok(out)
     }
 
     pub fn has_timeline(&self, id: &str) -> bool {
         self.timelines.iter().any(|t| t == id)
+    }
+
+    /// The clock a held time stands on: the one the type names, or one of its own. The
+    /// Overworld's and the End's are shared with other levels, so they are never held.
+    fn held_clock(named: Option<&str>, id: &str) -> String {
+        match named {
+            Some("minecraft:overworld" | "minecraft:the_end") | None => id.to_owned(),
+            Some(clock) => clock.to_owned(),
+        }
+    }
+
+    /// The time the level clock `clock` is held at, when a level's dimension type names it as
+    /// its default clock and fixes its time: the clock never advances and every read of it
+    /// answers this value. None for a clock no level fixes (the Overworld's, the End's).
+    pub fn fixed_time_of_clock(clock: &str) -> Option<i64> {
+        let levels = LEVELS.read().unwrap_or_else(|e| e.into_inner());
+        levels
+            .values()
+            .find(|facts| {
+                facts.fixed_time.is_some() && facts.default_clock.as_deref() == Some(clock)
+            })
+            .and_then(|facts| facts.fixed_time)
     }
 
     /// Whether `scale` is a coordinate scale the codec takes: `Codec.doubleRange(1.0E-5F, 3.0E7)`
@@ -941,14 +989,83 @@ mod level_type_tests {
     }
 
     #[test]
+    fn a_held_time_gets_a_clock_of_its_own() {
+        let with = |extra: serde_json::Value| {
+            let mut json = serde_json::json!({"min_y": 0, "height": 64});
+            json.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            DimensionFacts::patched(DimensionFacts::overworld(), "test:noon", &json).unwrap()
+        };
+        // A type ported from 1.20.1 names only the time: the level runs on its own clock.
+        let noon = with(serde_json::json!({"horizon": {"fixed_time": 6000}}));
+        assert_eq!(noon.fixed_time, Some(6000));
+        assert!(noon.has_fixed_time);
+        assert_eq!(noon.default_clock.as_deref(), Some("test:noon"));
+        // A type that names its own clock keeps it.
+        let morning = with(serde_json::json!({
+            "horizon": {"fixed_time": 7500}, "default_clock": "test:clock",
+        }));
+        assert_eq!(morning.fixed_time, Some(7500));
+        assert_eq!(morning.default_clock.as_deref(), Some("test:clock"));
+        // A shared clock is never held: the level runs on its own.
+        let shared = with(serde_json::json!({
+            "horizon": {"fixed_time": 6000}, "default_clock": "minecraft:overworld",
+        }));
+        assert_eq!(shared.default_clock.as_deref(), Some("test:noon"));
+        // A type that names neither keeps the base's time and clock.
+        let plain = with(serde_json::json!({}));
+        assert_eq!(plain.fixed_time, None);
+        assert_eq!(
+            plain.default_clock,
+            DimensionFacts::overworld().default_clock
+        );
+        // Vanilla 26.3 ignores a bare `fixed_time`.
+        let bare = with(serde_json::json!({"fixed_time": 6000}));
+        assert_eq!(bare.fixed_time, None);
+        assert!(!bare.has_fixed_time);
+        // `has_fixed_time` alone still fixes no value.
+        let flag = with(serde_json::json!({"has_fixed_time": true}));
+        assert_eq!(flag.fixed_time, None);
+        assert!(flag.has_fixed_time);
+    }
+
+    /// A type read whole from JSON, as a pack's file is, names the held time too.
+    #[test]
+    fn a_full_type_reads_the_held_time() {
+        let json = serde_json::json!({
+            "min_y": 0, "height": 64, "logical_height": 64,
+            "coordinate_scale": 1.0, "infiniburn": "#minecraft:infiniburn_overworld",
+            "ambient_light": 0.0, "monster_spawn_block_light_limit": 0,
+            "monster_spawn_light_level": 7, "has_skylight": true, "has_ceiling": false,
+            "horizon": {"fixed_time": 12000},
+        });
+        let facts = DimensionFacts::from_json("test:dusk", &json, &|_| Vec::new()).unwrap();
+        assert_eq!(facts.fixed_time, Some(12_000));
+        assert!(facts.has_fixed_time);
+        assert_eq!(facts.default_clock.as_deref(), Some("test:dusk"));
+    }
+
+    #[test]
     fn levels_answer_their_own_type_until_the_table_is_replaced() {
         let key = LevelKey::parse("test:facts_pocket").unwrap();
         assert_eq!(DimensionFacts::of_level(key).id, "minecraft:overworld");
         let mut own = DimensionFacts::overworld().clone();
         own.id = "test:facts_pocket".into();
         own.coordinate_scale = 4.0;
+        own.fixed_time = Some(2_500);
+        own.default_clock = Some("test:facts_clock".into());
         DimensionFacts::set_levels(vec![(key, own)]);
         assert_eq!(DimensionFacts::of_level(key).coordinate_scale, 4.0);
+        // its clock answers the held time, and no shared clock does
+        assert_eq!(
+            DimensionFacts::fixed_time_of_clock("test:facts_clock"),
+            Some(2_500)
+        );
+        assert_eq!(
+            DimensionFacts::fixed_time_of_clock("minecraft:overworld"),
+            None
+        );
         // a built-in level without its own entry still answers its vanilla type
         assert_eq!(
             DimensionFacts::of_level(LevelKey::NETHER).coordinate_scale,
@@ -956,5 +1073,9 @@ mod level_type_tests {
         );
         DimensionFacts::set_levels(Vec::new());
         assert_eq!(DimensionFacts::of_level(key).id, "minecraft:overworld");
+        assert_eq!(
+            DimensionFacts::fixed_time_of_clock("test:facts_clock"),
+            None
+        );
     }
 }

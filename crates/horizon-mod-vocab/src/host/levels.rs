@@ -759,8 +759,9 @@ pub trait LevelsBackend {
     fn level_dimension_shape(&self, level: LevelRef) -> Option<LevelDimensionShape>;
     /// Side: both.
     /// The level's dimension type (`Level.dimensionType()` and its gameplay attributes): coordinate
-    /// scale, ambient light, fixed time, infiniburn, monster spawn light, sky and the gameplay
-    /// switches a mod's `DimensionSettings` or a data pack sets. A level whose type neither gave
+    /// scale, ambient light, fixed time (and the time it holds, if it names one), infiniburn,
+    /// monster spawn light, sky and the gameplay switches a mod's `DimensionSettings` or a data
+    /// pack sets. A level whose type neither gave
     /// fields for has the Overworld's. None for a stale handle; on a client, the level it shows.
     #[access(WorldOnly)]
     fn level_dimension_type(&self, level: LevelRef) -> Option<LevelDimensionType>;

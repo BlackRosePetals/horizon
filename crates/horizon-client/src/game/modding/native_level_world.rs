@@ -283,6 +283,7 @@ impl Game<'_> {
             has_skylight: facts.height.has_skylight,
             has_ceiling: facts.height.has_ceiling,
             has_fixed_time: facts.has_fixed_time,
+            fixed_time: facts.fixed_time,
             has_ender_dragon_fight: facts.has_ender_dragon_fight,
             coordinate_scale: facts.coordinate_scale,
             ambient_light: facts.ambient_light,
@@ -435,13 +436,18 @@ impl Game<'_> {
             return false;
         }
         let dim = Dim::from_id(level.dimension_id());
-        if self.dimension_type_of(dim).default_clock.is_none() {
+        let facts = self.dimension_type_of(dim);
+        if facts.default_clock.is_none() {
             return false;
         }
         let clock = self.level_clock_name(dim);
         let total = self.command_clock_time(&clock);
         if total == time {
             return true;
+        }
+        // A level whose type holds its time answers it: nothing can set another.
+        if facts.fixed_time.is_some() {
+            return false;
         }
         let mut cancel = false;
         self.native_time_skip(level.dimension_id(), total, time, "mod", &mut cancel);

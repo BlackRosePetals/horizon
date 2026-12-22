@@ -27,6 +27,14 @@ pub struct Environment {
     source: ResourceSource,
     dimension: String,
     packs: PackModifiers,
+    /// The time a level's dimension type holds (`fixed_time`): every timeline reads it,
+    /// whichever clock it names.
+    held: Option<i64>,
+}
+
+/// A dimension type's `horizon.fixed_time`, if it names one.
+fn fixed_time_of(json: &Json) -> Option<i64> {
+    json["horizon"]["fixed_time"].as_i64()
 }
 
 /// The dimension types (their `attributes` and `timelines`) of the levels a mod or a data pack
@@ -1104,6 +1112,7 @@ impl Environment {
         builder.biome_post_layer(post.values());
         builder.constant_layer(&dimension_post);
         Ok(Self {
+            held: fixed_time_of(extra).or_else(|| fixed_time_of(&json)),
             system: builder.build(),
             source: root.clone(),
             dimension: dimension.to_owned(),
@@ -1253,10 +1262,10 @@ impl Environment {
     pub fn value(&self, id: &str, at: &Sample) -> Option<Value> {
         let attribute = attribute(id)?;
         let biome = |_full_resolution: bool| at.biome;
-        let day_time = at.day_time;
+        let day_time = self.held.unwrap_or(at.day_time);
         let clock = |clock: &str| match at.clock {
-            Some(resolve) => resolve(clock),
-            None => day_time,
+            Some(resolve) if self.held.is_none() => resolve(clock),
+            _ => day_time,
         };
         let post_biome = |_full_resolution: bool| at.post_biome;
         let conditions = Conditions {
@@ -1307,12 +1316,13 @@ impl Environment {
         let attribute = attribute(id)?;
         let biome = |full_resolution: bool| biomes[usize::from(full_resolution)];
         let post_biome = |full_resolution: bool| post[usize::from(full_resolution)];
+        let clock = |name: &str| self.held.unwrap_or_else(|| clock(name));
         let conditions = Conditions {
             rain: weather.0,
             thunder: weather.1,
             blend: None,
             biome: &biome,
-            clock,
+            clock: &clock,
             post_blend: None,
             post_biome: Some(&post_biome),
         };

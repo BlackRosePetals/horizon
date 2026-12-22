@@ -3,8 +3,9 @@ use horizon_world::worldgen::overrides::{LevelHeight, ModDimension};
 use mod_api::{BiomeSourceKind, DimensionSettings};
 use serde_json::{Value, json};
 
-/// The dimension type's fields these settings set.
-fn dimension_type(settings: &DimensionSettings) -> Value {
+/// The dimension type's fields these settings set. `level_id` names the clock a held time runs
+/// on: the level's own id, so it never shares a clock that other levels follow.
+fn dimension_type(level_id: &str, settings: &DimensionSettings) -> Value {
     let mut json = json!({
         "min_y": settings.min_y,
         "height": settings.height,
@@ -81,6 +82,13 @@ fn dimension_type(settings: &DimensionSettings) -> Value {
     if let Some(clock) = clock {
         json["default_clock"] = json!(clock);
     }
+    if let Some(time) = settings.fixed_time {
+        // 26.3's type has no value: the level's time stands still by holding a clock of its
+        // own at it, so a level with a held time follows that clock, not the Overworld's.
+        json["has_fixed_time"] = json!(true);
+        json["horizon"]["fixed_time"] = json!(time);
+        json["default_clock"] = json!(level_id);
+    }
     json
 }
 /// The level stem's `biome_source`.
@@ -156,7 +164,7 @@ fn generator(settings: &DimensionSettings) -> Value {
 
 /// The actual engine dimension-type codec, called before registration is installed.
 pub(in crate::game) fn valid_shape(settings: &DimensionSettings) -> bool {
-    LevelHeight::of_json(&dimension_type(settings)).is_some()
+    LevelHeight::of_json(&dimension_type("", settings)).is_some()
 }
 
 pub(in crate::game) fn installed_dimensions() -> Vec<ModDimension> {
@@ -164,10 +172,11 @@ pub(in crate::game) fn installed_dimensions() -> Vec<ModDimension> {
         .into_iter()
         .map(|(id, settings)| {
             let stem = json!({"type": id, "generator": generator(&settings)});
+            let dimension_type = dimension_type(&id, &settings).to_string();
             ModDimension {
                 id,
                 stem: stem.to_string(),
-                dimension_type: dimension_type(&settings).to_string(),
+                dimension_type,
                 sea_level: settings.sea_level,
             }
         })
@@ -747,6 +756,104 @@ mod tests {
             })
         );
     }
+    /// A dimension type that holds a time runs on a clock of its own standing at that time:
+    /// ticking and `/time` in it leave it there while the Overworld's clock runs on.
+    #[test]
+    #[ignore = "daily"]
+    fn a_mod_level_with_a_fixed_time_keeps_it_while_the_overworld_runs() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use crate::game::world_loading::WorldRequest;
+        use std::sync::Arc;
+        struct FixedPocket;
+        #[mod_api::__subscriptions]
+        impl Hooks for FixedPocket {
+            fn register(&self, r: &mut dyn Registrar, _: &mod_api::RegistrationContext) {
+                r.register_dimension(
+                    "pocket",
+                    mod_api::DimensionSettings {
+                        generator: mod_api::FLAT_GENERATOR.into(),
+                        has_fixed_time: true,
+                        fixed_time: Some(18_000),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        fn write(path: &std::path::Path, bytes: impl AsRef<[u8]>) {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        let (major, minor) = horizon_core::version::DATA_PACK_FORMAT;
+        let meta = serde_json::json!({"pack": {
+            "description": "fixed time dimension",
+            "min_format": [major, minor],
+            "max_format": [major, minor],
+        }});
+        let pack = scratch.path().join("datapacks/fixedtime");
+        write(&pack.join("pack.mcmeta"), meta.to_string());
+        write(
+            &scratch.path().join("datapacks.json"),
+            r#"{"enabled":["vanilla","file/fixedtime"],"disabled":[]}"#,
+        );
+        let mods: mod_api::Mods =
+            vec![ModEntry::new("fixed_time_test", Box::new(FixedPocket))].into();
+        mod_platform::testing::with_mods(mods, || {
+            with_game(|game| {
+                let pocket = installed_dimensions()
+                    .into_iter()
+                    .find(|dimension| dimension.id == "fixed_time_test:pocket")
+                    .expect("the test mod registered its dimension");
+                write(
+                    &pack.join("data/fixed_time_test/dimension/pocket.json"),
+                    pocket.stem,
+                );
+                write(
+                    &pack.join("data/fixed_time_test/dimension_type/pocket.json"),
+                    pocket.dimension_type,
+                );
+                write(
+                    &pack.join("data/fixed_time_test/world_clock/pocket.json"),
+                    "{}",
+                );
+                let mut request = WorldRequest::new(
+                    "fixed_time",
+                    Some("Fixed Time"),
+                    Some(12_345),
+                    true,
+                    None,
+                    Arc::new(horizon_client::gamerules::RuleRegistry::vanilla()),
+                )
+                .unwrap();
+                request.save_root = scratch.path().to_owned();
+                game.load_world(request).unwrap();
+                game.set_allow_commands(true);
+
+                let overworld = game.level("minecraft:overworld").unwrap();
+                let pocket = crate::game::Dim::from_id("fixed_time_test:pocket");
+                game.enter_level(pocket).unwrap();
+                let level = game.level("fixed_time_test:pocket").unwrap();
+                let facts = level.dimension_type(game).unwrap();
+                assert_eq!(facts.fixed_time, Some(18_000));
+                assert!(facts.has_fixed_time);
+                assert_eq!(level.clock_time(game), Some(18_000));
+                // the sky's timelines name the Overworld's clock, yet read the held midnight
+                assert_eq!(game.sky_darken_in(&game.world, pocket), 11);
+                let before = overworld.day_time(game).unwrap();
+
+                assert!(game.run_command("time add 1000"));
+                assert_eq!(level.clock_time(game), Some(18_000));
+                for _ in 0..5 {
+                    game.tick_server(false).unwrap();
+                }
+                assert_eq!(level.clock_time(game), Some(18_000));
+                assert!(
+                    overworld.day_time(game).unwrap() > before,
+                    "the Overworld's clock runs on"
+                );
+            });
+        });
+    }
     #[test]
     fn dimension_shape_edges_refuse_before_install_with_exact_mod_message() {
         struct Shape(DimensionSettings);
@@ -889,7 +996,7 @@ mod main_dimension_tests {
         let settings = DimensionSettings::default();
         assert!(valid_shape(&settings));
         assert_eq!(settings.invalid_field(), None);
-        let json = dimension_type(&settings);
+        let json = dimension_type("test:clock", &settings);
         assert_eq!(json["coordinate_scale"], 1.0);
         assert_eq!(json["infiniburn"], "#minecraft:infiniburn_overworld");
         assert_eq!(json["monster_spawn_light_level"]["max_inclusive"], 7);
@@ -908,13 +1015,15 @@ mod main_dimension_tests {
             hide_sunrise: true,
             ..Default::default()
         };
-        let json = dimension_type(&settings);
+        let json = dimension_type("test:clock", &settings);
         assert_eq!(json["horizon"]["sky"]["hide_sun"], true);
         assert_eq!(json["horizon"]["sky"]["hide_moon"], false);
         assert_eq!(json["horizon"]["sky"]["hide_sunrise"], true);
-        assert!(dimension_type(&DimensionSettings::default())
-            .get("horizon")
-            .is_none());
+        assert!(
+            dimension_type("test:clock", &DimensionSettings::default())
+                .get("horizon")
+                .is_none()
+        );
     }
 
     #[test]
@@ -963,7 +1072,7 @@ mod rule_tests {
             DimensionFacts::patched(
                 DimensionFacts::overworld(),
                 "test:cycle",
-                &dimension_type(&settings),
+                &dimension_type("test:clock", &settings),
             )
             .unwrap()
         };
@@ -986,6 +1095,34 @@ mod rule_tests {
         assert!(bad.invalid_field().unwrap().contains("day_cycle"));
     }
 
+    /// A held time gives the level a clock of its own, which the game's facts read back as the
+    /// same time, so every time-of-day read of that level answers it.
+    #[test]
+    fn the_fixed_time_reaches_the_games_facts() {
+        use horizon_world::dimension_type::DimensionFacts;
+        let settings = DimensionSettings {
+            fixed_time: Some(7500),
+            ..Default::default()
+        };
+        assert_eq!(settings.invalid_field(), None);
+        let json = dimension_type("test:fixed", &settings);
+        assert_eq!(json["has_fixed_time"], true);
+        assert_eq!(json["horizon"]["fixed_time"], 7500);
+        assert_eq!(json["default_clock"], "test:fixed");
+        let facts =
+            DimensionFacts::patched(DimensionFacts::overworld(), "test:fixed", &json).unwrap();
+        assert_eq!(facts.fixed_time, Some(7500));
+        assert!(facts.has_fixed_time);
+        assert_eq!(facts.default_clock.as_deref(), Some("test:fixed"));
+        // the level does not share the Overworld's clock, whose time keeps running
+        assert_ne!(facts.default_clock.as_deref(), Some("minecraft:overworld"));
+        let bad = DimensionSettings {
+            fixed_time: Some(-1),
+            ..Default::default()
+        };
+        assert!(bad.invalid_field().unwrap().contains("fixed_time"));
+    }
+
     /// The bed rule goes into the dimension type as vanilla's `bed_rule` attribute, and the game's
     /// facts read it back from there.
     #[test]
@@ -1002,7 +1139,7 @@ mod rule_tests {
         let facts = DimensionFacts::patched(
             DimensionFacts::overworld(),
             "test:bedless",
-            &dimension_type(&settings),
+            &dimension_type("test:clock", &settings),
         )
         .unwrap();
         assert_eq!(facts.bed_rule.can_sleep, BedRuleTest::Never);
@@ -1020,7 +1157,7 @@ mod rule_tests {
         let facts = DimensionFacts::patched(
             DimensionFacts::overworld(),
             "test:straw",
-            &dimension_type(&straw),
+            &dimension_type("test:clock", &straw),
         )
         .unwrap();
         assert_eq!(facts.straw_bed_rule.can_sleep, BedRuleTest::Always);
@@ -1200,7 +1337,7 @@ mod visual_tests {
 
     #[test]
     fn the_sky_fog_and_clouds_are_written_only_when_set() {
-        let plain = dimension_type(&DimensionSettings::default());
+        let plain = dimension_type("test:plain", &DimensionSettings::default());
         assert!(
             plain["attributes"]
                 .get("minecraft:visual/sky_color")
@@ -1213,7 +1350,7 @@ mod visual_tests {
             ..Default::default()
         };
         assert_eq!(settings.invalid_field(), None);
-        let attributes = &dimension_type(&settings)["attributes"];
+        let attributes = &dimension_type("test:clock", &settings)["attributes"];
         assert_eq!(attributes["minecraft:visual/sky_color"], "#112233");
         assert_eq!(attributes["minecraft:visual/fog_color"], "#445566");
         assert_eq!(attributes["minecraft:visual/cloud_height"], 192.0);

@@ -2223,6 +2223,10 @@ impl Game<'_> {
             &self.ui.command_clocks,
             self.active_clock(),
         ) {
+            // A dimension type with a held time runs on a clock that stands still at it.
+            if horizon_world::dimension_type::DimensionFacts::fixed_time_of_clock(&name).is_some() {
+                continue;
+            }
             let state = self.command_clock_state(&name);
             if state.paused {
                 continue;
@@ -2244,8 +2248,14 @@ impl Game<'_> {
         }
     }
     /// `ServerClockManager.getTotalTicks` of `clock`: the active one's is the world's day time,
-    /// another's the table's (0 for a clock the world has not met).
+    /// another's the table's (0 for a clock the world has not met), and a clock a level's type
+    /// holds at a time is always that time.
     pub(in crate::game) fn command_clock_time(&self, clock: &str) -> i64 {
+        if let Some(time) =
+            horizon_world::dimension_type::DimensionFacts::fixed_time_of_clock(clock)
+        {
+            return time;
+        }
         clock_total(
             clock,
             self.active_clock(),
@@ -2257,12 +2267,22 @@ impl Game<'_> {
     /// The named clock's total the sky samples a timeline on: a remote
     /// client's `ClientClockManager` total, else the integrated server's.
     pub(in crate::game) fn named_clock_time(&self, clock: &str) -> i64 {
+        if let Some(time) =
+            horizon_world::dimension_type::DimensionFacts::fixed_time_of_clock(clock)
+        {
+            return time;
+        }
         match &self.remote {
             Some(remote) => remote.clock_time_by_name(clock),
             None => self.command_clock_time(clock),
         }
     }
     pub(in crate::game) fn set_command_clock_time(&mut self, clock: &str, total: i64) {
+        // A held time is the dimension type's, not the world's: `/time` and a clock's tick
+        // leave it where it is.
+        if horizon_world::dimension_type::DimensionFacts::fixed_time_of_clock(clock).is_some() {
+            return;
+        }
         if clock == "minecraft:the_end" {
             self.world.end_clock = total;
         }
@@ -2346,6 +2366,16 @@ impl Game<'_> {
         let from = self.active_clock().to_owned();
         if from == to {
             return self.world.day_time;
+        }
+        // A level whose type holds its time answers that time, whatever the table holds.
+        if let Some(time) = horizon_world::dimension_type::DimensionFacts::fixed_time_of_clock(to) {
+            let total = self.world.day_time;
+            if from == "minecraft:the_end" {
+                self.world.end_clock = total;
+            }
+            self.ui.command_clocks.entry(from).or_default().0 = total;
+            self.ui.active_clock = to.to_owned();
+            return time;
         }
         let total = self.world.day_time;
         if from == "minecraft:the_end" {
@@ -2485,6 +2515,7 @@ impl Game<'_> {
         // (level.dat's day time, already in World.day_time) goes to the table.
         let clock = self.level_clock_name(self.dim);
         self.world.day_time = self.switch_clock(&clock);
+        self.sync_hub_clocks();
         self.ui.chat.clear();
         self.build_registries();
         self.load_scoreboard();
@@ -2834,6 +2865,9 @@ fn clock_total(
     end_clock: i64,
     command_clocks: &BTreeMap<String, (i64, WorldClock)>,
 ) -> i64 {
+    if let Some(time) = horizon_world::dimension_type::DimensionFacts::fixed_time_of_clock(clock) {
+        return time;
+    }
     if clock == active {
         day_time
     } else if clock == "minecraft:the_end" {
@@ -2853,9 +2887,13 @@ fn collect_hub_clocks(
     registered: &[String],
     advancing: bool,
 ) -> HubClockSync {
-    // A paused clock, or `advance_time` off, is a rate of 0 to the guests.
-    let effective_rate = |state: WorldClock| {
-        if advancing && !state.paused {
+    // A paused clock, a clock a level's type holds at a time, or `advance_time` off, is a
+    // rate of 0 to the guests, as for the Overworld's.
+    let effective_rate = |name: &str, state: WorldClock| {
+        if advancing
+            && !state.paused
+            && horizon_world::dimension_type::DimensionFacts::fixed_time_of_clock(name).is_none()
+        {
             state.rate
         } else {
             0.0
@@ -2877,11 +2915,14 @@ fn collect_hub_clocks(
     for name in world_clock_names(registered, command_clocks, active) {
         let state = read_state(&name);
         let total = clock_total(&name, active, day_time, end_clock, command_clocks);
-        clocks.insert(name, (total, state.partial, effective_rate(state)));
+        clocks.insert(
+            name.clone(),
+            (total, state.partial, effective_rate(&name, state)),
+        );
     }
 
     let active_state = read_state(active);
-    let active_rate = effective_rate(active_state);
+    let active_rate = effective_rate(active, active_state);
     let (overworld_day, level_clock) = if active == OVERWORLD_CLOCK {
         (None, None)
     } else {

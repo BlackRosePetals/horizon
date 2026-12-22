@@ -19,7 +19,7 @@ not load a level or allocate.
 
 `level.dimension_type(host)` reads a level's dimension type (`Level.dimensionType()` and its
 gameplay attributes) as a `LevelDimensionType`: the build range, `coordinate_scale`, `ambient_light`,
-`has_fixed_time`, `infiniburn`, the monster spawn light range, the sky and the gameplay switches. A
+`has_fixed_time`, `fixed_time`, `infiniburn`, the monster spawn light range, the sky and the gameplay switches. A
 level on a vanilla type returns that type's values, a registered dimension returns what its
 `DimensionSettings` set, and a data pack's dimension type counts the same way. It returns `None` for
 a stale handle. On a client, it reads the displayed level's received dimension type,
@@ -75,6 +75,15 @@ cycles, the villagers' schedule and the Overworld's clock, the default), `nether
 no clock), `end` or `none`. It sets how the level's sky and light change over the day in the host's
 world, whether monsters burn in daylight, and which clock `/time` reads there. `level.dimension_type(host)`
 gives the timelines and `default_clock` back. Use `level.clock_time(host)` for the dimension's default clock and `level.day_time(host)` for the Overworld clock.
+
+`fixed_time` holds the level at one time of day, in ticks (`Some(6000)` noon, `Some(7500)` morning,
+`Some(18000)` midnight), as a 1.20.1 dimension type's `fixed_time` did. 26.3's dimension type keeps
+only `has_fixed_time`; a held time is a clock that stands still, so a level with `fixed_time` gets a
+clock of its own and that clock stands at the value: the level's sky, light, mobs, `/time` and
+`level.clock_time(host)` answer it, and `/time` there cannot move it, while the Overworld's clock
+runs on. It also sets `has_fixed_time`, which keeps the level from counting as bright or dark
+outside. `None`, the default, leaves the level on its `day_cycle` clock; a bare `has_fixed_time` with
+no value does the same and only turns those checks off.
 
 The level's biomes are the one `biome` everywhere unless `biome_source` says otherwise:
 `BiomeSourceKind::Checkerboard` alternates the `biomes` in cells `2^biome_scale` chunks wide,

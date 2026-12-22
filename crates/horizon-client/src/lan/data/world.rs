@@ -67,6 +67,13 @@ pub(crate) fn read(
         );
     }
     super::pack_entries(kind, overlay, &mut entries, &mut refusals);
+    if kind == "world_clock" {
+        // A mod's level with a held time runs on a clock of its own; no client has it.
+        super::mod_world_clocks(
+            horizon_world::worldgen::overrides::mod_dimensions(),
+            &mut entries,
+        );
+    }
     for ((ns, path), json, _) in &mut entries {
         let id = format!("{ns}:{path}");
         if !valid_resource_id(&id) {
