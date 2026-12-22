@@ -3777,42 +3777,18 @@ mod tests {
 #[cfg(test)]
 mod enchantment_snapshot_tests {
     use super::{OVERWORLD_CLOCK, WorldClock, collect_hub_clocks};
-    use crate::game::{Audio, Game, Options, Progress, Settings, load_resources};
     use std::collections::BTreeMap;
 
     #[test]
     #[ignore = "daily"]
     fn synchronized_definitions_refresh_existing_enchantment_views() {
         let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
-        let settings = Settings::default();
-        let loaded = load_resources(
-            horizon_assets::resource_source::ResourceRoot::directory(root.clone()),
-            Vec::new(),
-            None,
-            &root,
-            &settings,
-            std::time::Instant::now(),
-            false,
+        let mut resources = None;
+        let mut game = crate::game::game_tests::tests::loaded_game(
+            &mut resources,
+            root,
             crate::game::execution_role::ExecutionRole::IntegratedServer,
-            &Progress::new(),
-            &mut |_, _| unreachable!(),
-        )
-        .unwrap();
-        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
-        options.resources = root.clone();
-        options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
-        let mut game = Game::new(
-            &loaded.resources,
-            loaded.pack,
-            loaded.gui.unwrap(),
-            options,
-            settings,
-            Audio::silent(&horizon_assets::resource_source::ResourceSource::directory(
-                root.clone(),
-            )),
-            None,
-        )
-        .unwrap();
+        );
         game.build_registries();
 
         let dir = std::env::temp_dir().join(format!("horizon-h024-model-{}", std::process::id()));
@@ -4021,43 +3997,18 @@ mod enchantment_snapshot_tests {
 
 #[cfg(test)]
 mod damage_type_registry_tests {
-    use crate::game::{Audio, Game, Options, Progress, Settings, load_resources};
-
     /// A world pack's damage type is a `/damage` type once the world opens,
     /// beside vanilla's, and the registry keeps vanilla's tags.
     #[test]
     #[ignore = "daily"]
     fn a_world_packs_damage_type_parses_in_damage() {
         let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
-        let settings = Settings::default();
-        let loaded = load_resources(
-            horizon_assets::resource_source::ResourceRoot::directory(root.clone()),
-            Vec::new(),
-            None,
-            &root,
-            &settings,
-            std::time::Instant::now(),
-            false,
+        let mut resources = None;
+        let mut game = crate::game::game_tests::tests::loaded_game(
+            &mut resources,
+            root.clone(),
             crate::game::execution_role::ExecutionRole::IntegratedServer,
-            &Progress::new(),
-            &mut |_, _| unreachable!(),
-        )
-        .unwrap();
-        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
-        options.resources = root.clone();
-        options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
-        let mut game = Game::new(
-            &loaded.resources,
-            loaded.pack,
-            loaded.gui.unwrap(),
-            options,
-            settings,
-            Audio::silent(&horizon_assets::resource_source::ResourceSource::directory(
-                root.clone(),
-            )),
-            None,
-        )
-        .unwrap();
+        );
 
         let dir = std::path::PathBuf::from(std::env::var_os("HORIZON_HOME").unwrap())
             .join("damage-type-ids");
@@ -4111,7 +4062,6 @@ mod damage_type_registry_tests {
 
 #[cfg(test)]
 mod pack_recipe_registry_tests {
-    use crate::game::{Audio, Game, Options, Settings, load_resources};
     use std::sync::Arc;
 
     /// A world pack's recipe parses in `/recipe` after the registries are
@@ -4122,35 +4072,12 @@ mod pack_recipe_registry_tests {
     #[ignore = "daily"]
     fn a_world_packs_recipe_parses_after_a_registry_rebuild() {
         let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
-        let settings = Settings::default();
-        let loaded = load_resources(
-            horizon_assets::resource_source::ResourceRoot::directory(root.clone()),
-            Vec::new(),
-            None,
-            &root,
-            &settings,
-            std::time::Instant::now(),
-            false,
+        let mut resources = None;
+        let mut game = crate::game::game_tests::tests::loaded_game(
+            &mut resources,
+            root.clone(),
             crate::game::execution_role::ExecutionRole::IntegratedServer,
-            &crate::game::Progress::new(),
-            &mut |_, _| unreachable!(),
-        )
-        .unwrap();
-        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
-        options.resources = root.clone();
-        options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
-        let mut game = Game::new(
-            &loaded.resources,
-            loaded.pack,
-            loaded.gui.unwrap(),
-            options,
-            settings,
-            Audio::silent(&horizon_assets::resource_source::ResourceSource::directory(
-                root.clone(),
-            )),
-            None,
-        )
-        .unwrap();
+        );
 
         let dir = std::path::PathBuf::from(std::env::var_os("HORIZON_HOME").unwrap())
             .join("pack-recipe-ids");
