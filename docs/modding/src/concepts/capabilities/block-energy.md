@@ -66,7 +66,7 @@ resource storage.
 Reborn Energy moves them. Register and look them up as you do their 32-bit keys:
 
 ```rust,ignore
-r.block_entity_capability(&ENERGY_LONG, &battery, |_, _, _, offer| {
+r.block_entity_capability_offer(&ENERGY_LONG, &battery, |_, _, _, offer| {
     offer.offer(|_, at| Box::new(BigBattery(at)));
 });
 let found = level.capability(host, &ENERGY_LONG, pos, side);

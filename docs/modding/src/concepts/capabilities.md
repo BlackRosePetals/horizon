@@ -22,6 +22,7 @@ This registration corresponds to NeoForge's `RegisterCapabilitiesEvent`.
 | `r.block_entity_capability(&ITEMS, &kind, provider)` | The provider receives `&mut dyn ServerHost` and `BlockSide`. |
 | `r.block_capability(&ITEMS, &block, provider)` | The provider also receives the `BlockState` and `Option<BlockEntityRef>` at the position. Obtain `block` with `r.block_key("mymod:void_bin")`. |
 | `r.block_entity_capability_before_game(...)` / `r.block_capability_before_game(...)` | Register a provider ahead of the game's provider. |
+| `r.block_entity_capability_offer(...)` / `r.block_capability_offer(...)`, each also with `_before_game` | The provider looks at a read-only `LevelHost` and answers with `offer.offer(...)`. Only these also count for `LevelHost::has_item_capability`, which can't ask a provider that needs the `ServerHost`. |
 | `level.capability(host, &ITEMS, pos, side)` | Look up a handler on a `LevelRef`; `side` is `Option<Direction>`, with `None` meaning no particular side. The result is `Option<Capability<dyn ResourceHandler<ItemResource>>>`. |
 | `r.is_block_capability_registered(&KEY, &block)` | Whether any game or mod provider registered so far covers this block type. |
 | `r.is_entity_capability_registered(&KEY, &entity_type)` | The same type-coverage query for an `EntityTypeKey`, obtained with `r.entity_type_key("minecraft:pig")`. |

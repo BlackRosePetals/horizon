@@ -304,7 +304,8 @@ resolve to vanilla or custom named sprite providers without parsing identifiers 
 `mod_api::PlacementContext` owns the placement inputs, including world-space click
 coordinates and its `source: PlacementSource` (`PlacementSource::Player { yaw, pitch, sneaking }`
 for a player placement, or `PlacementSource::Directional { direction }` for a non-player
-directional placement such as a dispenser). Its `item` is `Option<ItemKey>`: `None` is a
+directional placement such as a dispenser). Read `placer()` for who places: it answers `source`, unless
+a mod changed the flat `yaw`, `pitch` or `sneaking` since the source was set, which then win. Its `item` is `Option<ItemKey>`: `None` is a
 real empty hand, including falling-block placement contexts, not an invented air
 item. Nonempty items resolve through the load-owned item table.
 

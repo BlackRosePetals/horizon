@@ -76,9 +76,9 @@ fn living_breathe(&self, host: &mut dyn ServerHost, event: &mut LivingBreatheEve
     let air = entity.air_supply(host);
     let max_air = entity.max_air_supply(host);
     // `event.entity.id()` is the old numeric `entity`. The old `kind` string is the entity's type key:
-    let is_zombie = host
-        .entity_kind(event.entity.entity())
-        .is_some_and(|key| host.entity_type_key_id(key) == "minecraft:zombie");
+    let is_zombie = entity
+        .kind(host)
+        .is_some_and(|key| key.id(host) == "minecraft:zombie");
     if is_zombie {
         event.can_breathe = true;
     }
