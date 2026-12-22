@@ -175,6 +175,12 @@ impl Ctx<'_> {
             Priority::None
         }
     }
+    fn priorities(&self, items: &[&Narratable]) -> Vec<(u64, Priority)> {
+        items
+            .iter()
+            .map(|n| (n.identity(), self.priority(n)))
+            .collect()
+    }
 }
 
 /// `Screen.updateNarrationState`: the title (or the screen's own elements),
@@ -223,10 +229,7 @@ fn update_narrated_widget(
         .filter(|n| n.parent.is_none() && n.is_active())
         .collect();
     active.sort_by_key(|n| n.order);
-    let entries: Vec<(u64, Priority)> = active
-        .iter()
-        .map(|n| (n.identity(), ctx.priority(n)))
-        .collect();
+    let entries = ctx.priorities(&active);
     match find_narratable(&entries, *last) {
         Some((i, priority)) => {
             if priority.is_terminal() {
@@ -416,10 +419,7 @@ fn narrate(
             let group = n.identity();
             let children: Vec<&Narratable> =
                 ctx.children(group).filter(|c| c.is_active()).collect();
-            let entries: Vec<(u64, Priority)> = children
-                .iter()
-                .map(|c| (c.identity(), ctx.priority(c)))
-                .collect();
+            let entries = ctx.priorities(&children);
             if let Some((i, _)) = find_narratable(&entries, None) {
                 let ctx = Ctx {
                     tooltips: false,
@@ -477,10 +477,7 @@ fn narrate_row(
     ctx: &Ctx<'_>,
     row_last: &mut HashMap<(u64, usize), u64>,
 ) {
-    let entries: Vec<(u64, Priority)> = children
-        .iter()
-        .map(|c| (c.identity(), ctx.priority(c)))
-        .collect();
+    let entries = ctx.priorities(children);
     let Some((i, priority)) = find_narratable(&entries, row_last.get(&row).copied()) else {
         return;
     };
