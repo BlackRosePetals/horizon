@@ -2487,6 +2487,7 @@ impl Game<'_> {
         self.world.day_time = self.switch_clock(&clock);
         self.ui.chat.clear();
         self.build_registries();
+        self.load_scoreboard();
         // `ServerClockManager.init`: one instance per registered world clock,
         // loaded above where the save had it; the rest start at 0 here and
         // tick from the first tick, never-met clocks included.

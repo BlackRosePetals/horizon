@@ -223,6 +223,13 @@ across a leave and rejoin. The `player_tab_list_name_format` hook still has the 
 and chat, name tags and commands keep the real name. The call returns `false` for a stale
 handle, an unavailable server list or a player who is not online.
 
+To show a number under one player's name on one client only, use
+`player.set_display_score(host, slot, target, Some(score))`: `slot` 0 is in the Tab list next to
+the name (`DisplaySlot.LIST`) and `slot` 2 is under the name in the world (`BELOW_NAME`). `None`
+takes the target's number out of that slot. Only that viewer's client gets the scoreboard
+objective and display, so `/scoreboard` and the other players do not see it. It returns `false`
+for a stale or offline viewer or target, a fake viewer without a client, or any other slot.
+
 To hide one entity, a player included, from one player's client only, call
 `entity.set_visible_to(host, viewer, false)` (Paper's `Player.hideEntity`): the entity tracker
 stops pairing it with that client and removes it from it on the next pass, while everyone else
@@ -592,6 +599,12 @@ members take the color in every client from the next tick's sync. A team handle 
 stale when its team is removed or the world is opened again. Server only: a refused call changes nothing.
 
 `host.team_set_see_friendly_invisibles(team, false)` is `/team modify <team> seeFriendlyInvisibles`: whether members see their invisible teammates (a new team does). It returns whether the value changed, so the same value again, a stale team and a client all read `false`.
+
+`host.scoreboard_score(holder, objective)` reads a holder's score on one objective of the world's
+scoreboard, the value `/scoreboard players get <holder> <objective>` shows. The holder is the
+scoreboard's key: a player's name, an entity's UUID as text, or a name as written. It returns
+`None` when the holder has no score on that objective, the objective does not exist, or on a
+client and a remote world (the server keeps the scoreboard).
 
 ## Spectator target
 
