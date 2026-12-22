@@ -9322,7 +9322,7 @@ impl Game<'_> {
                 }
                 let params = effect.params.map(|v| if v.is_finite() { v } else { 0.0 });
                 polytone_extras
-                    .get_or_insert_with(Default::default)
+                    .get_or_insert_default()
                     .mod_effects
                     .insert(effect.id.to_string(), params);
             }
