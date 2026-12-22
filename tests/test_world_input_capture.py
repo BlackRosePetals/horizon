@@ -136,11 +136,6 @@ struct Mouse { ignore_first: bool }
 impl Mouse { fn set_ignore_first_move(&mut self) { self.ignore_first = true; } }
 struct Remote;
 #[derive(Default)]
-struct StudioFreecam { active: bool }
-#[derive(Default)]
-struct Studio { freecam: StudioFreecam, rmb_down: bool }
-impl Studio { fn flying(&self) -> bool { self.freecam.active } }
-#[derive(Default)]
 struct Replay { driver: Option<()> }
 impl Replay { fn playing(&self) -> bool { self.driver.is_some() } }
 #[derive(Default)]
@@ -152,7 +147,7 @@ struct Game {
     keyboard_mouse: bool, split_window: bool, view_at: [u32; 2],
     captured: bool, capture_mode: Option<CursorGrabMode>, regrab_on_refocus: bool, title: Option<()>, screen: Screen,
     remote: Option<Remote>,
-    studio: Studio, replay: Replay,
+    replay: Replay,
     mining: bool, lan_acting: Option<u32>, renderer: Option<Renderer>, cursor: GuiPointer,
     server_packs: ServerPacks, command_prompt: Option<()>, options: Options, settings: Settings,
     unclaimed_window: bool, scripted: bool, focus_after_run: Option<bool>, applied_focus: Vec<bool>,
@@ -166,7 +161,7 @@ impl Default for Game {
             window: Some(Window { focus: Cell::new(true), ..Window::default() }),
             keyboard_mouse: true, split_window: false, view_at: [0, 0],
             mouse: Mouse::default(), captured: false, capture_mode: None, regrab_on_refocus: false, title: None,
-            screen: Screen::Playing, remote: None, studio: Studio::default(), replay: Replay::default(),
+            screen: Screen::Playing, remote: None, replay: Replay::default(),
             mining: false, lan_acting: None,
             renderer: None, cursor: GuiPointer::default(), server_packs: ServerPacks::default(),
             command_prompt: None, options: Options::default(), settings: Settings,
@@ -179,7 +174,6 @@ impl Default for Game {
 HELPER
 impl Game {
     fn stop_mining(&mut self) { self.mining = false; }
-    fn studio_up(&self) -> bool { self.replay.playing() || self.studio.flying() }
     fn reset_inventory_clicks(&mut self) {}
     fn restore_held_keys(&mut self) {}
     fn dialog_open(&self) -> bool { false }
@@ -367,12 +361,10 @@ fn main() {
         game.regrab_on_refocus();
         assert_eq!(game.captured, grab, "grab={grab}");
     }
-    // Studio replays keep the pointer released after focus returns; camera look
-    // only captures it while the right mouse button is held.
+    // A replay keeps the pointer released after focus returns.
     {
         let mut game = Game::default();
         game.replay.driver = Some(());
-        game.studio.rmb_down = true;
         game.capture(true);
         assert!(game.captured);
         game.regrab_on_refocus = true;
@@ -381,7 +373,6 @@ fn main() {
         game.focused = true;
         game.regrab_on_refocus();
         assert!(!game.captured);
-        assert!(!game.studio.rmb_down);
     }
     // A controller-only player's screens leave the shared native pointer alone.
     {
@@ -746,13 +737,10 @@ impl Radial { fn is_open(&self) -> bool { self.0 } }
 struct Pad { radial: Radial }
 struct Replay { driver: Option<()> }
 impl Replay { fn playing(&self) -> bool { self.driver.is_some() } }
-struct StudioFreecam { active: bool }
-struct Studio { freecam: StudioFreecam }
-impl Studio { fn flying(&self) -> bool { self.freecam.active } }
 struct Game {
     pending_save: Option<()>, captured: bool, focused: bool, keyboard_mouse: bool, split_window: bool,
     options: Options, screen: Screen, mouse: MouseLook, last_input: Instant, pad: Pad, scripted: bool,
-    unclaimed_window: bool, replay: Replay, studio: Studio, native_screen_pointer: ModScreenPointer,
+    unclaimed_window: bool, replay: Replay, native_screen_pointer: ModScreenPointer,
 }
 impl Game {
     fn scripted_run(&self) -> bool { self.scripted }
@@ -782,15 +770,14 @@ fn main() {
         (false, false, true, true, true, false, false, true, false, false),
         (false, false, true, true, true, false, false, false, true, false),
     ] {
-        // Replay suppresses recorded-view motion; freecam still obeys every ownership gate.
-        for (replay, freecam) in [(false, false), (false, true), (true, false), (true, true)] {
+        // A replay suppresses recorded-view motion.
+        for replay in [false, true] {
             let mut game = Game {
                 pending_save: saving.then_some(()), captured: true, focused: active,
                 keyboard_mouse: owner, split_window: split, options: Options { offscreen },
                 screen: if playing { Screen::Playing } else { Screen::Paused },
                 mouse: MouseLook::default(), last_input: Instant::now(), pad: Pad { radial: Radial(radial) },
                 scripted, unclaimed_window: unclaimed, replay: Replay { driver: replay.then_some(()) },
-                studio: Studio { freecam: StudioFreecam { active: freecam } },
                 native_screen_pointer: ModScreenPointer::default(),
             };
             game.device_event(&ActiveEventLoop, DeviceId, DeviceEvent::MouseMotion { delta: (0.0, 0.0) });
@@ -799,9 +786,9 @@ fn main() {
             let (x, y) = game.mouse.handle_accumulated_movement(1.0, true, true, look).unwrap();
             let mut rotation = Rotation { x_rot: 0.0, y_rot: 0.0, x_rot_o: 0.0, y_rot_o: 0.0 };
             rotation.turn(x, y);
-            let want = if turns && (!replay || freecam) { (3.0, -1.5) } else { (0.0, 0.0) };
+            let want = if turns && !replay { (3.0, -1.5) } else { (0.0, 0.0) };
             assert!((rotation.y_rot - want.0).abs() < 0.00001 && (rotation.x_rot - want.1).abs() < 0.00001,
-                "rotation=({}, {}), offscreen={offscreen}, split={split}, owner={owner}, active={active}, playing={playing}, saving={saving}, radial={radial}, scripted={scripted}, unclaimed={unclaimed}, replay={replay}, freecam={freecam}", rotation.y_rot, rotation.x_rot);
+                "rotation=({}, {}), offscreen={offscreen}, split={split}, owner={owner}, active={active}, playing={playing}, saving={saving}, radial={radial}, scripted={scripted}, unclaimed={unclaimed}, replay={replay}", rotation.y_rot, rotation.x_rot);
         }
     }
     // A mod screen never turns the camera; one that grabbed the pointer reads the motion itself.
@@ -811,7 +798,6 @@ fn main() {
             options: Options { offscreen: false }, screen: Screen::Mod, mouse: MouseLook::default(),
             last_input: Instant::now(), pad: Pad { radial: Radial(false) }, scripted: false,
             unclaimed_window: false, replay: Replay { driver: None },
-            studio: Studio { freecam: StudioFreecam { active: false } },
             native_screen_pointer: ModScreenPointer { grab, motion: [0.0; 2] },
         };
         game.device_event(&ActiveEventLoop, DeviceId, DeviceEvent::MouseMotion { delta: (20.0, -10.0) });

@@ -678,7 +678,6 @@ fn a_replay_keeps_gameplay_input_off_and_leaves_mods_the_wheel() {
         );
 
         play(game, 10_000);
-        assert!(!game.studio.flying());
         game.mapped_key(KeyCode::KeyW, true, false, KeyCode::KeyW, Source::Keyboard)
             .unwrap();
         assert!(!game.keys.raw(&KeyCode::KeyW), "no walking in a replay");
@@ -797,11 +796,17 @@ fn a_client_mod_opens_recordings_by_id_at_the_frames_end() {
     );
 }
 
-/// The editor saves a mod's replay into the very archive it opened: two saves in a row both
+/// A marker added at the playhead (`replay_add_marker`).
+fn add_marker(game: &mut crate::game::Game<'_>) {
+    let host: &mut dyn ClientHost = game;
+    let _ = host.replay_add_marker("marker");
+}
+
+/// Marker edits save a mod's replay into the very archive it opened: two saves in a row both
 /// land, and once another file is put at its path, the save is refused and that file untouched.
 #[test]
 #[ignore = "daily"]
-fn the_editor_saves_a_mods_replay_only_into_the_archive_it_opened() {
+fn marker_edits_save_a_mods_replay_only_into_the_archive_it_opened() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("trip.mcpr");
     write_recording(&path, 1_000, &[]);
@@ -816,8 +821,8 @@ fn the_editor_saves_a_mods_replay_only_into_the_archive_it_opened() {
                 .and_then(|driver| driver.as_any_mut().downcast_mut::<ReplayDriver>())
                 .map(|driver| driver.markers().len())
         };
-        game.add_studio_marker();
-        game.add_studio_marker();
+        add_marker(game);
+        add_marker(game);
         assert_eq!(markers(game), Some(2), "a save, then one after it");
         assert_eq!(
             ReplayDriver::open(&path).unwrap().markers().len(),
@@ -827,7 +832,7 @@ fn the_editor_saves_a_mods_replay_only_into_the_archive_it_opened() {
 
         std::fs::rename(&path, root.path().join("kept.mcpr")).unwrap();
         write_recording(&path, 3_000, &[]);
-        game.add_studio_marker();
+        add_marker(game);
         assert_eq!(markers(game), Some(2), "refused");
         let other = ReplayDriver::open(&path).unwrap();
         assert_eq!((other.duration_ms(), other.markers().len()), (3_000, 0));
@@ -1230,9 +1235,9 @@ fn an_open_replay_persists_markers_and_owned_data() {
             (400, chat_packet("from the recording")),
         ],
     );
-    let old_keyframe = CameraKeyframe::new(100, [1.0, 2.0, 3.0], 0.0, 0.0, 70.0);
+    // A camera path the built-in editor saved before it moved to the Replay Studio mod.
     let mut track = CameraTrack::default();
-    track.insert(old_keyframe.clone());
+    track.insert(CameraKeyframe::new(100, [1.0, 2.0, 3.0], 0.0, 0.0, 70.0));
     let legacy = serde_json::to_vec(&track).unwrap();
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -1282,7 +1287,6 @@ fn an_open_replay_persists_markers_and_owned_data() {
         game.replay.recordings_dir = Some(root.path().to_path_buf());
         game.replay_open("trip").unwrap();
         finish_opening(game);
-        assert_eq!(game.studio.freecam.track.keyframes(), [old_keyframe]);
 
         let host: &mut dyn ClientHost = game;
         assert_eq!(
@@ -1318,7 +1322,6 @@ fn an_open_replay_persists_markers_and_owned_data() {
         host.replay_replace_markers(vec![marks[2].clone(), marks[0].clone(), marks[1].clone()])
             .unwrap();
         assert_eq!(host.replay_markers().unwrap(), marks);
-        assert_eq!(game.studio.timeline.markers[0].label, "first");
 
         let original = std::fs::read(&path).unwrap();
         let host: &mut dyn ClientHost = game;
@@ -1346,10 +1349,6 @@ fn an_open_replay_persists_markers_and_owned_data() {
             host.replay_write_mod_data(Some(b"{\"keyframes\":[]}".to_vec()))
         })
         .unwrap();
-        assert!(
-            game.studio.freecam.track.is_empty(),
-            "the editor sees its updated data"
-        );
         finish_opening(game);
         game.replay_open("trip").unwrap();
         finish_opening(game);
@@ -1415,78 +1414,6 @@ fn an_open_replay_persists_markers_and_owned_data() {
     assert!(
         heard.contains(&format!("failed trip Unavailable #{stale_request}")),
         "{heard:?}"
-    );
-}
-
-/// A replacement never costs the camera path edited in the replay playing: when it can't be
-/// saved, or the replacement was read from the archive it was just saved into, the replay
-/// playing stays and the request fails with `Unavailable`.
-#[test]
-#[ignore = "daily"]
-fn a_replacement_keeps_the_replay_whose_camera_edits_it_would_lose() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("trip.mcpr");
-    write_recording(&path, 1_000, &[]);
-    write_recording(&root.path().join("trip2.mcpr"), 2_000, &[]);
-    let mut ids = Vec::new();
-    let heard = with_heard(|game| {
-        game.replay.recordings_dir = Some(root.path().to_path_buf());
-        let trip = game.replay_open("trip").unwrap();
-        finish_opening(game);
-
-        // Edited, then the same archive asked for again: saved, and the copy read before the
-        // save is refused.
-        let first = CameraKeyframe::new(250, [1.0, 2.0, 3.0], 10.0, 5.0, 70.0);
-        game.studio.freecam.track.insert(first.clone());
-        game.studio.camera_track_dirty = true;
-        let again = game.replay_open("trip").unwrap();
-        finish_opening(game);
-        assert!(!game.studio.camera_track_dirty, "the edits were saved");
-        assert_eq!(game.replay_state().unwrap().recording, "trip");
-        let saved = ReplayDriver::open(&path)
-            .unwrap()
-            .read_mod_data(REPLAY_STUDIO_OWNER)
-            .unwrap()
-            .expect("a camera path");
-        let saved: CameraTrack = serde_json::from_slice(&saved).unwrap();
-        assert_eq!(
-            saved.keyframes(),
-            std::slice::from_ref(&first),
-            "the archive holds the edit"
-        );
-
-        // Edited again, with the archive replaced so the save is refused: another recording
-        // doesn't take the replay's place.
-        let second = CameraKeyframe::new(750, [4.0, 5.0, 6.0], 20.0, 0.0, 70.0);
-        game.studio.freecam.track.insert(second.clone());
-        game.studio.camera_track_dirty = true;
-        std::fs::rename(&path, root.path().join("kept.mcpr")).unwrap();
-        write_recording(&path, 3_000, &[]);
-        let other = game.replay_open("trip2").unwrap();
-        finish_opening(game);
-        assert!(
-            game.studio.camera_track_dirty,
-            "the edits are still there to save"
-        );
-        assert_eq!(game.studio.freecam.track.keyframes(), [first, second]);
-        assert_eq!(game.replay_state().unwrap().recording, "trip");
-
-        game.studio.camera_track_dirty = false;
-        game.replay_close().unwrap();
-        game.native_replay_requests();
-        ids = vec![trip, again, other];
-    });
-    let [trip, again, other] = ids[..] else {
-        panic!("the test ended early");
-    };
-    assert_eq!(
-        heard,
-        [
-            format!("opened trip 1000 true #{trip}"),
-            format!("failed trip Unavailable #{again}"),
-            format!("failed trip2 Unavailable #{other}"),
-            "closed trip".into(),
-        ]
     );
 }
 
@@ -1608,12 +1535,12 @@ fn a_screen_the_opening_snapshot_opens_stays_open() {
     });
 }
 
-/// A mod asks for the archive playing again. Untouched, it reopens. Once the editor has saved
-/// into it (a marker) after the request was accepted, the copy read is stale: the request fails
-/// with `Unavailable`, the replay playing keeps the marker, and its later saves still land.
+/// A mod asks for the archive playing again. Untouched, it reopens. Once a marker was saved into
+/// it after the request was accepted, the copy read is stale: the request fails with
+/// `Unavailable`, the replay playing keeps the marker, and its later saves still land.
 #[test]
 #[ignore = "daily"]
-fn a_reopen_of_the_playing_archive_after_an_editor_save_is_refused() {
+fn a_reopen_of_the_playing_archive_after_a_marker_save_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("trip.mcpr");
     write_recording(&path, 1_000, &[]);
@@ -1634,10 +1561,10 @@ fn a_reopen_of_the_playing_archive_after_an_editor_save_is_refused() {
         assert_eq!(game.replay_state().unwrap().recording, "trip");
 
         let stale = game.replay_open("trip").unwrap();
-        game.add_studio_marker();
+        add_marker(game);
         finish_opening(game);
         assert_eq!(markers(game), Some(1), "the marker stays");
-        game.add_studio_marker();
+        add_marker(game);
         assert_eq!(markers(game), Some(2), "later saves still land");
         assert_eq!(ReplayDriver::open(&path).unwrap().markers().len(), 2);
 
@@ -2156,64 +2083,6 @@ fn a_failed_read_ends_the_replay_as_a_close_does() {
             .chain(["closed demo"])
             .collect::<Vec<_>>()
     );
-}
-
-/// A close whose save of the edited camera path fails keeps the path in a new draft beside the
-/// recording and says where in chat, whether a failed read or the player closed it; a later
-/// draft never replaces an earlier one.
-#[test]
-#[ignore = "daily"]
-fn a_close_that_cannot_save_the_camera_path_keeps_it_in_a_draft() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("trip.mcpr");
-    write_recording(&path, 1_000, &[200, 600]);
-    let draft = |name: &str| {
-        let json = std::fs::read(root.path().join(name)).unwrap();
-        serde_json::from_slice::<CameraTrack>(&json).unwrap()
-    };
-    with_heard(|game| {
-        game.replay.recordings_dir = Some(root.path().to_path_buf());
-        let edited = |game: &mut crate::game::Game<'_>, at| {
-            game.replay_open("trip").unwrap();
-            finish_opening(game);
-            let keyframe = CameraKeyframe::new(at, [1.0, 2.0, 3.0], 10.0, 5.0, 70.0);
-            game.studio.freecam.track.insert(keyframe.clone());
-            game.studio.camera_track_dirty = true;
-            // Another file put at the recording's path: the save into it is refused.
-            std::fs::remove_file(&path).unwrap();
-            write_recording(&path, 1_000, &[200, 600]);
-            keyframe
-        };
-        let said = |game: &crate::game::Game<'_>, name: &str| {
-            let draft = root.path().join(name).display().to_string();
-            game.ui
-                .chat
-                .recent_lines(10)
-                .iter()
-                .any(|line| line.contains(&draft))
-        };
-
-        let first = edited(game, 250);
-        let driver = game.replay.driver.take().unwrap();
-        game.replay.driver = Some(Box::new(FailingReads(driver)));
-        assert!(game.seek_studio_replay(900).is_err());
-        assert_eq!(game.replay_state(), None);
-        assert_eq!(draft("trip.camera-draft.json").keyframes(), [first]);
-        assert!(said(game, "trip.camera-draft.json"));
-
-        let second = edited(game, 750);
-        assert!(game.close_studio_replay());
-        assert_eq!(draft("trip.camera-draft-2.json").keyframes(), [second]);
-        assert!(said(game, "trip.camera-draft-2.json"));
-        assert!(
-            ReplayDriver::open(&path)
-                .unwrap()
-                .read_mod_data(REPLAY_STUDIO_OWNER)
-                .unwrap()
-                .is_none(),
-            "the file put in its place is untouched"
-        );
-    });
 }
 
 /// A session change while a recording is still being read fails the request on that frame

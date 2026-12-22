@@ -50,7 +50,7 @@ impl Game<'_> {
     pub(super) fn dispatch_key_press(&mut self, key: KeyCode, raw: KeyCode) -> Result<bool> {
         self.direct_craft_stop();
         if self.screen == Screen::Playing && self.replay.playing() {
-            self.studio_key(key);
+            self.replay_key(key);
             return Ok(false);
         }
         // `CreativeModeInventoryScreen.keyPressed` clears `ignoreTextInput` on
@@ -130,7 +130,6 @@ impl Game<'_> {
                 Screen::Win => self.close_win_screen()?,
                 Screen::DebugOptions => self.close_debug_options(),
                 Screen::Mod => self.close_mod_screen(),
-                Screen::Studio => self.close_studio_screen(),
                 Screen::HudEditor => self.close_hud_editor(),
             },
             // `checkHotbarKeyPressed`: the keys the controls bind to the off

@@ -893,7 +893,7 @@ impl Game<'_> {
                 .chain(super::pad::HELP)
                 .chain(super::input_trace::HELP)
                 .chain(super::repro::HELP)
-                .chain(super::studio::HELP)
+                .chain(super::replay::HELP)
                 .collect::<Vec<_>>() }))),
             "setblock" | "fill" | "particle" | "signedit" => self.render_command(&words, reply),
             "benchmark-fixture"
@@ -2025,7 +2025,6 @@ impl Game<'_> {
             Screen::DebugOptions => "debug-options",
             Screen::Mod => "mod",
             Screen::HudEditor => "hud-editor",
-            Screen::Studio => "studio",
             Screen::Overlay(_) => self.overlay_control_name().unwrap_or("overlay"),
         }
     }

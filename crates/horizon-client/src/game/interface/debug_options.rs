@@ -556,7 +556,6 @@ fn debug_options_interrupts(screen: Screen, playing_overlay: bool) -> bool {
         | Screen::Win
         | Screen::DebugOptions
         | Screen::HudEditor
-        | Screen::Studio
         | Screen::Overlay(_) => false,
     }
 }

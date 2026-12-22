@@ -6,13 +6,6 @@
 use super::Game;
 use horizon_core::position::BlockPos;
 
-pub(super) fn camera_effects_enabled(title: bool, studio_freecam: bool) -> bool {
-    !title && !studio_freecam
-}
-
-pub(super) fn studio_draws_hand(studio_freecam: bool, ordinary_hand_visible: bool) -> bool {
-    !studio_freecam && ordinary_hand_visible
-}
 use horizon_client::{
     camera::{
         BobState, CameraFluid, FovPlayer, HurtBob, UseItem, bob_matrix, field_of_view_modifier,
@@ -264,9 +257,6 @@ impl Game<'_> {
     }
     /// `Camera.calculateFov` with `modifyFovBasedOnDeathOrFluid`.
     pub(super) fn fov_degrees(&self, partial: f32, camera: [f64; 3]) -> f32 {
-        if self.studio.flying() {
-            return self.studio.freecam.fov.clamp(1.0, 179.0);
-        }
         if let Some(fov) = self.control_camera.and_then(|camera| camera.fov) {
             return fov.clamp(1.0, 179.0);
         }
@@ -442,8 +432,8 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FovPlayer, camera_effects_enabled, field_of_view_modifier, fov_movement_speed,
-        spectated_player_fov, studio_draws_hand, valid_fov_modifier,
+        FovPlayer, field_of_view_modifier, fov_movement_speed, spectated_player_fov,
+        valid_fov_modifier,
     };
 
     /// A mob of `kind`: the player type the game itself builds, renamed
@@ -626,15 +616,5 @@ mod tests {
         for value in [f32::NAN, f32::INFINITY, 0.0, 10.1] {
             assert_eq!(valid_fov_modifier(value, 1.0), 1.0);
         }
-    }
-
-    #[test]
-    fn freecam_uses_unshaken_camera_and_player_view_keeps_hands() {
-        assert!(!camera_effects_enabled(false, true));
-        assert!(camera_effects_enabled(false, false));
-        assert!(!camera_effects_enabled(true, false));
-        assert!(studio_draws_hand(false, true));
-        assert!(!studio_draws_hand(true, true));
-        assert!(!studio_draws_hand(false, false));
     }
 }

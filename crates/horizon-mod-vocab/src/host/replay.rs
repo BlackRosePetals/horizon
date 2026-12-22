@@ -26,9 +26,8 @@ pub trait ReplayClientHost {
     /// later `replay_open` replaces a request still waiting or being read, which then fails
     /// with `Superseded`; once a read request waits for a world to be left, a later one is
     /// `WorldBusy` instead. An open asked while a replay plays fails with
-    /// `Unavailable` when the camera path edited in that replay can't be saved first, or when
-    /// it reads the very archive that was edited since the request (markers or mod data);
-    /// the replay playing stays.
+    /// `Unavailable` when it reads the very archive that was edited since the request
+    /// (markers or mod data); the replay playing stays.
     ///
     /// A replay is never played over a live session it would end: from a plain single-player
     /// world, the world is saved and left as Save and Quit does once the recording is ready,

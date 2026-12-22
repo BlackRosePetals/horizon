@@ -7,10 +7,7 @@ use super::{ClientQuit, Game, PendingWorldEntry};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
 use horizon_client::file_id::{FileIdentity, reparse_point, valid_id};
-use horizon_client::studio::{
-    ReplayDriver,
-    mcpr::{Marker, REPLAY_STUDIO_OWNER},
-};
+use horizon_client::studio::{ReplayDriver, mcpr::Marker};
 use mod_api::content::crash::current_native_mod;
 use mod_api::{
     REPLAY_EDIT_MAX_BYTES, REPLAY_MAX_SPEED, REPLAY_MIN_SPEED, ReplayEditError, ReplayError,
@@ -60,8 +57,8 @@ pub(super) enum ReplayScope {
     Session { connections: u64, connected: bool },
 }
 
-/// Who a replay was opened for: its id, the mod request that asked for it (0 for none: the
-/// replays list, `/studio replay`, the control socket), and for a mod's, the archive it opened.
+/// Who a replay was opened for: its id, the mod request that asked for it (0 for none:
+/// `/studio replay`, the control socket), and for a mod's, the archive it opened.
 pub(in crate::game) struct ReplayOrigin {
     pub(in crate::game) recording: String,
     pub(in crate::game) request: u32,
@@ -321,7 +318,6 @@ impl Game<'_> {
         let marker = driver
             .add_marker(label.to_owned())
             .map_err(replay_edit_error)?;
-        self.studio.timeline.markers = driver.markers().to_vec();
         Ok(ReplayMarker::new(marker.time_ms, marker.label))
     }
 
@@ -341,7 +337,6 @@ impl Game<'_> {
                     .collect(),
             )
             .map_err(replay_edit_error)?;
-        self.studio.timeline.markers = driver.markers().to_vec();
         Ok(())
     }
 
@@ -355,18 +350,11 @@ impl Game<'_> {
         &mut self,
         data: Option<Vec<u8>>,
     ) -> Result<(), ReplayEditError> {
-        let camera_track_dirty = self.studio.camera_track_dirty;
         let driver = self.replay_edit_driver()?;
         let owner = current_native_mod().ok_or(ReplayEditError::NoCallingMod)?;
-        if owner == REPLAY_STUDIO_OWNER && camera_track_dirty {
-            return Err(ReplayEditError::Stale);
-        }
         driver
             .write_mod_data(owner, data.as_deref())
             .map_err(replay_edit_error)?;
-        if owner == REPLAY_STUDIO_OWNER {
-            self.studio.set_camera_data(data.as_deref());
-        }
         Ok(())
     }
 
@@ -648,13 +636,7 @@ impl Game<'_> {
     /// the read recording, never its name.
     pub(super) fn open_prepared_replay(&mut self, driver: ReplayDriver, origin: ReplayOrigin) {
         self.drop_stale_replay();
-        // The camera path edited in the replay playing is saved first; a replacement never
-        // costs those edits. If they can't be saved, or the replacement was read from the very
-        // archive they were just saved into (so it holds them as they were), the replay playing
-        // stays and the request fails.
-        let saving = self.studio.camera_track_dirty && self.replay.playing();
         let playing = self.playing_archive_identity();
-        let same_archive = saving && origin.archive.is_some() && playing == origin.archive;
         // The same archive asked for again, and a save reached it after the open was
         // accepted: the copy read holds what was there before, so it isn't installed.
         if origin.archive.is_some()
@@ -663,20 +645,6 @@ impl Game<'_> {
         {
             log::warn!(
                 "Replay {:?} not opened: the archive changed after it was asked for",
-                origin.recording
-            );
-            return self.replay_open_failed(&origin, ReplayError::Unavailable);
-        }
-        if let Err(error) = self.save_studio_camera_track() {
-            log::warn!(
-                "Replay {:?} not opened: the camera path of the replay playing could not be saved: {error}",
-                origin.recording
-            );
-            return self.replay_open_failed(&origin, ReplayError::Unavailable);
-        }
-        if same_archive {
-            log::warn!(
-                "Replay {:?} not opened: it was read before the camera path just saved into it",
                 origin.recording
             );
             return self.replay_open_failed(&origin, ReplayError::Unavailable);

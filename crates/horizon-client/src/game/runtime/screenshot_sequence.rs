@@ -149,14 +149,8 @@ impl Game<'_> {
     fn sequence_scene(&mut self) -> Result<String> {
         let frame = self.sequence_frame_asks.take();
         let view = self.camera_view(1.0).ok_or("no camera")?;
-        let (position, yaw, pitch) = if self.studio.flying() {
-            view
-        } else {
-            self.native_camera_pose_now(1.0, view)
-        };
-        let roll = if self.studio.flying() {
-            0.0
-        } else if let Some(roll) = self.control_camera.and_then(|camera| camera.roll) {
+        let (position, yaw, pitch) = self.native_camera_pose_now(1.0, view);
+        let roll = if let Some(roll) = self.control_camera.and_then(|camera| camera.roll) {
             roll
         } else {
             match frame {
@@ -290,8 +284,7 @@ impl Game<'_> {
         );
         let refusal = self.sequence_refusal();
         // Read once: the check and the frame both use this roll.
-        self.sequence_frame_asks =
-            Some(refusal.is_none() && !self.shows_panorama() && !self.studio.flying());
+        self.sequence_frame_asks = Some(refusal.is_none() && !self.shows_panorama());
         let now = self.sequence_scene();
         // A mod's replacement of `sequence_scene` doesn't take it.
         self.sequence_frame_asks = None;

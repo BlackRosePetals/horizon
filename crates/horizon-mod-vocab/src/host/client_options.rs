@@ -92,7 +92,7 @@ pub trait ClientOptionsClientHost {
     /// Whether fullbright is on as the player sees it: Horizon's extra that draws the
     /// world at full light, unless the server this window plays on holds it off
     /// (`settings.fullbright_held`: another's server, #3823/#14335). In single player, as a
-    /// LAN host and in Replay Studio it is the extra's own switch.
+    /// LAN host and in a replay it is the extra's own switch.
     #[access(ClientSetup)]
     fn fullbright(&self) -> bool;
     /// Side: client.

@@ -685,10 +685,9 @@ impl Game<'_> {
     }
     /// `camera.entity() instanceof LocalPlayer` for the frame's camera: the
     /// local player when no spectated snapshot is selected (`camera_view`'s
-    /// selection, retained view included); a studio freecam is not the local
-    /// player either.
+    /// selection, retained view included).
     pub(super) fn camera_is_local_player(&self) -> bool {
-        !self.studio.flying() && self.spectated_camera_snapshot().is_none()
+        self.spectated_camera_snapshot().is_none()
     }
     /// The mob the view follows, while the level still holds it.
     pub(super) fn camera_mob(&self) -> Option<&Mob> {

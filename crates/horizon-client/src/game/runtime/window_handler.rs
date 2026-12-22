@@ -759,7 +759,7 @@ impl ApplicationHandler for Game<'_> {
                 return;
             }
             // A replay's first-person view belongs to the recording, not to the mouse.
-            if self.replay.playing() && !self.studio.flying() {
+            if self.replay.playing() {
                 return;
             }
             if x != 0.0 || y != 0.0 {

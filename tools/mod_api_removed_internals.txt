@@ -670,6 +670,55 @@ horizon_client::game::graphics_tuning::Tuning::effective_recommendation  kind=me
 horizon_client::game::graphics_tuning::Tuning::vsync  kind=field  #25540
 horizon_client::game::graphics_tuning::profile_with_api  kind=fn  #25540
 horizon_client_lib::multiplayer::valid_icon  kind=fn  #18759
+horizon_client::game::Game<'_>::studio  #18628
+horizon_client::game::fov::camera_effects_enabled  #18628
+horizon_client::game::fov::studio_draws_hand  #18628
+horizon_client::game::play_input::studio_freecam_movement_key  #18628
+horizon_client::game::play_input::studio_replay_shortcut  #18628
+horizon_client::game::pointer_capture::studio_suppresses_focus_pause  #18628
+horizon_client::game::studio  #18628
+horizon_client::game::studio::EDITOR  #18628
+horizon_client::game::studio::Game<'_>::add_studio_marker  #18628
+horizon_client::game::studio::Game<'_>::close_studio_screen  #18628
+horizon_client::game::studio::Game<'_>::draw_studio_bars  #18628
+horizon_client::game::studio::Game<'_>::handle_studio_timeline_action  #18628
+horizon_client::game::studio::Game<'_>::handle_studio_topbar_action  #18628
+horizon_client::game::studio::Game<'_>::open_studio_screen  #18628
+horizon_client::game::studio::Game<'_>::save_studio_camera_draft  #18628
+horizon_client::game::studio::Game<'_>::save_studio_camera_track  #18628
+horizon_client::game::studio::Game<'_>::studio_camera_path  #18628
+horizon_client::game::studio::Game<'_>::studio_editor_command  #18628
+horizon_client::game::studio::Game<'_>::studio_fly  #18628
+horizon_client::game::studio::Game<'_>::studio_key  #18628
+horizon_client::game::studio::Game<'_>::studio_mouse_dragged  #18628
+horizon_client::game::studio::Game<'_>::studio_mouse_input  #18628
+horizon_client::game::studio::Game<'_>::studio_replay_advanced  #18628
+horizon_client::game::studio::Game<'_>::studio_replay_closed  #18628
+horizon_client::game::studio::Game<'_>::studio_replay_closing  #18628
+horizon_client::game::studio::Game<'_>::studio_replay_opened  #18628
+horizon_client::game::studio::Game<'_>::studio_screen_control  #18628
+horizon_client::game::studio::Game<'_>::studio_screen_open  #18628
+horizon_client::game::studio::Game<'_>::studio_up  #18628
+horizon_client::game::studio::HELP  #18628
+horizon_client::game::studio::MAX_CAMERA_DRAFT_STEM_BYTES  #18628
+horizon_client::game::studio::Studio  #18628
+horizon_client::game::studio::Studio::camera_track_dirty  #18628
+horizon_client::game::studio::Studio::flying  #18628
+horizon_client::game::studio::Studio::freecam  #18628
+horizon_client::game::studio::Studio::rmb_down  #18628
+horizon_client::game::studio::Studio::set_camera_data  #18628
+horizon_client::game::studio::Studio::timeline  #18628
+horizon_client::game::studio::Studio::topbar  #18628
+horizon_client::game::studio::studio_screen_opens  #18628
+horizon_client::game::studio::write_camera_draft  #18628
+horizon_client_lib::studio::camera::StudioFreecam  #18628
+horizon_client_lib::studio::timeline_ui::TimelineAction  #18628
+horizon_client_lib::studio::timeline_ui::TimelineUi  #18628
+horizon_client_lib::studio::topbar::TopBarAction  #18628
+horizon_client_lib::studio::topbar::TopBarMenu  #18628
+horizon_client_lib::studio::topbar::TopBarUi  #18628
+horizon_client_render::studio_ui::SavedRecordingItem  #18628
+horizon_client_render::studio_ui::StudioUi  #18628
 
 # A blast's collider table is a lazily read bit mask per column (`ColumnMask`), not a summed volume built up front.
 horizon_client::game::combat::AirMemo::built  kind=field  #26085

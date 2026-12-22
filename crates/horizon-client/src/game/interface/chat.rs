@@ -95,7 +95,7 @@ fn client_root_reserved(base: &horizon_client::command::Dispatcher, name: &str) 
     base.find(name).is_some() || name == "studio"
 }
 
-/// Add Studio's local command grammar to the suggestion tree. Commands are
+/// Add the platform's `/studio record|replay` grammar to the suggestion tree. Commands are
 /// still dispatched by `studio_command`; this tree supplies coloring,
 /// completion, and Tab acceptance in chat.
 fn with_studio_commands(base: &Dispatcher) -> Dispatcher {
@@ -147,36 +147,6 @@ fn with_studio_commands(base: &Dispatcher) -> Dispatcher {
     );
     literal(&mut d, replay, "status");
     literal(&mut d, replay, "close");
-
-    let freecam = literal(&mut d, root, "freecam");
-    argument(
-        &mut d,
-        freecam,
-        "state",
-        ArgType::StrEnum(&["on", "off"], "argument.enum.invalid"),
-    );
-
-    let keyframe = literal(&mut d, root, "keyframe");
-    literal(&mut d, keyframe, "add");
-    let remove = literal(&mut d, keyframe, "remove");
-    argument(
-        &mut d,
-        remove,
-        "index",
-        ArgType::Integer {
-            min: 0,
-            max: i32::MAX,
-        },
-    );
-    literal(&mut d, keyframe, "clear");
-
-    let path = literal(&mut d, root, "path");
-    argument(
-        &mut d,
-        path,
-        "state",
-        ArgType::StrEnum(&["lock", "unlock"], "argument.enum.invalid"),
-    );
     d
 }
 
@@ -3537,10 +3507,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        assert_eq!(
-            suggestions("studio "),
-            ["freecam", "keyframe", "path", "record", "replay"]
-        );
+        assert_eq!(suggestions("studio "), ["record", "replay"]);
         assert_eq!(suggestions("studio record "), ["start", "status", "stop"]);
         assert_eq!(
             suggestions("studio replay "),
@@ -3548,9 +3515,6 @@ mod tests {
                 "close", "open", "pause", "resume", "seek", "speed", "status"
             ]
         );
-        assert_eq!(suggestions("studio freecam "), ["off", "on"]);
-        assert_eq!(suggestions("studio keyframe "), ["add", "clear", "remove"]);
-        assert_eq!(suggestions("studio path "), ["lock", "unlock"]);
         assert_eq!(
             tree.parse("studio replay open some-recording.mcpr", &reg)
                 .executable()

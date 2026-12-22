@@ -4,10 +4,6 @@ use super::*;
 #[cfg(target_os = "linux")]
 use winit::platform::wayland::WindowExtWayland;
 
-fn studio_suppresses_focus_pause(replay_active: bool, freecam_active: bool) -> bool {
-    replay_active || freecam_active
-}
-
 impl Game<'_> {
     /// The options `MouseHandler.turnPlayer` reads.
     pub(super) fn look_options(&self) -> LookOptions {
@@ -20,14 +16,10 @@ impl Game<'_> {
             // Horizon's polar spyglass look: the option's own policy lives in
             // `spyglass_polar_look`, its own module of the Horizon layer, and is read here, at
             // the call, so the engine's mouse only gets the plain scale. `cfg!` is the house
-            // gate for Horizon code (`docs/forking.md`), read beside the option it wraps. A
-            // studio freecam turns its own camera before the scale means anything, and the
-            // pitch here is the player's, not the freecam's.
+            // gate for Horizon code (`docs/forking.md`), read beside the option it wraps.
             yaw_scale: crate::spyglass_polar_look::yaw_scale(
                 self.pitch,
-                cfg!(feature = "horizon-extras")
-                    && self.settings.extras.spyglass_polar_look
-                    && !self.studio.flying(),
+                cfg!(feature = "horizon-extras") && self.settings.extras.spyglass_polar_look,
             ),
         }
     }
@@ -38,9 +30,7 @@ impl Game<'_> {
         let mut look = self.look_options();
         let time = self.started.elapsed().as_secs_f64();
         let pointer = self.captured || self.agent_pointer;
-        let grabbed = pointer
-            && self.screen == Screen::Playing
-            && (self.player.is_some() || self.studio.flying());
+        let grabbed = pointer && self.screen == Screen::Playing && self.player.is_some();
         let active = self.focused || self.agent_pointer;
         if active
             && grabbed
@@ -118,7 +108,8 @@ impl Game<'_> {
             && self.control.is_none()
             && self.screen == Screen::Playing
             && !self.remote_screen_up()
-            && !studio_suppresses_focus_pause(self.replay.playing(), self.studio.flying())
+            // A replay plays on whatever the window's focus.
+            && !self.replay.playing()
             && self.player.is_some()
             && !self.options.no_pause
             && self.settings.file.bool("pauseOnLostFocus")
@@ -235,7 +226,6 @@ impl Game<'_> {
         self.reset_inventory_clicks();
         if !capture {
             self.stop_mining();
-            self.studio.rmb_down = false;
         }
         // The real pointer takes over from an agent's.
         self.agent_pointer = false;
@@ -437,7 +427,7 @@ impl Game<'_> {
             || self.screen_over_playing()
             || self.remote_screen_up()
             || !self.keyboard_mouse
-            || !(self.player.is_some() || self.studio.flying())
+            || self.player.is_none()
         {
             return false;
         }
@@ -633,9 +623,8 @@ impl Game<'_> {
     /// click. A screen that is open keeps it free, as releasing the pointer
     /// for that screen did: it is the screen, not the focus, that shows it.
     pub(super) fn regrab_on_refocus(&mut self) {
-        if self.studio_up() {
+        if self.replay.playing() {
             self.regrab_on_refocus = false;
-            self.studio.rmb_down = false;
             self.capture(false);
             return;
         }
@@ -728,7 +717,7 @@ fn confined_grab_motion_scale(mode: Option<CursorGrabMode>, x11: bool) -> f64 {
 mod tests {
     use super::{
         Grab, confined_grab_motion_scale, grab_hook_fires, grab_refused, grab_sets_miss_time,
-        studio_suppresses_focus_pause, top_screen_pauses,
+        top_screen_pauses,
     };
 
     fn grab(
@@ -856,13 +845,6 @@ mod tests {
         ] {
             assert_eq!(confined_grab_motion_scale(mode, x11), 1.0, "{mode:?} {x11}");
         }
-    }
-
-    #[test]
-    fn studio_replay_and_freecam_never_pause_on_focus_loss() {
-        assert!(studio_suppresses_focus_pause(true, false));
-        assert!(studio_suppresses_focus_pause(false, true));
-        assert!(!studio_suppresses_focus_pause(false, false));
     }
 
     /// `Minecraft.pause` asks the screen Minecraft set, and each of a dialog,

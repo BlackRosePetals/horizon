@@ -23,9 +23,8 @@ the game runs (once every id has been given, `replay_open` is `Unavailable`). Ex
 the game closing first promises neither. One thread reads recordings at a time: a later `replay_open` replaces a
 request still waiting or being read, which fails with `Superseded`, and the replaced reading is cancelled. A read
 request waiting for a world to be left is past that: a later `replay_open` is `WorldBusy` and the first goes on.
-While a replay plays, its edited Studio camera path is saved before another replaces it. If that save fails, or
-if the requested copy was read from the same archive and its markers or mod data were saved after the request,
-the replay playing stays and the request fails with `Unavailable`.
+While a replay plays, a request whose copy was read from the same archive, with its markers or mod data saved
+after the request, leaves the replay playing and fails with `Unavailable`.
 
 A replay never displaces a session it would end: `replay_open` is `WorldBusy` while a world is being joined, a
 multiplayer server is connected, or the single-player world is open to LAN or has splitscreen players (leave it with
@@ -58,7 +57,7 @@ The clock stays within the recording: `position_ms` never passes `duration_ms` (
 packet's time when that is later), and `ended` is true exactly when the clock is at `duration_ms`, whether it played
 there or was sought there, paused or not.
 
-Hooks follow playback, whoever drives it (a mod, the replays list or `/studio replay`):
+Hooks follow playback, whoever drives it (a mod, `/studio replay` or the control socket):
 
 - `replay_opened(recording, duration_ms, standalone, request)`: the replay is open and its first frame set up;
   `request` is the id `replay_open` returned, or 0 for a replay opened another way.
@@ -69,7 +68,7 @@ Hooks follow playback, whoever drives it (a mod, the replays list or `/studio re
 
 While a replay plays, the recording's world is not the player's: movement, attack, use, drop, inventory and hotbar
 keys do nothing, the wheel and a controller's bumpers don't step the hotbar or the spectator menu, and losing the
-window's focus doesn't pause, with or without Studio's free camera. A mod still hears every key (`input_key`, its
+window's focus doesn't pause. A mod still hears every key (`input_key`, its
 key mappings), mouse button (`mouse_button_pre`/`_post`), the wheel and the bumpers (`mouse_scrolling`, the gameplay route:
 not while a screen or prompt, chat included, takes the wheel), and its screens and prompts take input as usual, so a replay editor can run on a mod's own camera (`camera_pose`). Escape
 closes the replay and P opens the pause menu.
@@ -92,8 +91,8 @@ uses the calling package's id, so two mods can save data in the same replay with
 entries. Data travels with the `.mcpr`; it isn't private to the player who saved it. The ZIP entry is
 `horizon/mod-data/<package id>.bin`. Only `replay_studio` falls back to the old `camera.json`, and only
 when its new entry is absent. Updating or removing that entry also removes `camera.json` so outdated
-data cannot reappear. The built-in editor reads and saves to the same entry; an update from `replay_studio`
-is refused while the editor has unsaved camera changes.
+data cannot reappear, so a camera path the built-in editor saved before it moved to the Replay Studio mod opens
+in the mod.
 
 Each mod's entry and the whole serialized marker list have a 1 MiB limit (`REPLAY_EDIT_MAX_BYTES`).
 Saves are synchronous and atomic. They copy the rest of the archive without changing the recording's packets

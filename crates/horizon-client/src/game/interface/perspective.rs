@@ -348,13 +348,6 @@ impl Game<'_> {
     /// front of) it, pulled in where visual shapes are in the way. Returns the
     /// position, yaw and pitch to render from.
     pub(super) fn camera_view(&mut self, partial: f32) -> Option<(glam::DVec3, f32, f32)> {
-        if self.studio.flying() {
-            return Some((
-                self.studio.freecam.position,
-                self.studio.freecam.yaw,
-                self.studio.freecam.pitch,
-            ));
-        }
         // Minecraft.cameraEntity: a server's spectator camera on a mob or
         // another player.
         let (entity, descending, entity_kind) = match self.spectated_camera_snapshot() {
@@ -466,9 +459,6 @@ impl Game<'_> {
     /// `Camera.rotation()` as the quads of particles take it: the frame's camera (a
     /// bed's, a front view's, a mod's), not the player's own yaw and pitch.
     pub(super) fn particle_rotation(&self) -> glam::Quat {
-        if self.studio.flying() {
-            return self.camera_orientation();
-        }
         let (yaw, pitch) = self
             .posed_rotation
             .unwrap_or((self.view.y_rot, self.view.x_rot));
@@ -808,12 +798,6 @@ impl Game<'_> {
         if cancel {
             return;
         }
-        if self.studio.flying() {
-            self.studio
-                .freecam
-                .turn((xo * 0.15) as f32, (yo * 0.15) as f32);
-            return;
-        }
         let pitch_o = self.player_model.as_ref().map(|m| m.previous_head_pitch);
         let rotation = turn_rotation(self.yaw, self.pitch, pitch_o, xo, yo);
         // The held lead's old look (`LocalPlayer.getRopeHoldPosition`'s
@@ -870,13 +854,9 @@ impl Game<'_> {
         }
     }
     /// `LevelExtractor`'s skip of the camera entity: the body shows for
-    /// detached views, sleepers and Horizon's free camera.
+    /// detached views and sleepers.
     pub(super) fn own_body_in_view(&self) -> bool {
-        body_visible_in_view(
-            self.view.detached,
-            self.sleeping.is_some(),
-            self.studio.flying(),
-        )
+        body_visible_in_view(self.view.detached, self.sleeping.is_some())
     }
     /// Whether the player's own model shows in the world view (its body or,
     /// while invisible, only its armour and held items).
@@ -1318,8 +1298,8 @@ impl Game<'_> {
     }
 }
 
-fn body_visible_in_view(view_detached: bool, sleeping: bool, studio_flying: bool) -> bool {
-    view_detached || sleeping || studio_flying
+fn body_visible_in_view(view_detached: bool, sleeping: bool) -> bool {
+    view_detached || sleeping
 }
 
 /// What a `WingsLayer` reads of its wearer's render state: a player's cape
@@ -2232,10 +2212,9 @@ mod preview_tests {
     use super::*;
     #[test]
     fn a_detached_first_person_camera_shows_the_player_body() {
-        assert!(!body_visible_in_view(false, false, false));
-        assert!(body_visible_in_view(true, false, false));
-        assert!(body_visible_in_view(false, true, false));
-        assert!(body_visible_in_view(false, false, true));
+        assert!(!body_visible_in_view(false, false));
+        assert!(body_visible_in_view(true, false));
+        assert!(body_visible_in_view(false, true));
     }
     #[test]
     fn a_spectators_own_model_stays_out_of_a_shader_packs_shadow_pass() {

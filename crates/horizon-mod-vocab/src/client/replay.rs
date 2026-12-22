@@ -66,8 +66,7 @@ pub enum ReplayError {
     /// This client can't play a replay now: a splitscreen guest or a server, the game is
     /// closing, or every request id has been given. Also why an accepted `replay_open` fails
     /// when its session can't start, the person cancels the wait for it, or the replay playing
-    /// keeps its place (its camera path can't be saved, or was just saved into the archive the
-    /// request read).
+    /// keeps its place (an edit was just saved into the archive the request read).
     Unavailable,
     /// A world is being joined, this client is connected to a multiplayer server, or its
     /// single-player world is open to LAN or has splitscreen players: a replay would end that
@@ -117,8 +116,7 @@ pub enum ReplayEditError {
     NoCallingMod,
     /// The entry or the archive exceeds the storage limit.
     TooLarge,
-    /// Another file has replaced the open replay, or Studio has unsaved edits to the
-    /// same camera data. The edit did not replace the archive.
+    /// Another file has replaced the open replay. The edit did not replace the archive.
     Stale,
     /// The entry could not be read, or the archive could not be saved.
     Io,

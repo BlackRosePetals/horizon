@@ -716,10 +716,6 @@ impl Game<'_> {
             Screen::BlockEditor => self.draw_block_editor(batch),
             Screen::DebugOptions => self.draw_debug_options(batch),
             Screen::HudEditor => self.draw_hud_editor(batch),
-            Screen::Studio => {
-                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
-                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
-            }
             Screen::Inventory => {
                 let from = batch.vertices.len();
                 self.draw_inventory(batch);
@@ -746,7 +742,6 @@ impl Game<'_> {
             self.remote_hud(batch);
             self.draw_editor_overlays(batch);
         }
-        self.draw_studio_bars(batch);
         if show_hud {
             self.draw_pad_guide(batch, guide_from);
         }

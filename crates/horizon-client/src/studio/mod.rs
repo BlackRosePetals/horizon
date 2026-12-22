@@ -1,26 +1,18 @@
-//! Horizon In-Game Video Studio.
-//!
-//! Provides native session packet recording (`.mcpr` format).
+//! Replay recording and playback: the session's packets recorded as `.mcpr` and played back
+//! through the client. This is platform (docs/layers.md, "Replays"); the replay editor is the
+//! Replay Studio mod, on the mod API built on it.
 
-pub mod camera;
 pub mod configuration;
 pub mod entity_mirror;
 pub mod mcpr;
-pub mod path_render;
 pub mod recorder;
 pub mod replay;
 pub mod snapshot;
 pub mod spline;
-pub mod timeline_ui;
-pub mod topbar;
 
-pub use camera::StudioFreecam;
 pub use mcpr::{
     McprReader, McprWriter, Metadata, RecoveryReport, TimestampedPacket, recover_crashed_recordings,
 };
-pub use path_render::render_camera_path;
 pub use recorder::{RecorderStatus, StudioRecorder, generate_recording_filename};
 pub use replay::ReplayDriver;
 pub use spline::{CameraKeyframe, CameraTrack, EvaluatedPose};
-pub use timeline_ui::{TimelineAction, TimelineUi};
-pub use topbar::{TopBarAction, TopBarUi};

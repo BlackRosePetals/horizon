@@ -63,7 +63,6 @@ struct Game { title: Option<Title>, drag_button: Option<MouseButton>, physical_b
 impl Game {
     fn pad_synthetic_input(&self) -> bool { self.synthetic }
     fn active_editor_overlay(&self) -> Option<()> { None }
-    fn studio_mouse_dragged(&mut self, _: f32) -> bool { false }
     fn screen_mouse_hooks_input(&self) -> bool { !self.pad_synthetic_input() }
     fn container_mouse_input_pre(&mut self, _: &ScreenMousePost) -> bool { false }
     fn screen_pointer_motion_drag(&self, _: &ScreenMousePost) {}
@@ -199,7 +198,6 @@ struct Game {
 impl Game {
     fn pad_synthetic_input(&self) -> bool { self.synthetic }
     fn active_editor_overlay(&self) -> Option<()> { self.editor.then_some(()) }
-    fn studio_mouse_dragged(&mut self, _: f32) -> bool { false }
     fn screen_mouse_hooks_input(&self) -> bool { !self.pad_synthetic_input() || self.active_editor_overlay().is_some() }
     fn container_mouse_input_pre(&mut self, _: &ScreenMousePost) -> bool { self.cancel_container }
     fn screen_view_now(&self) -> Option<View> { (self.open || self.editor).then_some(View { mouse: self.cursor.input() }) }

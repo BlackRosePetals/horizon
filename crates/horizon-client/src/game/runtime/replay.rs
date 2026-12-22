@@ -1,6 +1,6 @@
 //! Recording a session's packets as `.mcpr` and playing them back in a `Game`: the `/studio record`
 //! and `/studio replay` commands (chat and `horizon-ctl`), the replay's clock and its world. This is
-//! platform (docs/layers.md, "Replays"); Studio's editor (`studio.rs`) builds on it.
+//! platform (docs/layers.md, "Replays"); the replay editor is the Replay Studio mod, on the mod API.
 
 use super::{Game, PendingWorldEntry, Screen};
 use horizon_client::{
@@ -14,6 +14,20 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+
+/// The control socket's `studio` commands, for `help`.
+pub(super) const HELP: &[&str] = &[
+    "studio record start [NAME]     start recording clientbound packets into .mcpr archive",
+    "studio record stop             stop recording and finalize .mcpr archive",
+    "studio record status           query recording status (active, elapsed, packets, bytes)",
+    "studio replay open PATH        open .mcpr recording archive for playback",
+    "studio replay pause            pause replay playback",
+    "studio replay resume           resume replay playback",
+    "studio replay speed MULTIPLIER set replay playback speed (0.01..20.0)",
+    "studio replay seek MS          seek replay playback to timestamp in milliseconds",
+    "studio replay status           query replay playback status",
+    "studio replay close            close active replay session",
+];
 
 /// A recorded `PlayerPosition` that moves the local player relative to where it is (a rotation
 /// or velocity relative to it moves nothing).
@@ -158,6 +172,30 @@ impl Game<'_> {
             .unwrap_or_else(|| self.clock.camera_fraction())
     }
 
+    /// A key pressed while a replay plays in play: Escape closes it, P opens the pause menu, and
+    /// nothing reaches the recorded player.
+    pub(super) fn replay_key(&mut self, key: winit::keyboard::KeyCode) {
+        use winit::keyboard::KeyCode;
+        match key {
+            KeyCode::Escape => {
+                self.close_studio_replay();
+            }
+            KeyCode::KeyP => {
+                self.pause_focus = None;
+                self.screen = Screen::Paused;
+                self.pause_menu = true;
+                self.capture(false);
+            }
+            _ => {}
+        }
+    }
+
+    /// A mouse button while a replay plays in play is the replay's: it never reaches the
+    /// recorded player.
+    pub(super) fn replay_takes_click(&self) -> bool {
+        self.screen == Screen::Playing && self.replay.playing()
+    }
+
     /// In-game chat command handler: `/studio <record|replay> ...`.
     /// Returns true if the command was recognized and handled.
     pub(super) fn studio_command(&mut self, command: &str) -> bool {
@@ -174,9 +212,6 @@ impl Game<'_> {
         }
 
         match words[0] {
-            "freecam" | "keyframe" | "path" if super::studio::EDITOR => {
-                return self.studio_editor_command(&words);
-            }
             "record" => match words.get(1).copied() {
                 Some("start") => match self.start_studio_recording(words.get(2).copied()) {
                     Ok(v) if v["ok"].as_bool() == Some(true) => {
@@ -623,7 +658,6 @@ impl Game<'_> {
             // from the next one.
             let position = driver.position_ms();
             self.replay.last_tick = Some(now);
-            self.studio_replay_advanced();
             if self.replay.reported_ms.is_some() {
                 self.replay.reported_ms = Some(position);
                 self.native_replay_advanced(position);
@@ -674,7 +708,6 @@ impl Game<'_> {
         if self.player_model.is_none() {
             self.tick_player_model();
         }
-        self.studio_replay_advanced();
         self.announce_replay_advance();
         Ok(())
     }
@@ -752,7 +785,6 @@ impl Game<'_> {
 
     pub(super) fn report_export_replay(&mut self, partial: f32) {
         self.replay.virtual_tick_ms = partial * 50.0;
-        self.studio_replay_advanced();
         self.announce_replay_advance();
     }
 
@@ -846,7 +878,6 @@ impl Game<'_> {
                 }
                 _ => Ok(Some(json!({ "error": "unknown studio replay subcommand" }))),
             },
-            Some("screen") if super::studio::EDITOR => self.studio_screen_control(words),
             _ => Ok(Some(json!({ "error": "unknown studio command" }))),
         }
     }
@@ -952,9 +983,6 @@ impl Game<'_> {
 
     pub(super) fn open_studio_replay(&mut self, path: &str) -> Result<Value> {
         self.drop_stale_replay();
-        if let Err(error) = self.save_studio_camera_track() {
-            return Ok(json!({ "ok": false, "error": error.to_string() }));
-        }
         // A replay is never watched on top of a live session: the server's time, weather, blocks
         // and entities would mix with the recording's. Leave the session as Disconnect or Save
         // and Quit does, then open the replay standalone once the title is back.
@@ -1072,7 +1100,6 @@ impl Game<'_> {
             self.replay.previous_camera_type = Some(self.camera_type);
             self.replay.standalone = standalone;
         }
-        self.studio_replay_opened(&mut driver);
         self.replay.recording = recording.clone();
         self.replay.generation += 1;
         self.replay.reported_ms = None;
@@ -1154,13 +1181,12 @@ impl Game<'_> {
         }
         closed
     }
-    /// The replay itself ends: its edits saved, its driver dropped, mods told `replay_closed`.
+    /// The replay itself ends: its driver dropped, mods told `replay_closed`.
     /// The session it played on is left as it is. False when no replay was installed.
     pub(super) fn end_studio_replay(&mut self) -> bool {
         if let Some(export) = &mut self.export {
             export.interrupt_for_replay_close(self.renderer.as_mut());
         }
-        self.studio_replay_closing();
         if self.replay.driver.take().is_none() {
             return false;
         }
@@ -1172,7 +1198,6 @@ impl Game<'_> {
             self.camera_type = camera_type;
         }
         self.replay.last_tick = None;
-        self.studio_replay_closed();
         self.replay.reported_ms = None;
         self.replay.seek_report = false;
         // A part step of the wheel in the replay doesn't carry into the next session.

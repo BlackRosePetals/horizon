@@ -250,19 +250,15 @@ impl Game<'_> {
         let mut runs = Vec::new();
         self.native_shaders.hand_materials.borrow_mut().clear();
         // F1 hides both; a native HUD mode may keep the hands visible. The
-        // replay player's hands remain visible in first person; freecam has
-        // no player-view hand.
-        if !fov::studio_draws_hand(
-            self.studio.flying(),
-            self.ui.hands_drawn(
-                self.spectator(),
-                self.sleeping.is_some(),
-                self.camera_type.is_first_person(),
-                self.player
-                    .as_ref()
-                    .is_some_and(|p| !p.health.dead_or_dying()),
-                self.screen == Screen::Dead,
-            ),
+        // replay player's hands remain visible in first person.
+        if !self.ui.hands_drawn(
+            self.spectator(),
+            self.sleeping.is_some(),
+            self.camera_type.is_first_person(),
+            self.player
+                .as_ref()
+                .is_some_and(|p| !p.health.dead_or_dying()),
+            self.screen == Screen::Dead,
         ) {
             return (out, runs);
         }
