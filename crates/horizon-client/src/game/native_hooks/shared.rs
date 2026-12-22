@@ -2454,10 +2454,8 @@ pub(super) fn mod_container_zero_crossing_event(
 ) -> Option<&'static str> {
     if previous == 0 && count > 0 {
         Some("minecraft:container_open")
-    } else if previous > 0 && count == 0 && block_present {
-        Some("minecraft:container_close")
     } else {
-        None
+        (previous > 0 && count == 0 && block_present).then_some("minecraft:container_close")
     }
 }
 
