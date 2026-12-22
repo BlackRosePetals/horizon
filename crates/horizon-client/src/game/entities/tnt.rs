@@ -2178,7 +2178,9 @@ mod tests {
         resources: &mut Option<std::sync::Arc<crate::game::Resources>>,
     ) -> Option<Box<Game<'_>>> {
         let mut game = server_game(resources)?;
-        // Observe the server's real emission requests without a camera or render tick.
+        // A game with a window: a dedicated server makes no blast particles of its own.
+        game.options.dedicated = None;
+        // Observe its real emission requests without a camera or render tick.
         game.particles.requested = Some(Vec::new());
         Some(game)
     }
