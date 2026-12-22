@@ -647,13 +647,11 @@ impl Game<'_> {
             // direct entity as its own causing entity, so it is direct.
             None => Some(direct.to_owned()),
         };
-        let direct_motion = (direct == "minecraft:player")
-            .then(|| {
-                self.player
-                    .as_ref()
-                    .map(|p| (p.fall_distance, p.fall_flying || p.flying))
-            })
-            .flatten();
+        let direct_motion = self
+            .player
+            .as_ref()
+            .filter(|_| direct == "minecraft:player")
+            .map(|p| (p.fall_distance, p.fall_flying || p.flying));
         let ctx = EffectContext {
             place: Some(&place),
             direct_motion,
