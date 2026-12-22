@@ -37,7 +37,7 @@ impl Hooks for Mod {
                 .expect("rule"),
         );
         let kind = registrar.block_entity_type_key("test:counter_box");
-        registrar.block_entity_capability(&COUNTER, &kind, |_, _, _, offer| {
+        registrar.block_entity_capability_offer(&COUNTER, &kind, |_, _, _, offer| {
             offer.offer(|_, _| Box::new(Seven));
         });
     }

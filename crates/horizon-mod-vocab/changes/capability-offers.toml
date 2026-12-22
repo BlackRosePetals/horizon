@@ -1,0 +1,12 @@
+ids = [
+    "handle:Registrar::block_capability",
+    "handle:Registrar::block_capability_before_game",
+    "handle:Registrar::block_capability_offer",
+    "handle:Registrar::block_capability_offer_before_game",
+    "handle:Registrar::block_entity_capability",
+    "handle:Registrar::block_entity_capability_before_game",
+    "handle:Registrar::block_entity_capability_offer",
+    "handle:Registrar::block_entity_capability_offer_before_game",
+]
+why = "Block capability closures take the 26.3 arguments and return the handler again: the closure with a read-only LevelHost and a CapabilityOffer had replaced it under the same names and stopped 22 published mods from compiling. It keeps its behaviour as block_capability_offer and block_entity_capability_offer. LevelHost::has_item_capability sees only providers registered with an offer."
+migrate = "Code written for 26.3 needs no change. Rename block_capability to block_capability_offer, block_entity_capability to block_entity_capability_offer (and the _before_game forms to _offer_before_game) where the closure takes an offer."

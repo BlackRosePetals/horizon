@@ -40,6 +40,8 @@ made them, undo them:
 - `Screen.slots` holds `Option<[f32; 2]>` again, and `ScreenSlot` is gone: `Some(ScreenSlot { position, .. })` is
   `Some(position)`. `Screen` has no `armor_x`, `armor_y`, `offhand_x` and `offhand_y`. Icons for empty slots and the
   player's equipment slots go in `r.menu_screen_extras(menu, ScreenExtras::new()...)`.
+- A capability closure that ends in `offer` goes to `r.block_capability_offer` or `r.block_entity_capability_offer`
+  (each also with `_before_game`). The names without `offer` take the 26.3 closure that returns the handler.
 
 ## `PlacementContext` has no `yaw`, `pitch` or `sneaking` (26, 7 and 2 mods)
 
@@ -92,45 +94,6 @@ New:
 ```rust
 fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) { /* ... */ }
 ```
-
-## Block capability providers take a read-only host and an offer (12 and 4 mods)
-
-**What changed.** `Registrar::block_capability` and `Registrar::block_entity_capability` (and their
-`_before_game` forms) used to take a closure that built the handler. They now take a closure that inspects a
-read-only `&dyn LevelHost` and calls `offer.offer(...)` to provide a handler lazily. That lets
-`LevelHost::has_item_capability(pos, side)` ask whether a block offers a handler without building one or loading
-chunks (#22861, `9e0f4b12e58`). The closure that builds the handler is the old closure: it gets the same
-`&mut dyn ServerHost` and `BlockSide`.
-
-- `block_capability`: 4 arguments became 6. Old `(host, at, state, block_entity)`, new
-  `(host, pos, side, state, block_entity, offer)`.
-- `block_entity_capability`: 2 arguments became 4. Old `(host, at)`, new `(host, pos, side, offer)`.
-
-Old:
-
-```rust
-r.block_entity_capability(&ITEMS, &press, |host, at| Some(Box::new(PressItems::new(host, at))));
-r.block_capability(&ENERGY, &cable, |host, at, state, entity| {
-    entity.map(|_| Box::new(CableEnergy::new(host, at, state)))
-});
-```
-
-New. Move the old body into `offer.offer(|host, at| ...)`; it returns the handler itself, not an `Option`, so
-return early without calling `offer` where you used to return `None`.
-
-```rust
-r.block_entity_capability(&ITEMS, &press, |_, _, _, offer| {
-    offer.offer(|host, at| Box::new(PressItems::new(host, at)));
-});
-r.block_capability(&ENERGY, &cable, |_, _, _, state, entity, offer| {
-    if entity.is_some() {
-        offer.offer(move |host, at| Box::new(CableEnergy::new(host, at, state)));
-    }
-});
-```
-
-The outer closure sees the world through the read-only `LevelHost`; only the builder closure gets the
-`ServerHost`. Use `pos`, `side` and `state` for the decision, and copy what the builder needs into it with `move`.
 
 ## `ItemPart::use_animation` takes `&dyn Host` (6 mods)
 

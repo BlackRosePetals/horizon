@@ -612,7 +612,7 @@ fn a_scoped_tank_can_refuse_a_fluid() {
                 .block_entity_type("water_tank")
                 .blocks(&["fluid_filter_test:water_tank"])
                 .build();
-            r.block_entity_capability_before_game(&FLUIDS, &kind, |_, pos, side, offer| {
+            r.block_entity_capability_offer_before_game(&FLUIDS, &kind, |_, pos, side, offer| {
                 // The same block entity type elsewhere keeps the game's default handler.
                 if pos == [2, 64, 0] {
                     offer.offer(move |host, at| {

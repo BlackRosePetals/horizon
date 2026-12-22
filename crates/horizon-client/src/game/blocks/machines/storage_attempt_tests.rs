@@ -302,7 +302,7 @@ impl Hooks for Probe {
         ] {
             let key = r.block_key(block);
             let probe = self.clone();
-            r.block_capability_before_game(&ITEMS, &key, move |_, pos, side, _, _, offer| {
+            r.block_capability_offer_before_game(&ITEMS, &key, move |_, pos, side, _, _, offer| {
                 if pos == SINK || pos == OTHER {
                     return;
                 }

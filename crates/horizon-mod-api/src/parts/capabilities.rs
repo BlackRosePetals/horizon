@@ -267,7 +267,7 @@ pub mod tests {
     impl Hooks for Chemist {
         fn register(&self, r: &mut dyn Registrar, _: &crate::RegistrationContext) {
             let chem_vat = r.block_entity_type_key("test:chem_vat");
-            r.block_entity_capability(&CHEMICALS, &chem_vat, |_, _, _, offer| {
+            r.block_entity_capability_offer(&CHEMICALS, &chem_vat, |_, _, _, offer| {
                 offer.offer(|_, at| Box::new(ChemTank(at)));
             });
         }
@@ -388,7 +388,7 @@ pub mod tests {
             CapabilityKey::new("chemical");
         let mut r = super::PartRegistrar::new("first");
         let chem_tank = r.block_entity_type_key("test:chem_tank");
-        (&mut r as &mut dyn Registrar).block_entity_capability(
+        (&mut r as &mut dyn Registrar).block_entity_capability_offer(
             &CHEMICALS,
             &chem_tank,
             |_, _, _, offer| offer.offer(|_, at| Box::new(ChemTank(at))),
@@ -396,17 +396,17 @@ pub mod tests {
         r.mod_id = "second";
         r.mod_index = 1;
         let chem_vat = r.block_entity_type_key("test:chem_vat");
-        (&mut r as &mut dyn Registrar).block_entity_capability(
+        (&mut r as &mut dyn Registrar).block_entity_capability_offer(
             &NOT_CHEMICALS,
             &chem_vat,
             |_, _, _, offer| offer.offer(|_, at| Box::new(ModTank { at, lie: None })),
         );
-        (&mut r as &mut dyn Registrar).block_entity_capability(
+        (&mut r as &mut dyn Registrar).block_entity_capability_offer(
             &CHEMICALS,
             &chem_vat,
             |_, _, _, offer| offer.offer(|_, at| Box::new(ChemTank(at))),
         );
-        (&mut r as &mut dyn Registrar).block_entity_capability(
+        (&mut r as &mut dyn Registrar).block_entity_capability_offer(
             &UNNAMESPACED,
             &chem_vat,
             |_, _, _, offer| offer.offer(|_, at| Box::new(ChemTank(at))),
@@ -603,14 +603,14 @@ pub mod tests {
         let mut r = super::PartRegistrar::new("first");
         let chest = r.block_entity_type_key("test:ordered");
         let bin = r.block_key("test:void_bin");
-        (&mut r as &mut dyn Registrar).block_entity_capability(
+        (&mut r as &mut dyn Registrar).block_entity_capability_offer(
             &SAME_ITEMS,
             &chest,
             |_, _, _, offer| offer.offer(|_, _| Box::new(Marked(1))),
         );
         r.mod_id = "second";
         r.mod_index = 1;
-        (&mut r as &mut dyn Registrar).block_capability(
+        (&mut r as &mut dyn Registrar).block_capability_offer(
             &SAME_ENERGY,
             &bin,
             move |_, _, _, _, _, offer| offer.offer(move |_, at| battery(at).unwrap()),
@@ -626,12 +626,12 @@ pub mod tests {
         let mut r = super::PartRegistrar::new("first");
         let chest = r.block_entity_type_key("test:ordered");
         let bin = r.block_key("test:void_bin");
-        (&mut r as &mut dyn Registrar).block_capability(
+        (&mut r as &mut dyn Registrar).block_capability_offer(
             &SAME_ENERGY,
             &bin,
             move |_, _, _, _, _, offer| offer.offer(move |_, at| battery(at).unwrap()),
         );
-        (&mut r as &mut dyn Registrar).block_entity_capability(
+        (&mut r as &mut dyn Registrar).block_entity_capability_offer(
             &SAME_ITEMS,
             &chest,
             |_, _, _, offer| offer.offer(|_, _| Box::new(Marked(1))),
@@ -654,20 +654,20 @@ pub mod tests {
             for _ in 0..65_535 {
                 let registrar = &mut r as &mut dyn Registrar;
                 if block_entity {
-                    registrar.block_entity_capability(&ITEMS, &entity, |_, _, _, _| {});
+                    registrar.block_entity_capability_offer(&ITEMS, &entity, |_, _, _, _| {});
                 } else {
-                    registrar.block_capability(&ITEMS, &block, |_, _, _, _, _, _| {});
+                    registrar.block_capability_offer(&ITEMS, &block, |_, _, _, _, _, _| {});
                 }
             }
             assert!(r.refused.is_empty(), "{:?}", r.refused);
             if block_entity {
-                (&mut r as &mut dyn Registrar).block_entity_capability(
+                (&mut r as &mut dyn Registrar).block_entity_capability_offer(
                     &ITEMS,
                     &entity,
                     |_, _, _, _| {},
                 );
             } else {
-                (&mut r as &mut dyn Registrar).block_capability(
+                (&mut r as &mut dyn Registrar).block_capability_offer(
                     &ITEMS,
                     &block,
                     |_, _, _, _, _, _| {},
@@ -714,7 +714,7 @@ pub mod tests {
         impl Hooks for Later {
             fn register(&self, r: &mut dyn Registrar, _: &crate::RegistrationContext) {
                 let ordered = r.block_entity_type_key("test:ordered");
-                r.block_entity_capability(&ITEMS, &ordered, |_, _, _, offer| {
+                r.block_entity_capability_offer(&ITEMS, &ordered, |_, _, _, offer| {
                     offer.offer(|_, _| Box::new(Marked(99)));
                 });
                 r.item_capability(&ITEM_ITEMS, "test:ordered_item", |_, _| {
@@ -830,11 +830,11 @@ pub mod tests {
         impl Hooks for SwitchOff {
             fn register(&self, r: &mut dyn Registrar, _: &crate::RegistrationContext) {
                 let ordered = r.block_entity_type_key("test:ordered");
-                r.block_entity_capability(&ITEMS, &ordered, |_, _, _, _| {
+                r.block_entity_capability_offer(&ITEMS, &ordered, |_, _, _, _| {
                     assert!(crate::__private::set_mod_enabled("switch", false));
                 });
                 let invoked = Arc::clone(&self.0);
-                r.block_entity_capability(&ITEMS, &ordered, move |_, _, _, _| {
+                r.block_entity_capability_offer(&ITEMS, &ordered, move |_, _, _, _| {
                     invoked.store(true, Ordering::Relaxed);
                 });
             }
@@ -844,7 +844,7 @@ pub mod tests {
         impl Hooks for Later {
             fn register(&self, r: &mut dyn Registrar, _: &crate::RegistrationContext) {
                 let ordered = r.block_entity_type_key("test:ordered");
-                r.block_entity_capability(&ITEMS, &ordered, |_, _, _, offer| {
+                r.block_entity_capability_offer(&ITEMS, &ordered, |_, _, _, offer| {
                     offer.offer(|_, _| Box::new(Marked(99)));
                 });
             }
@@ -958,7 +958,7 @@ pub mod tests {
                 let built = Arc::clone(&self.built);
                 let panics = Arc::clone(&self.panics);
                 // Panicking before_game provider must be contained, disabled, and skipped next time.
-                r.block_capability_before_game(&ITEMS, &target, move |_, pos, _, _, _, _| {
+                r.block_capability_offer_before_game(&ITEMS, &target, move |_, pos, _, _, _, _| {
                     if pos[0] == 1 {
                         panics.fetch_add(1, Ordering::Relaxed);
                         struct Payload;
@@ -971,7 +971,7 @@ pub mod tests {
                     }
                 });
                 // Sided provider: only offers on Up; builder increments counter if constructed.
-                r.block_capability(&ITEMS, &target, move |_, _, side, _, _, offer| {
+                r.block_capability_offer(&ITEMS, &target, move |_, _, side, _, _, offer| {
                     if side == Some(Direction::Up) {
                         let built = Arc::clone(&built);
                         offer.offer(move |_, _| {

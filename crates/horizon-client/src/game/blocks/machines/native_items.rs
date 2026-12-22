@@ -690,7 +690,7 @@ mod tests {
                 let lodestone = r.block_key("minecraft:lodestone");
                 let built = Arc::clone(&self.built);
                 let panics = Arc::clone(&self.panics);
-                r.block_capability_before_game(
+                r.block_capability_offer_before_game(
                     &mod_api::ITEMS,
                     &lodestone,
                     move |_, pos, _, _, _, _| {
@@ -700,7 +700,7 @@ mod tests {
                         }
                     },
                 );
-                r.block_capability(
+                r.block_capability_offer(
                     &mod_api::ITEMS,
                     &lodestone,
                     move |_, _, side, _, _, offer| {

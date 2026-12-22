@@ -5242,12 +5242,12 @@ mod tests {
                 registrar
                     .block_entity_part(&kind, Press)
                     .expect("native type");
-                registrar.block_entity_capability(&PROBE, &kind, |_, _, _, offer| {
+                registrar.block_entity_capability_offer(&PROBE, &kind, |_, _, _, offer| {
                     offer.offer(|_, _| Box::new(Marker(6300)));
                 });
                 record_key(&self.keys.shared, kind);
                 let vanilla = registrar.block_entity_type_key("minecraft:chest");
-                registrar.block_entity_capability(&PROBE, &vanilla, |_, _, _, offer| {
+                registrar.block_entity_capability_offer(&PROBE, &vanilla, |_, _, _, offer| {
                     offer.offer(|_, _| Box::new(Marker(26)));
                 });
                 record_key(&self.keys.vanilla, vanilla);

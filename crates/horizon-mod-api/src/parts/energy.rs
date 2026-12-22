@@ -171,16 +171,16 @@ pub mod tests {
             let both = r.block_entity_type_key("test:both_battery");
             for kind in [&long_battery, &both] {
                 let held = Arc::clone(&self.0);
-                r.block_entity_capability(&ENERGY_LONG, kind, move |_, _, _, offer| {
+                r.block_entity_capability_offer(&ENERGY_LONG, kind, move |_, _, _, offer| {
                     let held = Arc::clone(&held);
                     offer.offer(move |_, _| Box::new(LongBattery(held)));
                 });
             }
-            r.block_entity_capability(&ENERGY, &both, |_, _, _, offer| {
+            r.block_entity_capability_offer(&ENERGY, &both, |_, _, _, offer| {
                 offer.offer(|_, _| Box::new(EmptyEnergyHandler));
             });
             let overridden = r.block_entity_type_key("test:overridden_battery");
-            r.block_entity_capability_before_game(&ENERGY, &overridden, |_, _, _, offer| {
+            r.block_entity_capability_offer_before_game(&ENERGY, &overridden, |_, _, _, offer| {
                 offer.offer(|_, _| Box::new(EmptyEnergyHandler));
             });
             let held = Arc::clone(&self.0);

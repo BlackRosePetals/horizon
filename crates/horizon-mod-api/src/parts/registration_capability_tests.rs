@@ -337,7 +337,7 @@ mod tests {
         // The game's buffer answers ENERGY, and ENERGY_LONG through it; a 64-bit provider
         // answers ENERGY_LONG, and ENERGY through it.
         r.block_energy(&machine, Default::default());
-        r.block_capability(&crate::ENERGY_LONG, &battery, |_, _, _, _, _, _| {});
+        r.block_capability_offer(&crate::ENERGY_LONG, &battery, |_, _, _, _, _, _| {});
         r.entity_capability(&crate::ENTITY_ENERGY_LONG, "twin_reg:robot", |_, _, _| None);
         r.item_capability(&crate::ITEM_ENERGY, "twin_reg:cell", |_, _| None);
         assert!(r.is_block_capability_registered(&crate::ENERGY_LONG, &machine));

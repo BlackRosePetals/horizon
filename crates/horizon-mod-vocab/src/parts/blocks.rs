@@ -63,11 +63,52 @@ impl dyn Registrar + '_ {
     /// Answer capability `key` for block `block` with `provider`, whether or not a block entity
     /// stands there (NeoForge's `RegisterCapabilitiesEvent.registerBlock`): a trash can that voids
     /// what it is given, a machine's port block passing a pipe on to its controller. `provider`
-    /// inspects the read-only [`LevelHost`] view, position, side, block state and optional block
-    /// entity, and calls `offer.offer(|host, at| ...)` when it provides a handler. Asked in one
-    /// list with the providers of the block entity type there, as
+    /// is given the position and side asked about, the block state there and the block entity,
+    /// if any: `r.block_capability(&ITEMS, &bin, |_, _, _, _| Some(Box::new(Voids)))`. Asked
+    /// in one list with the providers of the block entity type there, as
     /// [`LevelRef::capability`](crate::LevelRef::capability) orders them.
+    ///
+    /// It runs only for a caller that takes the handler. `LevelHost::has_item_capability` does
+    /// not see it: register with [`Self::block_capability_offer`] for that.
     pub fn block_capability<T: ?Sized + 'static>(
+        &mut self,
+        key: &CapabilityKey<T>,
+        block: &crate::BlockKey,
+        provider: impl Fn(
+            &mut dyn ServerHost,
+            BlockSide,
+            crate::BlockState,
+            Option<crate::BlockEntityRef>,
+        ) -> Option<Box<T>>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        self.provide_block_capability(key.name, block, false, acquiring_block(*block, provider));
+    }
+    /// `block_capability`, asked ahead of the game's own provider.
+    pub fn block_capability_before_game<T: ?Sized + 'static>(
+        &mut self,
+        key: &CapabilityKey<T>,
+        block: &crate::BlockKey,
+        provider: impl Fn(
+            &mut dyn ServerHost,
+            BlockSide,
+            crate::BlockState,
+            Option<crate::BlockEntityRef>,
+        ) -> Option<Box<T>>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        self.provide_block_capability(key.name, block, true, acquiring_block(*block, provider));
+    }
+    /// Answer capability `key` for block `block` with `provider`, as [`Self::block_capability`]
+    /// does, for a provider that also answers
+    /// [`LevelHost::has_item_capability`](crate::LevelHost::has_item_capability): it inspects the
+    /// read-only [`LevelHost`](crate::LevelHost) view, position, side, block state and optional
+    /// block entity, and calls `offer.offer(|host, at| ...)` when it provides a handler.
+    pub fn block_capability_offer<T: ?Sized + 'static>(
         &mut self,
         key: &CapabilityKey<T>,
         block: &crate::BlockKey,
@@ -85,8 +126,8 @@ impl dyn Registrar + '_ {
         let (provider, discovery) = block_provider(*block, provider);
         self.discoverable_block_capability(key.name, block, false, provider, discovery);
     }
-    /// `block_capability`, asked ahead of the game's own provider.
-    pub fn block_capability_before_game<T: ?Sized + 'static>(
+    /// `block_capability_offer`, asked ahead of the game's own provider.
+    pub fn block_capability_offer_before_game<T: ?Sized + 'static>(
         &mut self,
         key: &CapabilityKey<T>,
         block: &crate::BlockKey,
@@ -104,6 +145,30 @@ impl dyn Registrar + '_ {
         let (provider, discovery) = block_provider(*block, provider);
         self.discoverable_block_capability(key.name, block, true, provider, discovery);
     }
+}
+
+/// A block provider that only builds handlers, as the table keeps it. A position whose block
+/// can't be read, or is no longer `block`, has no answer, as for [`BlockProviderAdapter`].
+fn acquiring_block<T: ?Sized + 'static>(
+    block: crate::BlockKey,
+    provider: impl Fn(
+        &mut dyn ServerHost,
+        BlockSide,
+        crate::BlockState,
+        Option<crate::BlockEntityRef>,
+    ) -> Option<Box<T>>
+    + Send
+    + Sync
+    + 'static,
+) -> BlockProviderOf {
+    super::block_entities::acquiring(move |host, at| {
+        if at.level.block(host, at.pos)? != block {
+            return None;
+        }
+        let state = at.level.block_state(host, at.pos)?;
+        let entity = host.block_entity(at.level, at.pos);
+        provider(host, at, state, entity)
+    })
 }
 
 struct BlockProviderAdapter<T: ?Sized + 'static, F> {
