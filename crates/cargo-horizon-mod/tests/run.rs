@@ -194,3 +194,25 @@ fn run_and_update_reject_unrecognized_arguments() {
         );
     }
 }
+
+#[test]
+#[ignore = "daily"]
+fn help_lists_the_commands_and_leaves_the_games_arguments_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cargo-horizon-mod"))
+            .arg("horizon-mod")
+            .args(args)
+            .current_dir(dir.path())
+            .output()
+            .unwrap()
+    };
+    for args in [&["--help"][..], &["-h"], &["help"], &["build", "--help"]] {
+        let output = run(args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("new <path>"), "{args:?}: {text}");
+    }
+    // After `--` it is the game's: `run` goes on, and there is no mod here.
+    assert!(!run(&["run", "--", "--help"]).status.success());
+}

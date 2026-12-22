@@ -50,6 +50,37 @@ fn is_compiler_wrapper(name: &str) -> bool {
     name.strip_suffix(".exe").unwrap_or(name).ends_with("rustc")
 }
 
+const USAGE: &str = "\
+usage: cargo horizon-mod <command>
+
+  new <path> [--name \"Name\"] [--template content|native|wasm [--horizon <build>]]
+  build [--wasm [--with <path>]...]
+  run [--game <horizon-client>] [-- <game args>]
+  check [--uses]
+  check <file> [--kind <kind>] [--key <public key> --signature <file.minisig>] [--json]
+  hooks <text> [--all]
+  fits [<file.hmod>] [--build <name>]...
+  update [--horizon <build>]
+  sdk diff <build> <build>
+  internals add <path>... [--kind <kind>]
+  internals sync [--repo <path>]
+  use-jar <path> [--take <prefix>]...
+  wasm-std <out.wasm>
+  registry build|review|check|list
+
+The modding book: https://github.com/horizon-rust/horizon/blob/main/docs/modding/src/introduction.md
+";
+
+/// Whether `args` ask for the usage: `help` as the command, or `--help` or `-h` anywhere before
+/// the arguments `run` passes to the game.
+fn asks_for_help(args: &[String]) -> bool {
+    args.first().is_some_and(|a| a == "help")
+        || args
+            .iter()
+            .take_while(|a| *a != "--")
+            .any(|a| a == "--help" || a == "-h")
+}
+
 fn main() -> ExitCode {
     if let Some(code) = dev::rustc_wrapper() {
         return code;
@@ -86,6 +117,10 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|a| a == "horizon-mod") {
         args.remove(0);
     }
+    if asks_for_help(&args) {
+        print!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
     let result = match args.first().map(String::as_str) {
         Some("new") => new(&args[1..]).and_then(|code| match code {
             Some(dir) => fetched(&dir),
@@ -108,7 +143,7 @@ fn main() -> ExitCode {
         Some("internals") => internals::run(&args[1..]),
         Some("update") => update_command(entry, &args[1..]),
         Some(command) => Err(format!("unknown cargo horizon-mod command `{command}`")),
-        _ => Err("usage: cargo horizon-mod new <path> [--name \"Name\"] [--template content|native|wasm [--horizon <build>]] | update [--horizon <build>] | internals sync [--repo <path>] | internals add <path>… [--kind <kind>] | build [--wasm] | wasm-std <out.wasm> | run [--game <horizon-client>] [-- <game args>] | check [--uses] | check <file> [--kind <kind>] [--key <public key> --signature <file.minisig>] [--json] | hooks <text> [--all] | sdk diff <build> <build> | fits [<file.hmod>] [--build <name>]… | registry build|review|check|list | use-jar <path> [--take <prefix>]...".into()),
+        _ => Err(USAGE.trim_end().into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

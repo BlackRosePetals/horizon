@@ -917,6 +917,21 @@ impl Package {
 
     /// [`Self::read`] under `rules`.
     pub fn read_with(path: &Path, rules: Rules) -> Result<Self, String> {
+        Self::read_path(path, rules, false)
+    }
+
+    /// The project folder of a wasm mod that isn't built yet, and its files: a crate with neither
+    /// `[native]` nor the `[wasm]` table and `mod.wasm` its build writes. Everything else is
+    /// checked as [`Self::read`] and [`Self::directory_files`] do.
+    pub fn read_unbuilt(
+        root: &Path,
+    ) -> Result<(Self, std::collections::BTreeMap<String, Vec<u8>>), String> {
+        let package = Self::read_path(root, Rules::Current, true)?;
+        let files = package.files_in(root, true)?;
+        Ok((package, files))
+    }
+
+    fn read_path(path: &Path, rules: Rules, unbuilt: bool) -> Result<Self, String> {
         let metadata = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
         let mut icon = None;
         let mut has_cargo = false;
@@ -980,7 +995,8 @@ impl Package {
                 return Self::read_zip_with(&mut zip, rules);
             }
         };
-        let mut package = Self::from_parts(&toml, rules, icon, has_cargo, has_source, has_wasm)?;
+        let mut package =
+            Self::from_parts(&toml, rules, icon, has_cargo, has_source, has_wasm, unbuilt)?;
         match std::fs::File::open(path.join(crate::layouts::FILE)) {
             Ok(file) => {
                 check_folder_file(path, crate::layouts::FILE)?;
@@ -1099,7 +1115,8 @@ impl Package {
             zip.by_name(MANIFEST)
                 .map_err(|e| format!("{MANIFEST}: {e}"))?,
         )?;
-        let mut package = Self::from_parts(&toml, rules, icon, has_cargo, has_source, has_wasm)?;
+        let mut package =
+            Self::from_parts(&toml, rules, icon, has_cargo, has_source, has_wasm, false)?;
         if uses && package.manifest.native.is_none() && package.manifest.wasm.is_none() {
             return Err(format!("a content mod has no code, so no {USES_FILE}"));
         }
@@ -1182,6 +1199,7 @@ impl Package {
         has_cargo: bool,
         has_source: bool,
         has_wasm: bool,
+        unbuilt: bool,
     ) -> Result<Self, String> {
         let manifest = Manifest::parse_with(text, rules)?;
         let package = Package {
@@ -1189,7 +1207,7 @@ impl Package {
             icon,
             layouts: Default::default(),
         };
-        if has_cargo != package.has_source() || has_source != has_cargo {
+        if has_cargo != (unbuilt || package.has_source()) || has_source != has_cargo {
             return Err("inconsistent code declaration ([native] or [wasm]) and source".into());
         }
         match (has_wasm, package.manifest.wasm.is_some()) {
@@ -1219,6 +1237,14 @@ impl Package {
         &self,
         root: &Path,
     ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
+        self.files_in(root, self.has_source())
+    }
+
+    fn files_in(
+        &self,
+        root: &Path,
+        source: bool,
+    ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
         let content = crate::Content::read(root, &self.manifest)?;
         let mut files = std::collections::BTreeMap::new();
         let mut reader = content.reader()?;
@@ -1241,7 +1267,7 @@ impl Package {
             wasm.check(&bytes).map_err(|e| e.to_string())?;
             files.insert(WASM.to_owned(), bytes);
         }
-        if self.has_source() {
+        if source {
             fn walk(
                 root: &Path,
                 dir: &Path,
@@ -1479,7 +1505,8 @@ pub(crate) fn check_file<R: Read>(
     Ok(())
 }
 
-fn check_folder_file(root: &Path, name: &str) -> Result<(), String> {
+/// Refuses the project folder's file `name` unless it is a regular file a package may carry.
+pub fn check_folder_file(root: &Path, name: &str) -> Result<(), String> {
     let path = root.join(name);
     let metadata = std::fs::symlink_metadata(&path).map_err(|e| format!("{name}: {e}"))?;
     let mode = if metadata.is_file() {

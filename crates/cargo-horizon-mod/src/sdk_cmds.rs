@@ -12,6 +12,7 @@ use horizon_mod_package::{
 use mod_surface::child::ChildEntry;
 use mod_surface::uses::{Change, Fit, USES_FILE, UsesTable, fits_with_game};
 use mod_surface::{Surface, leaf};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
@@ -606,8 +607,7 @@ fn report(
 /// brought it in).
 pub(crate) fn check_mod(entry: ChildEntry, show_uses: bool) -> Result<(), String> {
     let root = Path::new(".");
-    let package = Package::read(root)?;
-    let mut files = package.directory_files(root)?;
+    let (package, mut files, unbuilt) = read_project(root)?;
     // Printed now, before the reference errors, the SDK fetch and `cargo check`
     // below can return early: the warning is already computed, so it is never lost.
     for warning in crate::check::renamed_folder_warnings(files.keys().map(String::as_str)) {
@@ -623,7 +623,7 @@ pub(crate) fn check_mod(entry: ChildEntry, show_uses: bool) -> Result<(), String
     if report.has_errors() {
         return Err(report.format_errors());
     }
-    let code = package.manifest.native.is_some() || package.manifest.wasm.is_some();
+    let code = package.manifest.native.is_some() || package.manifest.wasm.is_some() || unbuilt;
     if !code {
         println!("{}: the package rules hold.", package.manifest.name);
         return Ok(());
@@ -631,7 +631,8 @@ pub(crate) fn check_mod(entry: ChildEntry, show_uses: bool) -> Result<(), String
     // The mod's `horizon-mod-api` is a path into `.horizon/sdk/`: fetch it before Cargo looks.
     let sdk = ensure_sdk(root)?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    for target in [None, Some("wasm32-unknown-unknown")] {
+    crate::wasm::add_target(root);
+    for target in [None, Some(crate::wasm::TARGET)] {
         let mut command = Command::new(&cargo);
         command.arg("check").current_dir(root);
         if let Some(target) = target {
@@ -678,7 +679,31 @@ pub(crate) fn check_mod(entry: ChildEntry, show_uses: bool) -> Result<(), String
     ) {
         eprintln!("{hint}");
     }
+    if unbuilt {
+        println!("Not built yet: `cargo horizon-mod build --wasm` makes its mod.wasm.");
+    }
     uses.map(|_| ())
+}
+
+/// The mod at `root` and its files under the package rules, and whether it is a wasm mod that
+/// `build --wasm` hasn't built yet: a crate that pins an SDK in its `Cargo.toml`, with neither
+/// `[native]` nor the `[wasm]` table that build writes. Only that table and `mod.wasm` may be
+/// missing then.
+fn read_project(root: &Path) -> Result<(Package, BTreeMap<String, Vec<u8>>, bool), String> {
+    manifest::check_folder_file(root, MANIFEST)?;
+    let manifest = Manifest::read_file(&root.join(MANIFEST))?;
+    let unbuilt = manifest.native.is_none()
+        && manifest.wasm.is_none()
+        && std::fs::symlink_metadata(root.join("Cargo.toml"))
+            .is_ok_and(|m| m.is_file() && m.len() <= manifest::MAX_SOURCE_BYTES)
+        && crate::sdk_fetch::pin(root).is_ok();
+    if unbuilt {
+        let (package, files) = Package::read_unbuilt(root)?;
+        return Ok((package, files, true));
+    }
+    let package = Package::read(root)?;
+    let files = package.directory_files(root)?;
+    Ok((package, files, false))
 }
 
 #[cfg(test)]
@@ -723,6 +748,48 @@ mod tests {
             vec![],
             vec![],
         )
+    }
+
+    #[test]
+    fn an_unbuilt_wasm_mod_may_lack_only_its_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        write(
+            MANIFEST,
+            "id='m'\nname='M'\nversion='0.1.0'\napi='0.2'\ncapabilities=['registries']\n",
+        );
+        assert!(!read_project(root).unwrap().2, "a content mod");
+        write(
+            "Cargo.toml",
+            "[package]\nname='m'\n[package.metadata.horizon]\nsdk='0123456789abcdef0123456789abcdef01234567'\n",
+        );
+        std::fs::create_dir(root.join("src")).unwrap();
+        write("src/lib.rs", "");
+        let (_, files, unbuilt) = read_project(root).unwrap();
+        assert!(unbuilt && files.contains_key("src/lib.rs"));
+        for (name, error) in [
+            ("icon.png", "icon.png"),
+            ("mod.wasm", "wasm"),
+            ("horizon-mixin.toml", "horizon-mixin.toml"),
+            ("stray.rs", "stray.rs"),
+        ] {
+            write(name, "not one");
+            let refused = read_project(root).map(|_| ()).expect_err(name);
+            assert!(refused.contains(error), "{name}: {refused}");
+            std::fs::remove_file(root.join(name)).unwrap();
+        }
+        std::fs::remove_dir_all(root.join("src")).unwrap();
+        assert!(read_project(root).is_err(), "a crate without src/");
+        // Refused by its type, unread: this one's text isn't even a manifest.
+        #[cfg(unix)]
+        {
+            write("elsewhere", "not one");
+            std::fs::remove_file(root.join(MANIFEST)).unwrap();
+            std::os::unix::fs::symlink("elsewhere", root.join(MANIFEST)).unwrap();
+            let refused = read_project(root).map(|_| ()).unwrap_err();
+            assert!(refused.contains("type"), "{refused}");
+        }
     }
 
     #[test]

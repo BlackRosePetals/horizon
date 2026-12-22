@@ -101,8 +101,8 @@ computed once at load; they are not per-tick work.
 cargo horizon-mod build --wasm
 ```
 
-The command builds your crate with the pinned Rust toolchain (installed through rustup the first time, with
-`rust-src`), writes `mod.wasm` beside `horizon-mod.toml`, records it in a `[wasm]` section, and
+The command builds your crate with the pinned Rust toolchain (rustup installs it, or the `rust-src` and wasm target
+it lacks, the first time), writes `mod.wasm` beside `horizon-mod.toml`, records it in a `[wasm]` section, and
 packs `target/horizon-mod/<id>.hmod`. Let the tool write `[wasm]`; do not edit it by hand:
 
 ```toml

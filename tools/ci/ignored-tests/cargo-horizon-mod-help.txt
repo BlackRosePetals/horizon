@@ -1,0 +1,2 @@
+# `cargo horizon-mod --help`, a child-process integration test.
+cargo-horizon-mod help_lists_the_commands_and_leaves_the_games_arguments_alone test:run daily child-process
