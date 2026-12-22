@@ -2099,6 +2099,19 @@ mod tests {
         })
     }
 
+    fn initial_replay(
+        fixture: &crate::test_fixtures::Vanilla,
+        start: Vec3,
+    ) -> (PlayerMotion, PlayerMotion, Record, Replay) {
+        let mut client = PlayerMotion::new(&fixture.motion, start).unwrap();
+        client.client_side = true;
+        let server = PlayerMotion::new(&fixture.motion, start).unwrap();
+        let mut record = Record::default();
+        record.teleported([start.x, start.y, start.z], false);
+        let replay = Replay::new(&server, &record.take_restart().unwrap());
+        (client, server, record, replay)
+    }
+
     /// A knockback the server sent after a teleport and before it heard the client accept it (an
     /// explosion right after a setback or a `/home`): the client takes the teleport first, then the
     /// knockback, and flies from where the teleport put it. The replay does the same.
@@ -2109,12 +2122,7 @@ mod tests {
         };
         let mut scene = floor(fixture);
         let start = Vec3::new(20.5, 5.0, 12.5);
-        let mut client = PlayerMotion::new(&fixture.motion, start).unwrap();
-        client.client_side = true;
-        let server = PlayerMotion::new(&fixture.motion, start).unwrap();
-        let mut record = Record::default();
-        record.teleported([start.x, start.y, start.z], false);
-        let mut replay = Replay::new(&server, &record.take_restart().unwrap());
+        let (mut client, server, mut record, mut replay) = initial_replay(fixture, start);
         let (to, knockback) = (Vec3::new(20.5, 5.0, 30.5), [0.9, 0.5, -0.4]);
         let mut highest = 0.0_f64;
         for tick in 0..30u64 {
@@ -2178,12 +2186,7 @@ mod tests {
         for given in 8..22u64 {
             let mut scene = floor(fixture);
             let start = Vec3::new(20.5, 5.0, 12.5);
-            let mut client = PlayerMotion::new(&fixture.motion, start).unwrap();
-            client.client_side = true;
-            let mut server = PlayerMotion::new(&fixture.motion, start).unwrap();
-            let mut record = Record::default();
-            record.teleported([start.x, start.y, start.z], false);
-            let mut replay = Replay::new(&server, &record.take_restart().unwrap());
+            let (mut client, mut server, mut record, mut replay) = initial_replay(fixture, start);
             for tick in 0..40u64 {
                 for (at, boost) in [(given, Some(1)), (given + 2, None)] {
                     if tick == at {
@@ -2307,12 +2310,7 @@ mod tests {
         start: Vec3,
         teleport: impl Fn(u64, &PlayerMotion) -> Option<(Vec3, Option<[f64; 3]>)>,
     ) -> Vec<(Over, PlayerMotion)> {
-        let mut client = PlayerMotion::new(&fixture.motion, start).unwrap();
-        client.client_side = true;
-        let server = PlayerMotion::new(&fixture.motion, start).unwrap();
-        let mut record = Record::default();
-        record.teleported([start.x, start.y, start.z], false);
-        let mut replay = Replay::new(&server, &record.take_restart().unwrap());
+        let (mut client, server, mut record, mut replay) = initial_replay(fixture, start);
         let mut ticks = Vec::new();
         for tick in 0..60u64 {
             let teleport = teleport(tick, &client);
@@ -2418,12 +2416,7 @@ mod tests {
         };
         let mut scene = floor(fixture);
         let start = Vec3::new(20.5, 5.0, 12.5);
-        let mut client = PlayerMotion::new(&fixture.motion, start).unwrap();
-        client.client_side = true;
-        let server = PlayerMotion::new(&fixture.motion, start).unwrap();
-        let mut record = Record::default();
-        record.teleported([start.x, start.y, start.z], false);
-        let mut replay = Replay::new(&server, &record.take_restart().unwrap());
+        let (mut client, server, mut record, mut replay) = initial_replay(fixture, start);
         let (mut teleported, mut waited, mut highest) = (false, 0, 0.0_f64);
         for tick in 0..90u64 {
             // Forward, and from the stall on the jump key too.
@@ -2494,12 +2487,7 @@ mod tests {
         };
         let mut scene = floor(fixture);
         let start = Vec3::new(20.5, 5.0, 12.5);
-        let mut client = PlayerMotion::new(&fixture.motion, start).unwrap();
-        client.client_side = true;
-        let server = PlayerMotion::new(&fixture.motion, start).unwrap();
-        let mut record = Record::default();
-        record.teleported([start.x, start.y, start.z], false);
-        let mut replay = Replay::new(&server, &record.take_restart().unwrap());
+        let (mut client, server, mut record, mut replay) = initial_replay(fixture, start);
         let knockback = [0.9, 0.5, -0.4];
         let mut highest = 0.0_f64;
         for tick in 0..90u64 {
