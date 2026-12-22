@@ -943,7 +943,7 @@ fn base_with_modifiers(m: &Mob, a: Attr) -> f64 {
 }
 /// `AttributeInstance.setBaseValue`.
 pub fn set_base(m: &mut Mob, a: Attr, v: f64) {
-    let s = m.extra.attributes.get_or_insert_with(Box::default);
+    let s = m.extra.attributes.get_or_insert_default();
     match s.bases.iter_mut().find(|(x, _)| *x == a) {
         Some(b) => b.1 = v,
         None => s.bases.push((a, v)),
@@ -983,7 +983,7 @@ pub fn add_modifier(
     op: Op,
 ) {
     let id = id.into();
-    let s = m.extra.attributes.get_or_insert_with(Box::default);
+    let s = m.extra.attributes.get_or_insert_default();
     let new = Modifier {
         attr: a,
         id: id.clone(),
@@ -1007,7 +1007,7 @@ pub fn has_transient_modifier(m: &Mob, a: Attr, id: &str) -> bool {
 /// `addOrUpdateTransientModifier` for a mod: the modifier counts in the value
 /// and is synced, but is not saved.
 pub fn add_transient_modifier(m: &mut Mob, a: Attr, id: &str, amount: f64, op: Op) {
-    let s = m.extra.attributes.get_or_insert_with(Box::default);
+    let s = m.extra.attributes.get_or_insert_default();
     s.transient.retain(|x| x.attr != a || x.id != id);
     s.transient.push(Modifier {
         attr: a,
@@ -1144,7 +1144,7 @@ fn clamp_health(m: &mut Mob) {
 pub fn mark_max_absorption_dirty(m: &mut Mob) {
     m.extra
         .attributes
-        .get_or_insert_with(Box::default)
+        .get_or_insert_default()
         .max_absorption_dirty = true;
 }
 /// `LivingEntity.refreshDirtyAttributes`, near the end of `LivingEntity.tick`:
