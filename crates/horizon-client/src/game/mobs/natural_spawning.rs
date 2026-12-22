@@ -1892,12 +1892,25 @@ impl<'a> Game<'a> {
         });
         mobs.chain(general).collect()
     }
+    /// Whether `createState` counts an entity in chunk (`cx`, `cz`): a resident one. Vanilla's
+    /// view distance ends at 32, so past it a chunk also needs the `FULL` loading level the
+    /// level's tickets give (they stop at 32 too): the farther chunks kept for Horizon's longer
+    /// render distance would fill the caps with mobs vanilla has unloaded (#19955).
+    fn spawn_counted_chunk(&self) -> impl Fn(i32, i32) -> bool + '_ {
+        let extended = self.settings.render_distance > 32;
+        move |cx, cz| {
+            self.world.chunks.contains_key(&(cx, cz))
+                && (!extended
+                    || self.tickets.loading_level(cx, cz) <= horizon_client::ticket_levels::FULL)
+        }
+    }
     /// The per-category counts `NaturalSpawner.createState` records in
     /// `lastSpawnState`, without building `GameLevel`, `PotentialCalculator`,
     /// or `LocalMobCapCalculator`. Used when `spawn_mobs` is off and no spawn
     /// attempts will read the full `SpawnState`.
     fn natural_category_counts(&self) -> [i32; 8] {
         let mut counts = [0i32; 8];
+        let counted_chunk = self.spawn_counted_chunk();
         for m in &self.mobs {
             if m.persistent || horizon_client::mobs::ai::requires_custom_persistence(m) {
                 continue;
@@ -1908,7 +1921,7 @@ impl<'a> Game<'a> {
             }
             let cx = (m.position.x.floor() as i32) >> 4;
             let cz = (m.position.z.floor() as i32) >> 4;
-            if self.world.chunks.contains_key(&(cx, cz)) {
+            if counted_chunk(cx, cz) {
                 counts[category as usize] += 1;
             }
         }
@@ -1927,7 +1940,7 @@ impl<'a> Game<'a> {
             }
             let cx = (row.position.x.floor() as i32) >> 4;
             let cz = (row.position.z.floor() as i32) >> 4;
-            if self.world.chunks.contains_key(&(cx, cz)) {
+            if counted_chunk(cx, cz) {
                 counts[category as usize] += 1;
             }
         }
@@ -1943,10 +1956,9 @@ impl<'a> Game<'a> {
         buffers: SpawnBuffers,
         counted: &[Counted],
     ) -> SpawnState {
-        SpawnState::new_in(level, spawnable, players, buffers, counted, |cx, cz| {
-            self.world.chunks.contains_key(&(cx, cz))
-        })
-        .with_limits(self.spawn_policy(self.dim.key()).limits)
+        let chunk = self.spawn_counted_chunk();
+        SpawnState::new_in(level, spawnable, players, buffers, counted, chunk)
+            .with_limits(self.spawn_policy(self.dim.key()).limits)
     }
     /// The categories a pass over the level in place tries: none with the
     /// `spawn_mobs` rule off, else `getFilteredSpawningCategories` with the
@@ -2520,6 +2532,47 @@ mod tests {
                 game.world.random.next_long(),
                 LegacyRandom::new(12345).next_long()
             );
+        });
+    }
+
+    /// Past view distance 32 the monsters in chunks only the render distance keeps resident are
+    /// not counted; those within 34 chunks (vanilla's `FULL` square at 32) still are.
+    #[test]
+    #[ignore = "daily"]
+    fn far_monsters_past_vanillas_view_distance_leave_the_cap_open() {
+        use horizon_client::{chunk::Chunk, motion::PlayerMotion};
+        use std::sync::Arc;
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            for x in [0, 34, 35] {
+                game.world
+                    .chunks
+                    .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
+            }
+            game.settings.render_distance = 128;
+            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)).unwrap());
+            game.update_chunk_tickets();
+            let monsters = |game: &mut Game<'_>, chunk_x: i32| {
+                game.mobs.clear();
+                let kind = game.res.mob_types().get("minecraft:zombie").unwrap().clone();
+                let at = Vec3::new(f64::from(chunk_x * 16) + 8.5, 64.0, 8.5);
+                game.mobs
+                    .extend((0..71).map(|id| Mob::new(id, kind.clone(), at, 0.0)));
+                let level = game.natural_level();
+                let counted = game.natural_counted();
+                let player = vec![SpawnPlayer {
+                    position: [8.5, 64.0, 8.5],
+                    spectator: false,
+                }];
+                let state =
+                    game.natural_spawn_state(&level, 289, player, Default::default(), &counted);
+                let can = state.can_spawn_global(Category::Monster);
+                assert_eq!(state.counts().1, game.natural_category_counts());
+                can
+            };
+            assert!(monsters(game, 35));
+            assert!(!monsters(game, 34));
+            game.settings.render_distance = 32;
+            assert!(!monsters(game, 35));
         });
     }
 
