@@ -6303,10 +6303,6 @@ pub use horizon_client_core::uuid::{uuid_from_text, uuid_text};
 /// macOS): a pack of mobs generated together all had the same UUID, and a
 /// vanilla client keeps only one entity per UUID (the rest never moved).
 pub fn random_uuid() -> [i32; 4] {
-    use std::sync::{
-        OnceLock,
-        atomic::{AtomicU64, Ordering},
-    };
     static NEXT: OnceLock<AtomicU64> = OnceLock::new();
     let next = NEXT.get_or_init(|| {
         let t = std::time::SystemTime::now()
