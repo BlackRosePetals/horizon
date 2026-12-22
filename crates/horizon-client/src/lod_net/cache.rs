@@ -141,6 +141,15 @@ impl TileCache {
         }
     }
 
+    /// Drop cached tiles and release the saved-change handle for `name` (before
+    /// its level is reset or removed on disk).
+    pub fn drop_level(&mut self, name: &str) {
+        if let Some(at) = self.levels.iter().position(|l| l.name == name) {
+            self.forget(at as u32);
+            self.levels[at].save = None;
+        }
+    }
+
     fn forget(&mut self, level: u32) {
         let gone: Vec<Key> = self
             .tiles

@@ -162,6 +162,11 @@ impl Flags {
     pub(super) fn request_stop(&self) {
         self.stop.store(true, Ordering::Release);
         self.export_ticks.interrupt();
+        let _ack = self
+            .lod_evict_ack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.lod_evict_done.notify_all();
     }
 }
 
@@ -319,5 +324,30 @@ pub(super) mod tests {
             assert!(!next.completed(target));
             assert!(server.flags.export_ticks.active().is_none());
         });
+    }
+
+    #[test]
+    fn client_lod_eviction_waits_for_window_ack_and_wakes_on_stop() {
+        let flags = Arc::new(Flags::default());
+        assert!(!flags.evict_client_lod(Duration::from_millis(5)));
+
+        let cleared = Arc::new(AtomicBool::new(false));
+        let waiter_flags = Arc::clone(&flags);
+        let waiter = thread::spawn(move || waiter_flags.evict_client_lod(Duration::from_secs(2)));
+        while flags.lod_evict_epoch.load(Ordering::Acquire) < 2 {
+            thread::yield_now();
+        }
+        flags.service_lod_eviction(|| cleared.store(true, Ordering::Release));
+        assert!(waiter.join().unwrap());
+        assert!(cleared.load(Ordering::Acquire));
+
+        let stop_flags = Arc::clone(&flags);
+        let stop_waiter =
+            thread::spawn(move || stop_flags.evict_client_lod(Duration::from_secs(5)));
+        while flags.lod_evict_epoch.load(Ordering::Acquire) < 3 {
+            thread::yield_now();
+        }
+        flags.request_stop();
+        assert!(!stop_waiter.join().unwrap());
     }
 }

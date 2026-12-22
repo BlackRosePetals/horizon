@@ -486,9 +486,10 @@ pub(super) struct RegionState {
 /// Drop a `Send + 'static` value (such as a retired `Streaming` whose `Registration::drop` waits
 /// for in-flight generation jobs, or an excess spare `Game`) on a single background reaper thread
 /// so the server tick thread never blocks on teardown.
+static REAPER: std::sync::OnceLock<std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>> =
+    std::sync::OnceLock::new();
+
 fn drop_off_thread<T: Send + 'static>(value: T) {
-    static REAPER: std::sync::OnceLock<std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>> =
-        std::sync::OnceLock::new();
     let tx = REAPER.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
         let _ = std::thread::Builder::new()
@@ -502,6 +503,22 @@ fn drop_off_thread<T: Send + 'static>(value: T) {
     });
     if let Err(err) = tx.send(Box::new(move || drop(value))) {
         (err.0)();
+    }
+}
+
+/// Wait until every value previously queued on [`drop_off_thread`] has finished dropping.
+pub(in crate::game) fn drain_reaper() {
+    let Some(tx) = REAPER.get() else {
+        return;
+    };
+    let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(0);
+    if tx
+        .send(Box::new(move || {
+            let _ = done_tx.send(());
+        }))
+        .is_ok()
+    {
+        let _ = done_rx.recv();
     }
 }
 
@@ -652,6 +669,25 @@ impl Spares {
     }
     fn len(&self) -> usize {
         self.lock().len()
+    }
+    /// Synchronously drop any pooled spare game whose level or save folder matches `dims`/`roots`
+    /// so no spare retains an open `SaveDir` / native store across a terrain reset.
+    pub(super) fn drop_for_dims(&self, dims: &[Dim], roots: &[std::path::PathBuf]) {
+        let drop_now: Vec<Box<Game<'static>>> = {
+            let mut games = self.lock();
+            let mut keep = Vec::with_capacity(games.len());
+            let mut remove = Vec::new();
+            for game in games.drain(..) {
+                if dims.contains(&game.dim) || roots.iter().any(|root| root == &game.save.root) {
+                    remove.push(game);
+                } else {
+                    keep.push(game);
+                }
+            }
+            *games = keep;
+            remove
+        };
+        drop(drop_now);
     }
 }
 
@@ -2919,6 +2955,37 @@ impl Game<'_> {
         if self.dim != home {
             let _ = self.enter_level(home);
         }
+    }
+
+    /// Land any resident regions belonging to `dims` back into their levels, leaving other
+    /// dimensions' resident regions untouched.
+    pub(in crate::game) fn land_regions_for_dims(&mut self, dims: &[Dim]) {
+        let home = self.dim;
+        for &dim in dims {
+            if !self.regions.resident.contains_key(&dim) {
+                continue;
+            }
+            if dim != self.dim && self.enter_level(dim).is_err() {
+                continue;
+            }
+            if let Some(set) = self.regions.resident.remove(&dim) {
+                self.land_resident_set(set);
+            }
+        }
+        if self.dim != home {
+            let _ = self.enter_level(home);
+        }
+    }
+
+    /// Release pooled spare games and off-thread reaper teardowns that may still retain
+    /// `SaveDir` handles for `dims` before their terrain folders are removed.
+    pub(in crate::game) fn release_region_stores_for_dims(&mut self, dims: &[Dim]) {
+        let roots: Vec<std::path::PathBuf> = dims
+            .iter()
+            .map(|dim| horizon_client::save::dimension_dir(&self.world_root, dim.id()))
+            .collect();
+        self.regions.spares.drop_for_dims(dims, &roots);
+        drain_reaper();
     }
 
     /// The stop's part of every resident region, with none brought home: each region's game is taken while it rests
@@ -9165,5 +9232,20 @@ pub(super) mod tests {
                 );
             });
         });
+    }
+
+    #[test]
+    fn drain_reaper_waits_for_queued_off_thread_drops() {
+        struct DropSignal(Arc<AtomicBool>);
+        impl Drop for DropSignal {
+            fn drop(&mut self) {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let dropped = Arc::new(AtomicBool::new(false));
+        drop_off_thread(DropSignal(Arc::clone(&dropped)));
+        drain_reaper();
+        assert!(dropped.load(Ordering::Acquire));
     }
 }

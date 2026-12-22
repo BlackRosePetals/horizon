@@ -373,10 +373,10 @@ impl Seat {
         };
         // Replies waiting for room may have it now.
         self.drain(&mut player, &service);
-        drop(player);
         if let Some(job) = job {
             service.push(job, now);
         }
+        drop(player);
         Handled::Ok
     }
 
@@ -533,6 +533,8 @@ pub struct Service {
     threads: Vec<thread::JoinHandle<()>>,
     /// How many threads may sample now (the brake, once a second: [`Service::brake`]).
     throttle: Throttle,
+    /// Serializes [`Service::drop_levels`] evictions across workers.
+    evict_lock: Mutex<()>,
 }
 /// A tile admitted, waiting for a sampling thread.
 pub struct Job {
@@ -581,6 +583,59 @@ impl Service {
             shared,
             threads,
             throttle: Throttle::new(workers),
+            evict_lock: Mutex::new(()),
+        }
+    }
+    /// Drop queued tiles, cached tiles, and worker samplers for `levels`, waiting until every
+    /// worker thread (including any held by the brake) has released its handles to those levels.
+    pub fn drop_levels(&self, levels: &[&str]) {
+        if levels.is_empty() {
+            return;
+        }
+        let _evict = lock(&self.evict_lock);
+        let mut dropped = Vec::new();
+        let target_epoch = {
+            let mut queue = lock(&self.shared.queue);
+            if queue.stop {
+                return;
+            }
+            for (_, jobs) in &mut queue.players {
+                let mut kept = VecDeque::with_capacity(jobs.len());
+                for (job, queued) in jobs.drain(..) {
+                    if levels.contains(&job.level.as_str()) {
+                        dropped.push((job, queued));
+                    } else {
+                        kept.push_back((job, queued));
+                    }
+                }
+                *jobs = kept;
+            }
+            queue.players.retain(|(_, jobs)| !jobs.is_empty());
+            queue.evict_levels = levels.iter().map(|s| (*s).to_owned()).collect();
+            queue.evict_acks = 0;
+            queue.evict_epoch += 1;
+            queue.evict_epoch
+        };
+        if !dropped.is_empty() {
+            self.shared.refuse(dropped);
+        }
+        self.shared.wake.notify_all();
+        self.shared.parked.notify_all();
+        let mut queue = lock(&self.shared.queue);
+        while !queue.stop
+            && queue.evict_epoch == target_epoch
+            && queue.evict_acks < self.shared.workers
+        {
+            queue = self
+                .shared
+                .evicted
+                .wait(queue)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(queue);
+        let mut tiles = lock(&self.shared.tiles);
+        for level in levels {
+            tiles.drop_level(level);
         }
     }
     /// Once a second, with the server's average tick in milliseconds: the brake says how many
@@ -613,6 +668,7 @@ impl Drop for Service {
         lock(&self.shared.queue).stop = true;
         self.shared.wake.notify_all();
         self.shared.parked.notify_all();
+        self.shared.evicted.notify_all();
         for thread in self.threads.drain(..) {
             let _ = thread.join();
         }
@@ -632,6 +688,8 @@ struct WorkerShared {
     wake: Condvar,
     /// Threads that may not sample now wait here, for the brake to let more work or the service to stop.
     parked: Condvar,
+    /// Notified when every worker thread has acknowledged a `drop_levels` eviction.
+    evicted: Condvar,
     /// How many threads may take a tile: thread `n` does when `n < allowed`, so the same few
     /// threads work (and keep their samplers) while the brake holds the rest.
     allowed: AtomicUsize,
@@ -653,6 +711,9 @@ struct Queue {
     /// queue's lock, the one `wake` is waited on with, so a player blocked
     /// between an idle thread's check and its wait is not missed.
     blocked: Vec<Weak<Seat>>,
+    evict_epoch: u64,
+    evict_levels: Vec<String>,
+    evict_acks: usize,
     stop: bool,
 }
 /// A tile as the cache keeps it: its level under one source, and what the
@@ -687,6 +748,7 @@ impl WorkerShared {
             queue: Mutex::default(),
             wake: Condvar::new(),
             parked: Condvar::new(),
+            evicted: Condvar::new(),
             allowed: AtomicUsize::new(workers),
             tiles: Mutex::new(TileCache::new(super::caches().memory)),
             worked: Mutex::default(),
@@ -715,7 +777,10 @@ impl WorkerShared {
         // the same.
         let mut samplers: HashMap<String, (Arc<dyn LodSource>, Box<dyn LodSampler>)> =
             HashMap::new();
-        while let Some((job, queued, key)) = self.take(n, Instant::now()) {
+        let mut seen_evict = 0;
+        while let Some((job, queued, key)) =
+            self.take(n, Instant::now(), &mut samplers, &mut seen_evict)
+        {
             let taken = Instant::now();
             let r = job.request;
             // Bound before the `if let`, so the cache lock is released before
@@ -804,7 +869,13 @@ impl WorkerShared {
     /// Thread `n` takes none while the brake allows `n` threads or fewer: it waits
     /// (thread 0 too, but it goes on retrying the connections with a backlog). `now` judges how
     /// long the queued tiles have waited (see [`Self::pick`]).
-    fn take(&self, n: usize, now: Instant) -> Option<(Job, Instant, TileKey)> {
+    fn take(
+        &self,
+        n: usize,
+        now: Instant,
+        samplers: &mut HashMap<String, (Arc<dyn LodSource>, Box<dyn LodSampler>)>,
+        seen_evict: &mut u64,
+    ) -> Option<(Job, Instant, TileKey)> {
         let mut queue = lock(&self.queue);
         // When the blocked players are next retried: set on first finding
         // them, kept across wakeups (a pushed job must not put it off).
@@ -812,6 +883,23 @@ impl WorkerShared {
         loop {
             if queue.stop {
                 return None;
+            }
+            if queue.evict_epoch != *seen_evict {
+                let epoch = queue.evict_epoch;
+                let levels = queue.evict_levels.clone();
+                drop(queue);
+                for level in &levels {
+                    samplers.remove(level);
+                }
+                *seen_evict = epoch;
+                queue = lock(&self.queue);
+                if queue.evict_epoch == epoch {
+                    queue.evict_acks += 1;
+                    if queue.evict_acks >= self.workers {
+                        self.evicted.notify_all();
+                    }
+                }
+                continue;
             }
             let may_sample = n < self.allowed.load(Ordering::Relaxed);
             if !may_sample && n > 0 {

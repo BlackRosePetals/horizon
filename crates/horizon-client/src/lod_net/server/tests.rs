@@ -568,9 +568,13 @@ fn each_thread_takes_the_next_players_next_tile() {
     for (conn, x) in [(1, 0), (1, 16), (1, 32), (2, 48), (3, 64)] {
         shared.push(job(&seats[conn - 1], 0, x, &source), now);
     }
+    let mut samplers = HashMap::new();
+    let mut seen_evict = 0;
     let order: Vec<(u32, i32)> = (0..5)
         .map(|_| {
-            let (job, _, _) = shared.take(0, now).expect("a job");
+            let (job, _, _) = shared
+                .take(0, now, &mut samplers, &mut seen_evict)
+                .expect("a job");
             (job.seat.conn, job.request.x)
         })
         .collect();
@@ -580,9 +584,13 @@ fn each_thread_takes_the_next_players_next_tile() {
 /// The x of the next `count` tiles thread 0 takes (at `now`, the instant they were queued
 /// at), each finished (refused) as it is taken.
 fn takes(shared: &WorkerShared, count: usize, now: Instant) -> Vec<i32> {
+    let mut samplers = HashMap::new();
+    let mut seen_evict = 0;
     (0..count)
         .map(|_| {
-            let (job, queued, key) = shared.take(0, now).expect("a job");
+            let (job, queued, key) = shared
+                .take(0, now, &mut samplers, &mut seen_evict)
+                .expect("a job");
             let x = job.request.x;
             shared.finish(key, &encode_tile(None, &[]), job, queued);
             x
@@ -1017,4 +1025,41 @@ fn a_player_who_left_is_not_sampled_for() {
     assert_eq!(columns.load(Ordering::Relaxed), 2 * SIDE * SIDE);
     assert_eq!(tap_b.count(), 0);
     assert!(lock(&service.shared.queue).players.is_empty());
+}
+
+#[test]
+fn drop_levels_releases_worker_samplers_and_tile_cache_saves() {
+    let dir = std::env::temp_dir().join(format!("horizon-lod-drop-levels-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let save = Arc::new(crate::save::SaveDir::new(
+        dir.join("dimensions/minecraft/overworld"),
+        crate::save::LevelShape::OVERWORLD,
+    ));
+    let (_, source) = counted();
+    let (_, other_source) = counted();
+    let service = Service::with_workers(64, Vec::new(), 2);
+    let tap = Arc::new(Tap::default());
+    let player_seat = service.front().seat(1, tap.clone());
+    player_seat.settle(
+        [0.0; 3],
+        OVERWORLD,
+        Some(source.clone()),
+        Some(save.clone()),
+    );
+    player_seat.request(&request(1, 0), Instant::now());
+    player_seat.request(&request(2, 16), Instant::now());
+    wait_for("tiles sampled", || tap.count() == 2);
+    // Park worker 1 under the brake so eviction must wake both active and parked threads.
+    service.shared.set_allowed(1);
+    player_seat.unsettle();
+    player_seat.settle([0.0; 3], NETHER, Some(other_source), None);
+
+    assert!(
+        Arc::strong_count(&source) > 1 || Arc::strong_count(&save) > 1,
+        "workers or tile cache hold the overworld handles before eviction"
+    );
+    service.drop_levels(&[OVERWORLD]);
+    assert_eq!(Arc::strong_count(&source), 1);
+    assert_eq!(Arc::strong_count(&save), 1);
+    let _ = std::fs::remove_dir_all(&dir);
 }

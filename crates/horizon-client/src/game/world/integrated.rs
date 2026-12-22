@@ -31,8 +31,8 @@ use horizon_protocol::{crypto::offline_uuid, text::translatable};
 use std::{
     net::TcpListener,
     sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicU32, Ordering},
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicU32, AtomicU64, Ordering},
         mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel, sync_channel},
     },
     thread::JoinHandle,
@@ -136,6 +136,12 @@ struct Flags {
     /// included: the window lists its station menus by them, as the server
     /// takes the owner's buttons by them (`stonecutter_table`).
     stations: Mutex<Option<Arc<horizon_client::stations::StationData>>>,
+    /// Epoch bumped by the server thread when the window must drop its far-terrain
+    /// `Lod` and pending `LodRequest` (e.g. before removing vanilla native stores during
+    /// `reset_vanilla`), plus the acknowledgement state the window signals once cleared.
+    lod_evict_epoch: AtomicU64,
+    lod_evict_ack: Mutex<u64>,
+    lod_evict_done: Condvar,
 }
 
 impl Flags {
@@ -171,6 +177,57 @@ impl Flags {
             std::thread::sleep(left.min(Duration::from_millis(10)));
         }
         true
+    }
+
+    /// Ask the window thread to drop its far-terrain `Lod` and pending `LodRequest`,
+    /// waiting up to `timeout` (or until `stop` is requested) for it to acknowledge.
+    pub(super) fn evict_client_lod(&self, timeout: Duration) -> bool {
+        let target = self.lod_evict_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        let deadline = Instant::now() + timeout;
+        let mut ack = self
+            .lod_evict_ack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while *ack < target && !self.stop.load(Ordering::Acquire) {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                return false;
+            };
+            let (guard, result) = self
+                .lod_evict_done
+                .wait_timeout(ack, remaining)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            ack = guard;
+            if result.timed_out() && *ack < target {
+                return false;
+            }
+        }
+        *ack >= target
+    }
+
+    /// Run `clear` on the window thread if the server thread bumped `lod_evict_epoch`
+    /// since the last acknowledgement, then wake the waiting server thread.
+    #[cfg(test)]
+    pub(super) fn service_lod_eviction(&self, clear: impl FnOnce()) {
+        let target = self.lod_evict_epoch.load(Ordering::Acquire);
+        if target == 0 {
+            return;
+        }
+        let already = *self
+            .lod_evict_ack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if already >= target {
+            return;
+        }
+        clear();
+        let mut ack = self
+            .lod_evict_ack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *ack < target {
+            *ack = target;
+        }
+        self.lod_evict_done.notify_all();
     }
 }
 
@@ -244,6 +301,34 @@ pub(super) struct Integrated {
     pub rule_registry: Arc<horizon_client::gamerules::RuleRegistry>,
 }
 impl Integrated {
+    /// If the server thread bumped `lod_evict_epoch` since the last acknowledgement,
+    /// returns the target epoch for the window to clear and acknowledge.
+    pub(super) fn pending_lod_eviction(&self) -> Option<u64> {
+        let target = self.flags.lod_evict_epoch.load(Ordering::Acquire);
+        if target == 0 {
+            return None;
+        }
+        let already = *self
+            .flags
+            .lod_evict_ack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (already < target).then_some(target)
+    }
+
+    /// Acknowledge a far-terrain eviction epoch after `Game::clear_lod` has finished.
+    pub(super) fn ack_lod_eviction(&self, target: u64) {
+        let mut ack = self
+            .flags
+            .lod_evict_ack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *ack < target {
+            *ack = target;
+        }
+        self.flags.lod_evict_done.notify_all();
+    }
+
     pub(super) fn poll_lod_source(
         &self,
         dim: Dim,
@@ -510,6 +595,12 @@ impl Serving {
     /// The window reads this as `MinecraftServer.isCurrentlySaving`.
     pub(super) fn set_saving(&self, saving: bool) {
         self.flags.saving.store(saving, Ordering::Relaxed);
+    }
+
+    /// Ask the integrated window to drop its far-terrain `Lod` and pending `LodRequest`
+    /// so shared `SaveDir` / native store handles are released before terrain erasure.
+    pub(in crate::game) fn evict_client_lod(&self, timeout: Duration) -> bool {
+        self.flags.evict_client_lod(timeout)
     }
 }
 enum Publish {
