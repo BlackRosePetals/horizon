@@ -445,16 +445,11 @@ impl SpawnScratch {
                 if dx < 0 || dx >= w || dz < 0 || dz >= h {
                     false
                 } else {
-                    match grid.get((dx * h + dz) as usize) {
-                        Some(&slot) if slot != u32::MAX => close[slot as usize],
-                        _ => false,
-                    }
+                    grid.get((dx * h + dz) as usize)
+                        .is_some_and(|&slot| slot != u32::MAX && close[slot as usize])
                 }
             } else {
-                match slot_index.get(&c) {
-                    Some(&slot) => close[slot as usize],
-                    None => false,
-                }
+                slot_index.get(&c).is_some_and(|&slot| close[slot as usize])
             };
             if (near || forced(c)) && keep(c) {
                 candidates.push(c);
