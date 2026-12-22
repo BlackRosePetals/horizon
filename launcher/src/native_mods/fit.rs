@@ -515,6 +515,24 @@ pub fn headline(name: &str, verdict: &Verdict, build: &str) -> String {
     }
 }
 
+/// Why no version of mod `name` can be installed on build `commit` (`build` as people read it),
+/// when the newest one was made for `made_for`: what to do about it.
+pub(crate) fn none_fits(name: &str, made_for: &str, commit: &str, build: &str) -> String {
+    let headline = trf(
+        "No version of {mod} fits {build}.",
+        &[("mod", name), ("build", build)],
+    );
+    let way_on = match sdk_cache::age(made_for, commit) {
+        Age::Newer => update_direction(made_for),
+        Age::Older => tr("Ask its author for an update made for this game.").to_owned(),
+        Age::Unknown => {
+            tr("Update this instance, or ask its author for an update made for this game.")
+                .to_owned()
+        }
+    };
+    format!("{headline} {way_on}")
+}
+
 /// The status and guidance for a mod that cannot be built against this game.
 pub fn unfit_route(name: &str, verdict: &Verdict, build: &str) -> Route {
     let direction = verdict.newer_build().map(update_direction);

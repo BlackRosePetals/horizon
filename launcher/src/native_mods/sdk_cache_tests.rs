@@ -118,6 +118,17 @@ impl LocalFit {
         hash: &str,
         archive: Option<&[u8]>,
     ) -> Self {
+        Self::published(dir, commit, hash, archive, true)
+    }
+
+    /// A build whose SDK is published and not `kept` here yet.
+    pub(crate) fn published(
+        dir: &Path,
+        commit: &str,
+        hash: &str,
+        archive: Option<&[u8]>,
+        kept: bool,
+    ) -> Self {
         use horizon_platform::mod_package::build_data::ARCHIVE;
         let surface = serde_json::json!({
             "schema": mod_surface::SCHEMA, "hash": "test",
@@ -143,6 +154,16 @@ impl LocalFit {
             metadata.to_json().as_bytes(),
             &assets,
         );
+        if !kept {
+            let fit = Self::new(
+                commit.to_owned(),
+                Some(metadata.content_api),
+                None,
+                base.clone(),
+            );
+            fit.online.replace(Some(base));
+            return fit;
+        }
         // Every publication above has a new signing key, even for an unchanged index.
         let sdk = fetched(&base, commit, dir.join("kept").join(commit)).unwrap();
         fs::write(sdk.dir.join("surface.json"), surface).unwrap();

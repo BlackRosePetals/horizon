@@ -64,7 +64,7 @@ fn native_registry_entries_are_mods_that_say_they_run_native_code() {
 }
 
 #[test]
-fn build_filter_checks_the_install_target_before_paging() {
+fn build_filter_keeps_a_native_mod_made_for_another_build_until_its_check() {
     let mut index = sample();
     let mut native = index.projects[0].clone();
     native.kind = index::Kind::NativeMod;
@@ -85,9 +85,8 @@ fn build_filter_checks_the_install_target_before_paging() {
     q.plays = Some(crate::native_fit::Plays {
         revision: "c".repeat(40),
     });
-    let found = search(&index, &q);
-    assert_eq!(found[0].id, "coords_hud");
-    assert_eq!(found[0].built_for.as_deref(), Some("Mod API 0.2"));
+    // It may fit all the same: the page checks it.
+    assert_eq!(search(&index, &q)[0].id, "zoom");
     q.filters.works_on = false;
     assert_eq!(search(&index, &q)[0].id, "zoom");
 }

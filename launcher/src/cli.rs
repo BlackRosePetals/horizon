@@ -2845,7 +2845,7 @@ fn mods(action: ModsCmd, as_json: bool) -> Result<(), String> {
                             Some(target) => {
                                 java_instance::install(&*source, target, &p, &home, &line)?
                             }
-                            None => installed::install(&*source, &p, true, &home, &line)?,
+                            None => installed::update(&*source, &p, &home, &line)?,
                         };
                         for done in done {
                             println!("{} {}: {}", done.title, done.number, done.file);

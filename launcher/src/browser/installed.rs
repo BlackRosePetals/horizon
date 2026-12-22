@@ -459,6 +459,21 @@ pub fn install(
     )
 }
 
+/// [`install`] for an update: a registry mod is never replaced by an older version of it.
+pub fn update(
+    source: &dyn Source,
+    project: &Project,
+    home: &Path,
+    progress: &dyn Fn(&str, f32),
+) -> Result<Vec<Entry>, String> {
+    if project.source == SourceId::Horizon && project.kind == Kind::Mod {
+        let _game = crate::game_shader_api::for_home(home);
+        let _lock = super::lock_home(home).map_err(|e| e.to_string())?;
+        return super::horizon::update(project, home, progress);
+    }
+    install(source, project, true, home, progress)
+}
+
 /// Downloads each step's file into `home`, in the folder `folder` names for its kind, and lists
 /// it: what was already there at that version is kept, an older version replaced.
 pub(super) fn put(
@@ -677,10 +692,8 @@ pub struct Offer {
 
 impl Offer {
     pub fn new(entry: &Entry, version: &Version) -> Self {
-        let parse = horizon_platform::mod_package::dependencies::parse_version;
         // Only the registry's versions have an order: elsewhere the source says what is newer.
-        let back = entry.source == SourceId::Horizon
-            && matches!((parse(&version.id), parse(&entry.version)), (Ok(v), Ok(now)) if v < now);
+        let back = super::horizon::goes_back(entry, &version.id);
         Offer {
             number: version.number.clone(),
             back,
@@ -691,7 +704,7 @@ impl Offer {
     pub fn label(&self) -> String {
         let version = [("version", self.number.as_str())];
         match self.back {
-            true => crate::i18n::trf("Go back to {version}", &version),
+            true => crate::i18n::trf("Install {version} for this Horizon version", &version),
             false => crate::i18n::trf("Update to {version}", &version),
         }
     }

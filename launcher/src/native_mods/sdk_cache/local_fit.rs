@@ -1,22 +1,31 @@
 //! Read-only fit checks for the registry. Resolving the game still uses its signed release
-//! metadata. Browsing never fetches an SDK, a toolchain or an archive of game build data.
+//! metadata. A check reads two or three small files of the build's SDK ([`LocalFit::prepare`]),
+//! fetched once per build and kept; never its libraries, a toolchain or any code to run.
 use super::*;
 use crate::native_mods::{self, api, fit};
 use horizon_platform::mod_package::{build_data, index::native, mod_surface::uses};
-use std::{cell::OnceCell, rc::Rc};
+use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
 
 pub(crate) struct LocalFit {
     pub(crate) commit: String,
     pub(crate) content_api: Option<String>,
-    sdk: Option<Sdk>,
+    sdk: RefCell<Option<Rc<Sdk>>>,
     base: Base,
-    surface: OnceCell<Option<Rc<mod_surface::Surface>>>,
+    /// Where [`prepare`](Self::prepare) may still fetch the SDK's small files from.
+    pub(super) online: RefCell<Option<Base>>,
+    surface: RefCell<Option<Rc<mod_surface::Surface>>>,
     game: OnceCell<Option<Rc<BTreeMap<String, String>>>>,
 }
 
 impl LocalFit {
     pub(crate) fn for_instance(instance: &crate::instances::Instance) -> Option<Self> {
-        Self::resolve(instance, reader())
+        Self::for_version(instance.resolve_version(None).ok()?)
+    }
+
+    /// The build of installed version `version`.
+    pub(crate) fn for_version(version: String) -> Option<Self> {
+        Self::resolve(version, reader())
     }
 
     /// The initial check already read the game's proof. Never wait for a server with the
@@ -24,11 +33,13 @@ impl LocalFit {
     pub(crate) fn cached_instance(instance: &crate::instances::Instance) -> Option<Self> {
         let mut base = reader();
         base.from = Source::Listed(Vec::new());
-        Self::resolve(instance, base)
+        let fit = Self::resolve(instance.resolve_version(None).ok()?, base)?;
+        fit.online.replace(None);
+        Some(fit)
     }
 
-    fn resolve(instance: &crate::instances::Instance, mut base: Base) -> Option<Self> {
-        let version = instance.resolve_version(None).ok()?;
+    fn resolve(version: String, mut base: Base) -> Option<Self> {
+        let online = base.clone();
         let about = native_mods::about(&version);
         let version = about
             .as_ref()
@@ -68,7 +79,10 @@ impl LocalFit {
                 let bytes = kept_proof(&base, &version, channel, &proof, &commit)?;
                 Some(Index::read(&bytes, &commit).ok()?.content_api)
             });
-        Some(Self::new(commit, content_api, sdk, base))
+        let fit = Self::new(commit, content_api, sdk, base);
+        // A developer build has no published SDK to fetch.
+        fit.online.replace((!developer).then_some(online));
+        Some(fit)
     }
 
     pub(super) fn new(
@@ -81,11 +95,38 @@ impl LocalFit {
         Self {
             commit,
             content_api,
-            sdk,
+            sdk: RefCell::new(sdk.map(Rc::new)),
             base,
-            surface: OnceCell::new(),
+            online: RefCell::default(),
+            surface: RefCell::default(),
             game: OnceCell::new(),
         }
+    }
+
+    /// Whether [`prepare`](Self::prepare) could make a build that isn't comparable yet so.
+    pub(crate) fn fetchable(&self) -> bool {
+        self.online.borrow().is_some()
+    }
+
+    /// Whether mods can be compared with this build, fetching its SDK's index and surface (under
+    /// 10 MB, kept for good) when they aren't here yet. Workers only. A failed fetch isn't tried
+    /// again by this check.
+    pub(crate) fn prepare(&self) -> bool {
+        if self.sdk_id().is_some() && self.ready() {
+            return true;
+        }
+        let fetched = self.online.borrow().as_ref().and_then(|online| {
+            let sdk = index(online, &self.commit).ok().filter(|s| s.vouched)?;
+            let surface = surface(&sdk, online).ok()?;
+            Some((sdk, surface))
+        });
+        let Some((sdk, surface)) = fetched else {
+            self.online.replace(None);
+            return false;
+        };
+        self.sdk.replace(Some(Rc::new(sdk)));
+        self.surface.replace(Some(Rc::new(surface)));
+        self.sdk_id().is_some()
     }
 
     /// Other builds the player has checked locally. Do not fetch anything to populate a modal.
@@ -112,21 +153,34 @@ impl LocalFit {
     }
 
     /// A signed SDK replacement on the same commit invalidates previous answers too.
-    pub(crate) fn sdk_id(&self) -> Option<&str> {
-        let sdk = self.sdk.as_ref()?;
-        compatible_assets(sdk, &self.base).then_some(&sdk.sha256)
+    pub(crate) fn sdk_id(&self) -> Option<String> {
+        let sdk = self.sdk.borrow();
+        let sdk = sdk.as_ref()?;
+        compatible_assets(sdk, &self.base).then(|| sdk.sha256.clone())
     }
 
-    pub(crate) fn ready(&self) -> bool {
-        self.surface
-            .get_or_init(|| surface(self.sdk.as_ref()?, &self.base).ok().map(Rc::new))
-            .is_some()
+    fn ready(&self) -> bool {
+        if self.surface.borrow().is_none() {
+            let sdk = self.sdk.borrow().clone();
+            let read = sdk.and_then(|sdk| surface(&sdk, &self.base).ok());
+            self.surface.replace(read.map(Rc::new));
+        }
+        self.surface.borrow().is_some()
+    }
+
+    /// The build as people read it.
+    pub(crate) fn shown(&self) -> String {
+        shown(&self.commit, None)
     }
 
     /// No source files, build scripts or executables are staged. Only the two inputs the
     /// normal project reader and uses-table judge need go into a private, disposable folder.
-    pub(crate) fn judge(&self, package: native::Bundle) -> Option<bool> {
-        let sdk = self.sdk.as_ref()?;
+    /// None when it can't be checked now, which says nothing about the mod.
+    pub(crate) fn judge(&self, package: native::Bundle) -> Option<fit::Verdict> {
+        if !self.ready() {
+            return None;
+        }
+        let sdk = self.sdk.borrow().clone()?;
         let dir = tempfile::tempdir().ok()?;
         for name in ["Cargo.toml", uses::USES_FILE] {
             if let Some(bytes) = package.files.get(name) {
@@ -143,19 +197,30 @@ impl LocalFit {
             &project,
             &self.commit,
             &sdk.index.build.game,
-            &mut || {
-                self.surface
-                    .get()
-                    .and_then(Clone::clone)
-                    .ok_or_else(missing)
-            },
+            &mut || self.surface.borrow().clone().ok_or_else(missing),
             &mut || {
                 self.game
                     .get_or_init(|| {
                         // A slice stamp only proves names and lengths. Check the original
                         // archive against the signed SDK and read our own private extraction.
                         let name = build_data::ARCHIVE;
-                        trusted(sdk, &self.base, name).ok()?;
+                        if let Some(online) = self.online.borrow().as_ref() {
+                            // Kept beside the index, for mods that change the game's own code.
+                            if !sdk.dir.join(name).is_file() {
+                                fetch_into(
+                                    &sdk,
+                                    online,
+                                    name,
+                                    &sdk.dir.join("build-data"),
+                                    true,
+                                    &mut Fetched::default(),
+                                    &|_| {},
+                                    &|| Ok(()),
+                                )
+                                .ok()?;
+                            }
+                        }
+                        trusted(&sdk, &self.base, name).ok()?;
                         let into = dir.path().join("build-data");
                         sdk::unpack(&sdk.index, name, &sdk.dir.join(name), &into, UNPACKED_LIMIT)
                             .ok()?;
@@ -166,8 +231,6 @@ impl LocalFit {
             },
         )
         .ok()
-        .filter(|v| !matches!(v, fit::Verdict::NoList { .. }))
-        .map(|v| v.usable())
     }
 }
 

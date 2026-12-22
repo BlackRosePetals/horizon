@@ -729,8 +729,14 @@ impl Mods {
             && !self.browse.filters.works_on;
         // Registry gaps stay visible while being checked and on failure: the player can
         // inspect the target and the other releases even when Install isn't available.
+        // One that turned out not to fit leaves, unless the player lifts the filter.
         shown(&self.results, self.everything || show_other_apis, |p| {
+            let ruled_out = self.browse.filters.works_on
+                && self
+                    .about(p)
+                    .is_some_and(|a| a.verdict == horizon::fit::Verdict::Incompatible);
             if p.kind == PackKind::Mod
+                && !ruled_out
                 && p.source == SourceId::Horizon
                 && can_install_in(p.kind, p.source, self.java.as_ref())
             {
@@ -1291,6 +1297,9 @@ impl Launcher {
                 }
             }
             // Publish all the local answers before a slow download can hold up the page.
+            if let Some(browser) = browser.as_ref().filter(|_| !gaps.is_empty()) {
+                browser.prepare();
+            }
             for id in gaps {
                 if discovery.strong_count() == 0 {
                     break;
@@ -1623,19 +1632,11 @@ impl Launcher {
                             )
                             .into());
                         }
-                        // The game may be another one since the offer was found.
-                        if java.is_none()
-                            && entry.source == SourceId::Horizon
-                            && installed::update_for(&*source, &home, &entry)?
-                                .is_none_or(|v| installed::Offer::new(&entry, &v).back)
-                        {
-                            return Ok(Vec::new());
-                        }
                         match &java {
                             Some(target) => {
                                 java_instance::install(&*source, target, &p, &home, &step)
                             }
-                            None => installed::install(&*source, &p, true, &home, &step),
+                            None => installed::update(&*source, &p, &home, &step),
                         }
                     });
                 match updated {
@@ -1779,7 +1780,19 @@ impl Launcher {
         // A new install: its fill starts from nothing, not where the last one stopped.
         motion::forget("mods-detail-wait");
         motion::forget(&format!("mods-row-install-{id}"));
-        self.mods.updates.remove(&(source, id.clone()));
+        // An older version than the installed one is only installed once the player says so.
+        let update = known.is_none();
+        let key = (source, id.clone());
+        let offered = self.mods.updates.get(&key).filter(|_| update);
+        let back = offered.filter(|offer| offer.back).and_then(|offer| {
+            let mut entries = self.mods.installed.iter();
+            let entry = entries.find(|e| e.source == source && e.project == id)?;
+            Some((entry.clone(), offer.number.clone()))
+        });
+        // Offered until it is installed: the player can still say no.
+        if back.is_none() {
+            self.mods.updates.remove(&key);
+        }
         let everything = self.mods.everything || self.mods.browse.filters.other_version();
         // A modpack is ported for the selected version as soon as it is imported.
         let resources = self
@@ -1916,8 +1929,30 @@ impl Launcher {
                             )
                         }
                         (None, Some(offer)) => horizon::fit::install(&offer, &home, &progress),
+                        (None, None) if update && back.is_none() => {
+                            installed::update(&*source, &p, &home, &progress)
+                        }
                         (None, None) => {
-                            installed::install(&*source, &p, everything, &home, &progress)
+                            if let Some((entry, number)) = &back {
+                                let args = [
+                                    ("mod", entry.title.as_str()),
+                                    ("installed", entry.number.as_str()),
+                                    ("version", number.as_str()),
+                                ];
+                                // All in the title: Linux's dialog cuts a long detail off.
+                                let title = trf(
+                                    "Go back from {mod} {installed} to {version}? This can lose what {installed} added to your worlds, such as its blocks and items.",
+                                    &args,
+                                );
+                                if !confirm_pack(&tx, title, "", tr("Go back")) {
+                                    return Err(tr("Installation canceled.").into());
+                                }
+                            }
+                            let done = installed::install(&*source, &p, everything, &home, &progress)?;
+                            if back.is_some() {
+                                let _ = tx.send(Event::UpdateApplied(home.clone(), key));
+                            }
+                            Ok(done)
                         }
                     }?;
                     let (main, deps) = split_installed_names(&done, &p.id);
@@ -2611,7 +2646,14 @@ impl Launcher {
             let dep_status = &dep_statuses[i];
             let key = (e.source, e.project.clone());
             let is_native = self.mods.java.is_none() && native_status::is_native_file(&e.file);
-            let mut right = div().flex().items_center().gap(px(8.));
+            // Many buttons take a second line rather than the mod's name.
+            let mut right = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(8.))
+                .max_w(gpui::relative(0.6));
             if let Some(offer) = self.mods.updates.get(&key) {
                 let mut update = button(
                     SharedString::from(format!("mods-update-{}", e.project)),
@@ -3340,7 +3382,7 @@ mod tests {
         };
         let offered = named_version("1.0.0");
         for (installed, label, all) in [
-            ("2.0.0", "Go back to 1.0.0", false),
+            ("2.0.0", "Install 1.0.0 for this Horizon version", false),
             ("0.9.0", "Update to 1.0.0", true),
         ] {
             let entry = mod_at(installed);

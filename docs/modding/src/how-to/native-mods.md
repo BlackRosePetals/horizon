@@ -10,11 +10,12 @@ launcher builds native mods only on an install that allows native code (`--trust
 **Settings > Storage**). A mod that must run in a sandbox is a [WebAssembly mod](wasm-mods.md).
 
 In the launcher's Mods browser, open a project and select a release under **Versions** to see
-which builds it fits. When the newest eligible release targets another build, the launcher can
-download that release in the background to check it against the selected build's locally saved
-SDK. It doesn't install or run the mod, change the instance's version, or try older downloads.
-An unchecked release isn't offered for installation. A positive check still needs a successful
-build. Content mods are checked by their declared API line, without a package download.
+which builds it fits. Install and Update take the newest release that fits the selected build.
+When a release targets another build, the launcher downloads it in the background and compares
+what it uses with that build's SDK, whose index and surface it fetches once (under 10 MB), then
+tries older ones: up to 8 releases, and no more once 32 MB were read. It doesn't run the mod or change the
+instance's version. An unchecked release isn't offered or installed. A positive check still
+needs a successful build. Content mods are checked by their declared API line, without a package download.
 
 The pages in this section follow a mod from its source to a player's game and a server:
 
