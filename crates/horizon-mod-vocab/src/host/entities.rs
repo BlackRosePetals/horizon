@@ -1569,6 +1569,13 @@ pub trait EntitiesBackendMut {
         bounds: Option<[[f64; 3]; 2]>,
     ) -> bool;
     /// Side: server.
+    /// Sets whether a declared general entity is pickable by the player crosshair
+    /// (`Entity.isPickable`), overriding its declared type default. Overrides are session-only:
+    /// they are not saved and revert to the declared type default on reload. False for any other
+    /// entity kind, a stale handle, or on a client.
+    #[access(WorldOnly)]
+    fn entity_set_pickable(&mut self, entity: EntityRef, pickable: bool) -> bool;
+    /// Side: server.
     /// Sets the entity's no-gravity flag (`Entity.setNoGravity`).
     /// Dropped items answer too, and mark themselves for syncing so clients
     /// receive both the set and the clear. False for a stale handle.

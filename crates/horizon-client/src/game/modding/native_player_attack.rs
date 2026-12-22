@@ -200,6 +200,18 @@ impl Game<'_> {
                 self.attack_primed_tnt(tnt);
                 return Ok(true);
             }
+            if matches!(target, Target::General(_)) {
+                if self.level_entity(id) == Some(target) {
+                    let ((_, scale, _, _), admitted) = self.melee_damage_with_admission(
+                        &kind,
+                        false,
+                        Some(super::wire_entity_id_to_u32(id)),
+                    );
+                    self.attack_nonliving_without_damage(&kind, scale, admitted);
+                    return Ok(true);
+                }
+                return Ok(false);
+            }
         }
         if let Ok(uid) = u32::try_from(id)
             && self

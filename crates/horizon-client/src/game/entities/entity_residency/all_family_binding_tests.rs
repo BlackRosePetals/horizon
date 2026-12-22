@@ -128,6 +128,7 @@ fn every_ordinary_resident_family_binds_its_actual_owned_slot() {
                 age: 0,
                 dimensions_override: None,
                 render_bounds_override: None,
+                pickable_override: None,
                 fall_distance: 0.0,
                 payload_version: 1,
                 payload_bytes: Vec::new(),

@@ -993,8 +993,13 @@ impl Game<'_> {
         } else {
             position
         };
+        // A mod-declared general entity seats on top of its declared box.
         let lift = if kind == "minecraft:area_effect_cloud" {
             0.5
+        } else if let Some(row) = remote.general_entities.shown(vehicle as i32) {
+            super::general::general_type_catalog()
+                .dimensions(row.type_slot)
+                .1
         } else {
             0.0
         };

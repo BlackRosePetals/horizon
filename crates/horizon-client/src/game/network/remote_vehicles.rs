@@ -376,6 +376,11 @@ impl Game<'_> {
             let p = falling.position;
             hits.push((falling.id as i32, distance, [p.x, p.y, p.z]));
         }
+        if let Some((id, distance, origin)) =
+            self.general_entity_hit(self.entity_interaction_range())
+        {
+            hits.push((id, distance, origin));
+        }
         // Interaction.isPickable: an invisible box the server clicks through
         // to its scripts, for both uses and attacks.
         let reach = self.entity_interaction_range();

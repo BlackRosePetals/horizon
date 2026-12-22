@@ -169,7 +169,31 @@ impl Game<'_> {
             let (lo, hi) = corners(i.bounds());
             return Some((lo, hi, at(i.position)));
         }
+        if let Some(row) = self
+            .remote
+            .as_ref()
+            .and_then(|r| r.general_entities.shown(id))
+        {
+            let (width, height) = super::general::general_type_catalog().dimensions(row.type_slot);
+            let half = width / 2.0;
+            let p = row.position;
+            return Some((
+                [p[0] - half, p[1], p[2] - half],
+                [p[0] + half, p[1] + height, p[2] + half],
+                p,
+            ));
+        }
         let id = crate::game::wire_entity_id_to_u32(id);
+        if let Some(row) = self.general_row(id)
+            && !self
+                .persist
+                .removals
+                .contains(&crate::game::commands::Target::General(id))
+        {
+            use super::entity::Entity as _;
+            let (lo, hi) = corners(row.bounds());
+            return Some((lo, hi, at(row.position)));
+        }
         // The level's own `minecraft:interaction`: on a server this game holds the
         // entity itself, with the width and height it was summoned with.
         if let Some(o) = self.others.iter().find(|o| o.id == id)

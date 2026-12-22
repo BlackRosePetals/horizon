@@ -222,6 +222,36 @@ impl Game<'_> {
             self.swing_arm();
             return true;
         }
+        if !self.resident_entities.general.rows.is_empty()
+            && let Some((distance, Some(id))) = self.pick_entity_hit_at()
+            && let Some(target @ super::commands::Target::General(_)) = self.level_entity(id)
+        {
+            if !self.held_range_allows(distance) {
+                return false;
+            }
+            let kind = self.target_type(target);
+            let at = self.target_position(target).unwrap_or_default();
+            let mut canceled = false;
+            let dimension = self.dim.id();
+            self.native_attack_entity(dimension, id, &kind, at, &mut canceled);
+            if canceled || self.native_left_click_entity_event(id, &kind) {
+                return false;
+            }
+            if !self.entity_is_attackable(target) {
+                return false;
+            }
+            if self.level_entity(id) == Some(target) {
+                let ((_, scale, _, _), admitted) = self.melee_damage_with_admission(
+                    &kind,
+                    false,
+                    Some(super::wire_entity_id_to_u32(id)),
+                );
+                self.attack_nonliving_without_damage(&kind, scale, admitted);
+                self.swing_arm();
+                return true;
+            }
+            return false;
+        }
         // A painting nearer than the targeted block and mob breaks instead.
         if let Some((i, d)) = self.painting_hit()
             && self.mob_hit().is_none_or(|m| d < m.1)

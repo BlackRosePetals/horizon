@@ -602,6 +602,12 @@ impl GeneralTypeCatalog {
     pub fn push_reaction(&self, slot: usize) -> mod_api::PushReaction {
         self.entries[slot].push_reaction.clone()
     }
+
+    /// Whether instances of this type opt into crosshair picking
+    /// (`Entity.isPickable`), off by default.
+    pub fn pickable(&self, slot: usize) -> bool {
+        self.entries[slot].pickable
+    }
 }
 
 #[cfg(test)]
@@ -711,6 +717,8 @@ pub struct GeneralRow {
     pub dimensions_override: Option<(f64, f64)>,
     /// Optional per-instance render culling box `[min, max]` relative to position; `None` uses the entity's bounding box.
     pub render_bounds_override: Option<[[f64; 3]; 2]>,
+    /// Optional per-instance crosshair-pickable override (`Entity.isPickable`); `None` uses the type's declared value.
+    pub pickable_override: Option<bool>,
     /// How far the row has fallen; stage 3's load and stage 4's tick own it.
     pub fall_distance: f64,
     /// The payload's schema version, as the record carried it and the writer
@@ -739,6 +747,13 @@ impl GeneralRow {
     pub fn effective_dimensions(&self) -> (f64, f64) {
         self.dimensions_override
             .unwrap_or_else(|| general_type_catalog().dimensions(self.type_slot))
+    }
+
+    /// Whether the player crosshair may pick this row (`Entity.isPickable`): per-instance override
+    /// if set, otherwise the type's declared pickability (off by default).
+    pub fn is_pickable(&self) -> bool {
+        self.pickable_override
+            .unwrap_or_else(|| general_type_catalog().pickable(self.type_slot))
     }
 
     /// World-space render culling box at interpolated position `at`, widened by any per-instance override.
@@ -1288,6 +1303,7 @@ impl Game<'_> {
             age: 0,
             dimensions_override: None,
             render_bounds_override: None,
+            pickable_override: None,
             fall_distance: 0.0,
             payload_version: catalog.payload_version(slot),
             payload_bytes: Vec::new(),
@@ -1339,6 +1355,7 @@ impl Game<'_> {
             age: 0,
             dimensions_override: None,
             render_bounds_override: None,
+            pickable_override: None,
             fall_distance: 0.0,
             payload_version: record.envelope.payload_version,
             payload_bytes: record.envelope.payload_bytes,
@@ -1738,6 +1755,7 @@ mod tests {
             payload_version: 1,
             required_features: Vec::new(),
             push_reaction: mod_api::PushReaction::PushPull,
+            pickable: false,
         }
     }
 
@@ -1811,6 +1829,7 @@ mod tests {
             age: 0,
             dimensions_override: None,
             render_bounds_override: None,
+            pickable_override: None,
             fall_distance: 0.0,
             payload_version: 1,
             payload_bytes: Vec::new(),
@@ -2104,6 +2123,7 @@ mod tests {
             age: 0,
             dimensions_override: Some((2.0, 3.0)),
             render_bounds_override: None,
+            pickable_override: None,
             fall_distance: 0.0,
             payload_version: 1,
             payload_bytes: Vec::new(),
@@ -2125,6 +2145,54 @@ mod tests {
         let widened = row.render_cull_bounds(row.position);
         assert_eq!(widened.min_position(), Vec3::new(5.0, 63.0, -9.0));
         assert_eq!(widened.max_position(), Vec3::new(15.0, 72.0, 1.0));
+    }
+
+    #[test]
+    fn general_row_pickable_defaults_to_catalog_and_respects_override() {
+        let mut opt_in = declaration("mymod", "mymod:button");
+        opt_in.pickable = true;
+        let default_off = declaration("mymod", "mymod:ghost");
+        with_test_general_catalog(&[opt_in, default_off], || {
+            let catalog = general_type_catalog();
+            let button_slot = catalog.slot("mymod:button").unwrap();
+            let ghost_slot = catalog.slot("mymod:ghost").unwrap();
+            assert!(catalog.pickable(button_slot));
+            assert!(!catalog.pickable(ghost_slot));
+
+            let mut row = GeneralRow {
+                id: 78,
+                uuid: [1, 2, 3, 4],
+                join: horizon_client::join_seq::JoinSeq::UNJOINED,
+                type_slot: ghost_slot,
+                position: Vec3::ZERO,
+                previous: Vec3::ZERO,
+                velocity: Vec3::ZERO,
+                rotation: [0.0, 0.0],
+                previous_rotation: [0.0, 0.0],
+                age: 0,
+                dimensions_override: None,
+                render_bounds_override: None,
+                pickable_override: None,
+                fall_distance: 0.0,
+                payload_version: 1,
+                payload_bytes: Vec::new(),
+                custom_name: None,
+                custom_name_visible: false,
+                mount: None,
+                vehicle_order: 0,
+                boarding_cooldown: 0,
+                attachment_lifetime: Default::default(),
+                base: Default::default(),
+            };
+            assert!(!row.is_pickable());
+            row.pickable_override = Some(true);
+            assert!(row.is_pickable());
+            row.type_slot = button_slot;
+            row.pickable_override = None;
+            assert!(row.is_pickable());
+            row.pickable_override = Some(false);
+            assert!(!row.is_pickable());
+        });
     }
 
     #[test]

@@ -80,6 +80,7 @@ impl GeneralTypesRegistrar for PartRegistrar {
                     payload_version,
                     required_features: required_features.iter().map(|&f| f.to_owned()).collect(),
                     push_reaction: crate::PushReaction::PushPull,
+                    pickable: false,
                 });
             Ok(())
         })();
@@ -90,6 +91,41 @@ impl GeneralTypesRegistrar for PartRegistrar {
             ));
         }
         result
+    }
+
+    fn set_general_entity_pickable(
+        &mut self,
+        path: &str,
+        pickable: bool,
+    ) -> Result<(), GeneralEntityRegistrationError> {
+        use GeneralEntityRegistrationError as Error;
+        if crate::__private::current_phase() != crate::__private::ModPhase::Registration {
+            self.refused.push(format!(
+                "mod {} configures a general entity type after the registry froze",
+                self.mod_id
+            ));
+            return Err(Error::Frozen);
+        }
+        let id = match self.owned_declaration_id(path) {
+            Ok(id) => id,
+            Err(reason) => {
+                self.refused.push(reason);
+                return Err(Error::InvalidId);
+            }
+        };
+        let Some(declared) = self
+            .general_entity_types
+            .iter_mut()
+            .find(|declared| declared.id == id && declared.mod_id == self.mod_id)
+        else {
+            self.refused.push(format!(
+                "mod {} configures undeclared general entity type {id:?}",
+                self.mod_id
+            ));
+            return Err(Error::InvalidId);
+        };
+        declared.pickable = pickable;
+        Ok(())
     }
 }
 
@@ -343,5 +379,33 @@ mod tests {
         );
         assert_eq!(registrar.general_entity_types.len(), 1);
         assert_eq!(registrar.refused.len(), 1);
+    }
+
+    #[test]
+    fn set_general_entity_pickable_opts_in_and_refuses_invalid() {
+        crate::__private::initialize().unwrap();
+        let (_scope, mut registrar) = registrar();
+        declare(&mut registrar, "robot", 0.8, 1.9, 8, 3, &[]).unwrap();
+        assert!(!registrar.general_entity_types[0].pickable);
+
+        assert_eq!(registrar.set_general_entity_pickable("robot", true), Ok(()));
+        assert!(registrar.general_entity_types[0].pickable);
+
+        assert_eq!(
+            registrar.set_general_entity_pickable("missing", true),
+            Err(Error::InvalidId)
+        );
+        assert_eq!(
+            registrar.set_general_entity_pickable("foreign:robot", true),
+            Err(Error::InvalidId)
+        );
+        assert_eq!(registrar.refused.len(), 2);
+
+        let _world = PhaseOwner::scope(ModPhase::World);
+        assert_eq!(
+            registrar.set_general_entity_pickable("robot", false),
+            Err(Error::Frozen)
+        );
+        assert!(registrar.general_entity_types[0].pickable);
     }
 }

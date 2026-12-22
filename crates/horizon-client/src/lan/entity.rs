@@ -581,6 +581,12 @@ impl ServerEntity {
                     data,
                 },
             ));
+            if !self.meta.is_empty() {
+                packets.push(play::Clientbound::SetEntityData(SetEntityData {
+                    id: e.id,
+                    values: self.meta.clone(),
+                }));
+            }
             if !riding.passengers(e.id).is_empty() {
                 packets.push(riding.set_passengers(e.id));
             }

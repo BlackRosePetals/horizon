@@ -15,7 +15,9 @@ impl Game<'_> {
                 .find(|p| p.id == id)?
                 .entity_type(),
             Target::Stand(_) => "minecraft:armor_stand",
-            Target::General(_) => return None,
+            Target::General(id) => {
+                super::general::general_type_catalog().key(self.general_row(id)?.type_slot)
+            }
             Target::Frame(id) => {
                 if self
                     .item_frames

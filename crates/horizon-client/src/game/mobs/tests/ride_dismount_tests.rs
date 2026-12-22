@@ -429,6 +429,7 @@ fn a_general_row_aboard_a_ghast_blocks_both_goggles_edges() {
         age: 0,
         dimensions_override: None,
         render_bounds_override: None,
+        pickable_override: None,
         fall_distance: 0.0,
         payload_version: 1,
         payload_bytes: Vec::new(),

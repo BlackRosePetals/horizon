@@ -38,6 +38,10 @@ impl Game<'_> {
             let is_painting = self.paintings.iter().any(|p| p.id as i32 == hit.id);
             let is_tnt = self.tnts.iter().any(|t| t.id as i32 == hit.id);
             let is_falling = self.falling.iter().any(|f| f.id as i32 == hit.id);
+            let is_general = self
+                .remote
+                .as_ref()
+                .is_some_and(|r| r.general_entities.shown(hit.id).is_some());
             let held = self.with_hand(hand, |g| g.held().cloned());
             let frame_passes = self
                 .item_frames
@@ -84,6 +88,7 @@ impl Game<'_> {
             let passes = is_painting
                 || is_tnt
                 || is_falling
+                || is_general
                 || frame_passes.unwrap_or(false)
                 || boat_passes
                 || cart_passes

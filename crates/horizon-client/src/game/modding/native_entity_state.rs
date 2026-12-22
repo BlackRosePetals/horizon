@@ -619,6 +619,22 @@ impl Game<'_> {
             })
     }
 
+    /// Sets whether a declared general entity is pickable by the player crosshair (`Entity.isPickable`).
+    pub(super) fn entity_set_pickable(&mut self, entity: EntityRef, pickable: bool) -> bool {
+        let Some(Target::General(id)) = self.native_entity_target(entity) else {
+            return false;
+        };
+        self.resident_entities
+            .general
+            .rows
+            .iter_mut()
+            .find(|row| row.id == id)
+            .is_some_and(|row| {
+                row.pickable_override = Some(pickable);
+                true
+            })
+    }
+
     /// Sets the entity's no-gravity flag (`Entity.setNoGravity`).
     pub(super) fn entity_set_no_gravity(&mut self, entity: EntityRef, no_gravity: bool) -> bool {
         let Some(target) = self.native_entity_target(entity) else {

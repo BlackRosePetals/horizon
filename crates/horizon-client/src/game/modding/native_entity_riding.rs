@@ -2145,6 +2145,7 @@ mod tests {
             age: 0,
             dimensions_override: None,
             render_bounds_override: None,
+            pickable_override: None,
             fall_distance: 0.0,
             payload_version: 1,
             payload_bytes: Vec::new(),

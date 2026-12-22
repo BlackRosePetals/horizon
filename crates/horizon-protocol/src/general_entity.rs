@@ -13,6 +13,9 @@ use crate::{
 pub const CHANNEL: &str = "horizon:general_entity";
 /// The channel's exact declaration version in the negotiated payload table.
 pub const VERSION: &str = "1";
+/// The synched-data index carrying a general entity's crosshair-pickable override
+/// (a boolean), the first index after `Entity`'s own.
+pub const PICKABLE_DATA: u8 = 8;
 /// Maximum UTF-8 byte length of a general entity type key (`namespace:path`).
 pub const MAX_KEY_BYTES: usize = horizon_mod_runtime::GENERAL_ENTITY_MAX_KEY_BYTES;
 /// Maximum encoded message size in bytes (1 KiB).

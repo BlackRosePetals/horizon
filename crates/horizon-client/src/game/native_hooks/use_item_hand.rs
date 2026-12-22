@@ -58,8 +58,16 @@ impl Game<'_> {
         if self.spectator() || !mod_api::__private::listened(mod_api::HookId::EntityInteract) {
             return None;
         }
-        let entity = self.level_entity(id)?;
-        let kind = self.target_type(entity);
+        // A remote client holds a general entity outside its level rows.
+        let remote_general = self
+            .remote
+            .as_ref()
+            .and_then(|r| r.general_entities.shown(id))
+            .map(|row| row.kind.clone());
+        let kind = match remote_general {
+            Some(kind) => kind,
+            None => self.target_type(self.level_entity(id)?),
+        };
         let stack = self.with_hand(hand, |g| g.held().cloned());
         let mut result = None;
         let dimension = self.dim.id();

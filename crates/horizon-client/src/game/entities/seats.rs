@@ -85,6 +85,18 @@ impl Game<'_> {
                 width: width as f32,
             });
         }
+        if let Some(row) = self
+            .remote
+            .as_ref()
+            .and_then(|r| r.general_entities.shown(id as i32))
+        {
+            let (width, height) = super::general::general_type_catalog().dimensions(row.type_slot);
+            return Some(Seat {
+                position: Vec3::new(row.position[0], row.position[1], row.position[2]),
+                height,
+                width: width as f32,
+            });
+        }
         let o = self.others.iter().find(|o| o.id == id)?;
         // `Marker.couldAcceptPassenger` is false: not even `/ride`'s forced
         // `startRiding(vehicle, true, true)` puts a rider on a marker.

@@ -141,6 +141,14 @@ impl Game<'_> {
         if let Some(d) = self.text_displays.get(&(id as i32)) {
             return d.vehicle;
         }
+        if let Some(row) = self.general_row(id)
+            && !self
+                .persist
+                .removals
+                .contains(&crate::game::commands::Target::General(id))
+        {
+            return row.mount;
+        }
         None
     }
 
@@ -206,6 +214,16 @@ impl Game<'_> {
                 link(&mut parents, id, vehicle);
             }
         }
+        for row in self.resident_entities.general.rows.iter() {
+            if let Some(vehicle) = row.mount
+                && !self
+                    .persist
+                    .removals
+                    .contains(&crate::game::commands::Target::General(row.id))
+            {
+                link(&mut parents, row.id, vehicle);
+            }
+        }
         parents
     }
 
@@ -232,6 +250,61 @@ impl Game<'_> {
                 let distance =
                     ray_box(eye, direction, reach, self.client_falling_block_bounds(f))?;
                 (distance < reach).then_some((f, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Nearest opt-in pickable declared general entity along the crosshair ray
+    /// within `reach` (`Entity.isPickable`), skipping entities sharing the
+    /// camera's root vehicle chain.
+    pub(super) fn general_entity_hit(&self, reach: f64) -> Option<(i32, f64, [f64; 3])> {
+        let (eye, direction) = self.aim()?;
+        if let Some(remote) = self.remote.as_ref() {
+            let catalog = super::general::general_type_catalog();
+            return remote
+                .general_entities
+                .shown_iter()
+                .filter(|row| {
+                    row.id > 0
+                        && row
+                            .pickable
+                            .unwrap_or_else(|| catalog.pickable(row.type_slot))
+                        && !self.same_camera_vehicle_chain(row.id as u32)
+                })
+                .filter_map(|row| {
+                    let (width, height) = catalog.dimensions(row.type_slot);
+                    let half = width / 2.0;
+                    let p = row.position;
+                    let bounds = horizon_core::geometry::Aabb::new(
+                        Vec3::new(p[0] - half, p[1], p[2] - half),
+                        Vec3::new(p[0] + half, p[1] + height, p[2] + half),
+                    );
+                    let distance = ray_box(eye, direction, reach, bounds)?;
+                    (distance < reach).then_some((row.id, distance, p))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+        }
+        use super::entity::Entity as _;
+        self.resident_entities
+            .general
+            .rows
+            .iter()
+            .filter(|row| {
+                row.id != 0
+                    && row.is_pickable()
+                    && !self
+                        .persist
+                        .removals
+                        .contains(&crate::game::commands::Target::General(row.id))
+                    && !self.same_camera_vehicle_chain(row.id)
+            })
+            .filter_map(|row| {
+                let distance = ray_box(eye, direction, reach, row.bounds())?;
+                (distance < reach).then_some((
+                    row.id as i32,
+                    distance,
+                    [row.position.x, row.position.y, row.position.z],
+                ))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
@@ -795,5 +868,150 @@ mod frame_pick_tests {
         .expect("empty sulfur cube should be picked from inside");
         assert_eq!(empty_hit.0, 0);
         assert_eq!(empty_hit.1, 0.0);
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn pickable_general_entities_join_crosshair_pick_use_and_attack() {
+        use crate::game::general::{GeneralRow, general_type_catalog, with_test_general_catalog};
+        use crate::game::native_entity_refs::tests::with_game;
+        use horizon_core::geometry::Vec3;
+        use mod_api::{EntityInteractEvent, Flow, Hooks, InteractionResult, ServerHost};
+        use std::sync::{Arc, Mutex};
+
+        let mut opt_in = mod_api::__private::GeneralEntityTypeDeclaration {
+            mod_id: "pickmod".into(),
+            id: "pickmod:clickable".into(),
+            width: 1.0,
+            height: 2.0,
+            pickable: true,
+            ..Default::default()
+        };
+        opt_in.pickable = true;
+        let non_pickable = mod_api::__private::GeneralEntityTypeDeclaration {
+            mod_id: "pickmod".into(),
+            id: "pickmod:ghost".into(),
+            width: 1.0,
+            height: 2.0,
+            pickable: false,
+            ..Default::default()
+        };
+
+        struct Recorder {
+            interacted: Arc<Mutex<Vec<String>>>,
+            attacked: Arc<Mutex<Vec<String>>>,
+        }
+
+        #[mod_api::__subscriptions]
+        impl Hooks for Recorder {
+            fn entity_interact(
+                &self,
+                _: mod_api::HostSide<'_>,
+                event: &mut EntityInteractEvent<'_>,
+            ) -> Option<InteractionResult> {
+                self.interacted.lock().unwrap().push(event.kind.to_owned());
+                Some(InteractionResult::Success)
+            }
+
+            fn attack_entity(
+                &self,
+                _: &mut dyn ServerHost,
+                event: &mut mod_api::AttackEntityEvent<'_>,
+            ) -> Flow {
+                self.attacked.lock().unwrap().push(event.kind.to_owned());
+                Flow::Continue
+            }
+        }
+
+        let interacted = Arc::new(Mutex::new(Vec::new()));
+        let attacked = Arc::new(Mutex::new(Vec::new()));
+        mod_platform::__private::initialize().expect("mod API runtime");
+        let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+            "pickmod",
+            Box::new(Recorder {
+                interacted: interacted.clone(),
+                attacked: attacked.clone(),
+            }),
+        )]
+        .into();
+
+        with_test_general_catalog(&[opt_in, non_pickable], || {
+            mod_platform::testing::with_mods(mods, || {
+                let catalog = general_type_catalog();
+                let clickable_slot = catalog.slot("pickmod:clickable").unwrap();
+                let ghost_slot = catalog.slot("pickmod:ghost").unwrap();
+
+                with_game(|game| {
+                    // Place player at (0.5, 64.0, 0.5) looking along +Z (yaw = 0, pitch = 0).
+                    game.player = Some(
+                        horizon_client::motion::PlayerMotion::new(
+                            game.motion,
+                            Vec3::new(0.5, 64.0, 0.5),
+                        )
+                        .unwrap(),
+                    );
+                    game.yaw = 0.0;
+                    game.pitch = 0.0;
+                    let make_row = |id: u32, slot: usize, z: f64| GeneralRow {
+                        id,
+                        uuid: [id as i32, 0, 0, 1],
+                        join: horizon_client::join_seq::JoinSeq::UNJOINED,
+                        type_slot: slot,
+                        position: Vec3::new(0.5, 64.0, z),
+                        previous: Vec3::new(0.5, 64.0, z),
+                        velocity: Vec3::ZERO,
+                        rotation: [0.0, 0.0],
+                        previous_rotation: [0.0, 0.0],
+                        age: 0,
+                        dimensions_override: None,
+                        render_bounds_override: None,
+                        pickable_override: None,
+                        fall_distance: 0.0,
+                        payload_version: 1,
+                        payload_bytes: Vec::new(),
+                        custom_name: None,
+                        custom_name_visible: false,
+                        mount: None,
+                        vehicle_order: 0,
+                        boarding_cooldown: 0,
+                        attachment_lifetime: Default::default(),
+                        base: Default::default(),
+                    };
+
+                    // Non-pickable row closer than pickable row: crosshair skips the ghost
+                    // and picks the opt-in clickable row behind it.
+                    game.resident_entities
+                        .general
+                        .rows
+                        .push(make_row(9101, ghost_slot, 2.0));
+                    game.resident_entities
+                        .general
+                        .rows
+                        .push(make_row(9102, clickable_slot, 3.0));
+
+                    assert_eq!(game.pick_entity_hit(), Some(Some(9102)));
+
+                    // Singleplayer crosshair use and attack reach the mod with the declared kind.
+                    assert!(game.interact_entity(None).unwrap());
+                    assert_eq!(
+                        interacted.lock().unwrap().as_slice(),
+                        &["pickmod:clickable"]
+                    );
+
+                    assert!(game.attack());
+                    assert_eq!(attacked.lock().unwrap().as_slice(), &["pickmod:clickable"]);
+
+                    // Per-instance pickable override flips the nearer ghost on, so it now wins.
+                    let ghost_ref = game.entity(9101).unwrap();
+                    assert!(game.entity_set_pickable(ghost_ref, true));
+                    assert_eq!(game.pick_entity_hit(), Some(Some(9101)));
+
+                    // Riding the ghost puts it in the camera's vehicle chain, so it is skipped.
+                    game.riding = Some(9101);
+                    assert_eq!(game.pick_entity_hit(), Some(Some(9102)));
+                    game.riding = None;
+                });
+            });
+        });
     }
 }

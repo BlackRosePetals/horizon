@@ -195,6 +195,13 @@ impl Game<'_> {
     /// and whether it is living. A painting or item frame is not: on this
     /// client `skipAttackInteraction` hurts it and stops the attack there.
     pub(super) fn remote_attacked_object_body(&self, id: i32) -> Option<(String, bool)> {
+        if let Some(row) = self
+            .remote
+            .as_ref()
+            .and_then(|r| r.general_entities.shown(id))
+        {
+            return Some((row.kind.clone(), false));
+        }
         let id = id as u32;
         if let Some(b) = self.boats.iter().find(|b| b.id == id) {
             return Some((b.entity_type(), false));

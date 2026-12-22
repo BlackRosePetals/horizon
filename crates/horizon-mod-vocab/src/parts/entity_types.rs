@@ -97,6 +97,9 @@ pub struct GeneralEntityTypeDeclaration {
     /// How pistons and shulker boxes treat instances of this type
     /// (`Entity.getPistonPushReaction`).
     pub push_reaction: crate::PushReaction,
+    /// Whether the player crosshair may pick instances of this type
+    /// (`Entity.isPickable`), off by default.
+    pub pickable: bool,
 }
 
 /// A placeholder to build a declaration from: empty ids, a miscellaneous type that saves, vanilla's
@@ -116,6 +119,7 @@ impl Default for GeneralEntityTypeDeclaration {
             payload_version: 1,
             required_features: Vec::new(),
             push_reaction: crate::PushReaction::PushPull,
+            pickable: false,
         }
     }
 }
@@ -176,5 +180,15 @@ pub trait GeneralTypesRegistrar {
         update_interval: i32,
         payload_version: u16,
         required_features: &[&str],
+    ) -> Result<(), GeneralEntityRegistrationError>;
+
+    /// Opt a previously declared general entity type into crosshair picking
+    /// (`Entity.isPickable`, off by default). Refuses with `Frozen` outside
+    /// registration or `InvalidId` if `path` does not name a type declared by
+    /// this mod.
+    fn set_general_entity_pickable(
+        &mut self,
+        path: &str,
+        pickable: bool,
     ) -> Result<(), GeneralEntityRegistrationError>;
 }

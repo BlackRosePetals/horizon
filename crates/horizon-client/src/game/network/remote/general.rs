@@ -27,6 +27,8 @@ pub(in crate::game) struct RemoteGeneralEntity {
     pub previous_pitch: f32,
     pub velocity: [f64; 3],
     pub on_ground: bool,
+    /// The server's per-instance crosshair-pickable override; `None` uses the type's value.
+    pub pickable: Option<bool>,
     /// True once the initial `replace = true` attachment snapshot has arrived.
     pub ready: bool,
 }
@@ -112,6 +114,7 @@ impl RemoteGeneralEntities {
                 previous_pitch: spawn.pitch,
                 velocity: spawn.velocity,
                 on_ground: false,
+                pickable: None,
                 ready,
             },
         );
@@ -125,6 +128,13 @@ impl RemoteGeneralEntities {
         };
         row.velocity = velocity;
         true
+    }
+
+    /// Update the row's crosshair-pickable override from `SetEntityData`.
+    pub(in crate::game) fn set_pickable(&mut self, id: i32, pickable: bool) {
+        if let Some(row) = self.rows.get_mut(&id) {
+            row.pickable = Some(pickable);
+        }
     }
 
     /// Update the row's `on_ground` flag from a move/sync/teleport packet.

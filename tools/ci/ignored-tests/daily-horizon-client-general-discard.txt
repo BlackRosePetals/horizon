@@ -18,3 +18,4 @@ horizon-client game::general::save_load_tests::general_vehicle_ride_command_save
 horizon-client game::general::save_load_tests::vetoed_general_rider_saves_as_root_when_mount_is_gone lib daily resources
 horizon-client game::lan_actions::interaction_target_box_tests::general_rider_named_guest_attack_checks_range_and_spends_charge_without_a_ray lib daily game-boot
 horizon-client game::minecarts::rejected_passenger_tests::general_rider_blocks_cart_pickup_and_player_interaction_until_ejected lib daily resources
+horizon-client game::pick_entity::frame_pick_tests::pickable_general_entities_join_crosshair_pick_use_and_attack lib daily resources
