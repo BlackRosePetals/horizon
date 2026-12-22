@@ -489,11 +489,7 @@ impl Game<'_> {
             } else {
                 1.0
             };
-            let seed = if chest || silent {
-                None
-            } else {
-                Some(m.random.next_long())
-            };
+            let seed = (!chest && !silent).then(|| m.random.next_long());
             let feet = [m.position.x, m.position.y, m.position.z];
             if !silent {
                 match seed {
