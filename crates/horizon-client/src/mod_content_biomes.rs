@@ -362,12 +362,32 @@ impl Modifier {
     /// and for a type Horizon doesn't read yet (a mod's own
     /// serializer), which is skipped with a line in `warnings`: real mods ship
     /// those beside their feature and spawn modifiers, and one must not drop
-    /// every content mod.
+    /// every content mod. `horizon:biome_selector` is code-declared only.
     pub(super) fn read(
         mod_id: &str,
         file: &str,
         text: &str,
         warnings: &mut Vec<String>,
+    ) -> Result<Option<Self>> {
+        Self::read_source(mod_id, file, text, warnings, false)
+    }
+
+    /// Like `read`, but accepts `horizon:biome_selector`, which is code-declared only.
+    pub(super) fn read_declared(
+        mod_id: &str,
+        file: &str,
+        text: &str,
+        warnings: &mut Vec<String>,
+    ) -> Result<Option<Self>> {
+        Self::read_source(mod_id, file, text, warnings, true)
+    }
+
+    fn read_source(
+        mod_id: &str,
+        file: &str,
+        text: &str,
+        warnings: &mut Vec<String>,
+        declared: bool,
     ) -> Result<Option<Self>> {
         let name = format!("mod {mod_id}: {file}");
         let at = |e: String| format!("{name}: {e}");
@@ -450,7 +470,7 @@ impl Modifier {
             }
         };
         Ok(Some(Self {
-            biomes: Selector::read(field("biomes")?, true).map_err(at)?,
+            biomes: Selector::read(field("biomes")?, true, declared).map_err(at)?,
             action,
             name,
             source: [mod_id.to_owned(), file.to_owned(), text.to_owned()],
@@ -519,7 +539,7 @@ impl Registry<'_> {
     /// `not` objects. Unknown ids and tags are errors; inside a tag, entries
     /// nobody registers are left out, as the worldgen loader leaves them out.
     pub(super) fn resolve(&self, set: &Value) -> std::result::Result<Vec<String>, String> {
-        Selector::read(set.clone(), false)?.resolve(self, None)
+        Selector::read(set.clone(), false, false)?.resolve(self, None)
     }
 
     /// A set with no climate in it, through the shared holder-set decoder.
@@ -708,13 +728,24 @@ struct Climate {
 enum Selector {
     Generic(Value),
     Climate(Climate),
+    /// A code-declared modifier's selector (`horizon:biome_selector`, rendered by
+    /// `BiomeModifier::json`): inclusions and exclusions by id or tag, or every biome.
+    Declared {
+        include: Vec<String>,
+        exclude: Vec<String>,
+        all: bool,
+    },
     Or(Vec<Selector>),
     And(Vec<Selector>),
     Not(Box<Selector>),
 }
 
 impl Selector {
-    fn read(mut set: Value, allow_climate: bool) -> std::result::Result<Self, String> {
+    fn read(
+        mut set: Value,
+        allow_climate: bool,
+        allow_selector: bool,
+    ) -> std::result::Result<Self, String> {
         let Value::Object(object) = &mut set else {
             return Ok(Self::Generic(set));
         };
@@ -736,6 +767,27 @@ impl Selector {
                 }
                 Ok(Self::Climate(climate))
             }
+            Some("horizon:biome_selector") if allow_selector => {
+                let names = |key: &str| -> std::result::Result<Vec<String>, String> {
+                    match object.get(key) {
+                        None => Ok(Vec::new()),
+                        Some(Value::Array(list)) => list
+                            .iter()
+                            .map(|v| {
+                                v.as_str()
+                                    .map(str::to_owned)
+                                    .ok_or_else(|| format!("biome selector {key}: not a name"))
+                            })
+                            .collect(),
+                        Some(_) => Err(format!("biome selector {key}: not a list")),
+                    }
+                };
+                Ok(Self::Declared {
+                    include: names("include")?,
+                    exclude: names("exclude")?,
+                    all: matches!(object.get("all"), Some(Value::Bool(true))),
+                })
+            }
             Some("neoforge:or" | "or" | "neoforge:and" | "and")
                 if object.get("values").is_some_and(Value::is_array) =>
             {
@@ -748,7 +800,7 @@ impl Selector {
                 );
                 let values = values
                     .into_iter()
-                    .map(|v| Self::read(v, allow_climate))
+                    .map(|v| Self::read(v, allow_climate, allow_selector))
                     .collect::<std::result::Result<_, _>>()?;
                 Ok(if is_or {
                     Self::Or(values)
@@ -758,7 +810,11 @@ impl Selector {
             }
             Some("neoforge:not" | "not") if object.contains_key("value") => {
                 let value = object.remove("value").unwrap();
-                Ok(Self::Not(Box::new(Self::read(value, allow_climate)?)))
+                Ok(Self::Not(Box::new(Self::read(
+                    value,
+                    allow_climate,
+                    allow_selector,
+                )?)))
             }
             _ => Ok(Self::Generic(set)),
         }
@@ -768,6 +824,16 @@ impl Selector {
         &self,
         registry: &Registry<'_>,
         biomes: Option<&J>,
+    ) -> std::result::Result<Vec<String>, String> {
+        self.resolve_with_warnings(registry, biomes, &mut Vec::new())
+    }
+
+    /// `resolve`, with the names a biome selector skipped named in `warnings`.
+    fn resolve_with_warnings(
+        &self,
+        registry: &Registry<'_>,
+        biomes: Option<&J>,
+        warnings: &mut Vec<String>,
     ) -> std::result::Result<Vec<String>, String> {
         match self {
             Self::Generic(set) => registry.resolve_leaf(set),
@@ -802,30 +868,70 @@ impl Selector {
             Self::Or(values) => {
                 let mut out = Vec::new();
                 for value in values {
-                    extend(&mut out, value.resolve(registry, biomes)?);
+                    extend(
+                        &mut out,
+                        value.resolve_with_warnings(registry, biomes, warnings)?,
+                    );
                 }
                 Ok(out)
             }
             Self::And(values) => {
                 let mut values = values.iter();
                 let mut out = match values.next() {
-                    Some(value) => value.resolve(registry, biomes)?,
+                    Some(value) => value.resolve_with_warnings(registry, biomes, warnings)?,
                     None => Vec::new(),
                 };
                 for value in values {
-                    let ids = value.resolve(registry, biomes)?;
+                    let ids = value.resolve_with_warnings(registry, biomes, warnings)?;
                     out.retain(|id| ids.contains(id));
                 }
                 Ok(out)
             }
             Self::Not(value) => {
-                let excluded = value.resolve(registry, biomes)?;
+                let excluded = value.resolve_with_warnings(registry, biomes, warnings)?;
                 Ok(registry
                     .ids
                     .iter()
                     .filter(|id| !excluded.contains(id))
                     .cloned()
                     .collect())
+            }
+            Self::Declared {
+                include,
+                exclude,
+                all,
+            } => {
+                // One name at a time, so a biome or tag the world lacks skips only
+                // itself: an inclusion is named in `warnings`, an exclusion of an
+                // absent biome or tag is already true and stays silent, but a
+                // defined tag that cannot fully expand is an error.
+                let mut out = Vec::new();
+                for name in include {
+                    match registry.resolve(&Value::String(name.clone())) {
+                        Ok(ids) => extend(&mut out, ids),
+                        Err(e) => warnings.push(format!("{e}: skipped")),
+                    }
+                }
+                if *all {
+                    extend(&mut out, registry.ids.iter().cloned());
+                }
+                let mut excluded = Vec::new();
+                for name in exclude {
+                    match registry.resolve(&Value::String(name.clone())) {
+                        Ok(ids) => extend(&mut excluded, ids),
+                        Err(e)
+                            if name.starts_with('#')
+                                && registry
+                                    .tags
+                                    .contains_key(&full(name.trim_start_matches('#'))) =>
+                        {
+                            return Err(e);
+                        }
+                        Err(_) => {}
+                    }
+                }
+                out.retain(|id| !excluded.contains(id));
+                Ok(out)
             }
         }
     }
@@ -858,9 +964,10 @@ pub(super) fn apply(
     let mut changed: BTreeMap<String, J> = BTreeMap::new();
     for m in adds.chain(removes).chain(modifies) {
         let at = |e: String| format!("{}: {e}", m.name);
+        let mut selector_warnings = Vec::new();
         let resolved: std::result::Result<(Vec<String>, Vec<String>), String> = m
             .biomes
-            .resolve(biome_reg, Some(biomes))
+            .resolve_with_warnings(biome_reg, Some(biomes), &mut selector_warnings)
             .and_then(|targets| {
                 let ids = match &m.action {
                     Action::AddFeatures { features, .. }
@@ -884,6 +991,7 @@ pub(super) fn apply(
                 };
                 Ok((targets, ids))
             });
+        warnings.extend(selector_warnings.into_iter().map(&at));
         let (targets, ids) = match resolved {
             Ok(both) => both,
             Err(e) => {
@@ -891,6 +999,11 @@ pub(super) fn apply(
                 continue;
             }
         };
+        if targets.is_empty() && matches!(m.biomes, Selector::Declared { .. }) {
+            warnings.push(at(
+                "biome selector resolved empty: applied to no biome".into()
+            ));
+        }
         if matches!(&m.action, Action::AddSpawns(s) if s.is_empty()) {
             continue;
         }
@@ -1355,5 +1468,71 @@ mod removal_cycles {
                 );
             }
         }
+    }
+
+    #[test]
+    fn declared_exclusion_of_broken_defined_tag_errors() {
+        let ids: BTreeSet<String> = ["test:one"].into_iter().map(String::from).collect();
+        let tags: BTreeMap<String, String> = BTreeMap::from([(
+            "test:broken".into(),
+            r##"{"values": ["test:one", "#test:missing"]}"##.into(),
+        )]);
+        let registry = Registry {
+            what: "biome",
+            ids: &ids,
+            tags: &tags,
+        };
+        let selector = Selector::Declared {
+            include: Vec::new(),
+            exclude: vec!["#test:broken".into()],
+            all: true,
+        };
+        assert!(
+            selector
+                .resolve_with_warnings(&registry, None, &mut Vec::new())
+                .is_err()
+        );
+        assert!(selector.resolve(&registry, None).is_err());
+    }
+
+    #[test]
+    fn absent_excluded_biome_and_tag_are_inert() {
+        let ids: BTreeSet<String> = ["test:one", "test:two"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let tags = BTreeMap::new();
+        let registry = Registry {
+            what: "biome",
+            ids: &ids,
+            tags: &tags,
+        };
+        let selector = Selector::Declared {
+            include: Vec::new(),
+            exclude: vec!["test:absent".into(), "#test:absent".into()],
+            all: true,
+        };
+        assert_eq!(
+            selector.resolve(&registry, None).unwrap(),
+            ["test:one", "test:two"]
+        );
+    }
+
+    #[test]
+    fn biome_selector_is_accepted_only_for_declared_modifiers() {
+        let text = r#"{
+            "type": "neoforge:add_carvers",
+            "carvers": [],
+            "biomes": {"type": "horizon:biome_selector", "include": ["test:one"]}
+        }"#;
+        let mut warnings = Vec::new();
+        let data = Modifier::read("test", "m.json", text, &mut warnings)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(data.biomes, Selector::Generic(_)));
+        let declared = Modifier::read_declared("test", "m.json", text, &mut warnings)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(declared.biomes, Selector::Declared { .. }));
     }
 }

@@ -3291,8 +3291,16 @@ pub fn biome_modifiers_over_packs(
     };
     let mut warnings = Vec::new();
     let mut modifiers = Vec::new();
-    for [m, file, text] in saved.modifiers.iter().chain(declared) {
+    for [m, file, text] in &saved.modifiers {
         modifiers.extend(biomes::Modifier::read(m, file, text, &mut warnings)?);
+    }
+    for [m, file, text] in declared {
+        modifiers.extend(biomes::Modifier::read_declared(
+            m,
+            file,
+            text,
+            &mut warnings,
+        )?);
     }
     // What the generator reads without the modifiers over the packs.
     let packed = packs.apply("biomes", read(BIOMES)?);

@@ -11,6 +11,7 @@ pub mod tests {
     fn modifier() -> BiomeModifier {
         BiomeModifier {
             biomes: vec!["#minecraft:is_forest".to_string()],
+            selector: None,
             operation: BiomeModifierOperation::RemoveSpawns {
                 entity_types: vec!["minecraft:zombie".to_string()],
             },
@@ -45,6 +46,7 @@ pub mod tests {
             for temperature in [true, false] {
                 let modifier = BiomeModifier {
                     biomes: vec!["minecraft:plains".into()],
+                    selector: None,
                     operation: BiomeModifierOperation::ModifyBiome {
                         temperature: temperature.then_some(value),
                         downfall: (!temperature).then_some(value),
@@ -94,6 +96,7 @@ pub mod tests {
         // The modifier itself is checked.
         let bad = BiomeModifier {
             biomes: Vec::new(),
+            selector: None,
             ..modifier()
         };
         assert_eq!(

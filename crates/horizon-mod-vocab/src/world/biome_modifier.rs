@@ -193,13 +193,32 @@ pub enum BiomeModifierOperation {
     },
 }
 
-/// A biome modifier: the biomes it applies to and what it does to them.
+/// Which biomes a modifier applies to, beyond its plain `biomes` list: inclusions and
+/// exclusions by biome id or tag, or every biome. Exclusion wins over every inclusion.
+/// A selector resolves against the world's final biomes and tags when its tables build,
+/// so biomes other mods and packs add are matched without the declaring mod listing them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+// exhaustive: a mod builds it with a literal; the game reads it
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct BiomeSelector {
+    /// Biome ids (`minecraft:plains`) or biome tags (`#minecraft:is_forest`) to include.
+    pub include: Vec<String>,
+    /// Biome ids or biome tags to exclude, even when included or `all` is set.
+    pub exclude: Vec<String>,
+    /// Whether every biome is included before exclusions.
+    pub all: bool,
+}
+
+/// A biome modifier: the biomes or selector it applies to and what it does to them.
 #[derive(Clone, Debug, PartialEq)]
 // exhaustive: a mod builds it with a literal; the game reads it
 #[derive(horizon_mod_api_macros::Wire)]
 pub struct BiomeModifier {
     /// Biome ids (`minecraft:plains`) or biome tags (`#minecraft:is_forest`).
     pub biomes: Vec<String>,
+    /// The selector beside `biomes`; `None` keeps the plain list meaning. `biomes` may be
+    /// empty only when a selector is set.
+    pub selector: Option<BiomeSelector>,
     /// The change.
     pub operation: BiomeModifierOperation,
 }
@@ -249,6 +268,13 @@ fn names_ok(names: &[String], tags: bool) -> Result<(), BiomeModifierError> {
     }
 }
 
+fn names_valid(names: &[String], tags: bool) -> Result<(), BiomeModifierError> {
+    match names.iter().all(|n| name_ok(n, tags)) {
+        true => Ok(()),
+        false => Err(BiomeModifierError::InvalidName),
+    }
+}
+
 fn step_ok(step: &str) -> Result<(), BiomeModifierError> {
     match STEPS.contains(&step) {
         true => Ok(()),
@@ -259,7 +285,14 @@ fn step_ok(step: &str) -> Result<(), BiomeModifierError> {
 impl BiomeModifier {
     /// Whether every field is something the game can apply; the first problem found.
     pub fn check(&self) -> Result<(), BiomeModifierError> {
-        names_ok(&self.biomes, true)?;
+        if self.biomes.is_empty() && self.selector.is_none() {
+            return Err(BiomeModifierError::EmptyList);
+        }
+        names_valid(&self.biomes, true)?;
+        if let Some(selector) = &self.selector {
+            names_valid(&selector.include, true)?;
+            names_valid(&selector.exclude, true)?;
+        }
         match &self.operation {
             BiomeModifierOperation::AddFeatures { features, step } => {
                 names_ok(features, true)?;
@@ -538,7 +571,19 @@ impl BiomeModifier {
                 file
             }
         };
-        file["biomes"] = set(&self.biomes);
+        match &self.selector {
+            None => file["biomes"] = set(&self.biomes),
+            Some(selector) => {
+                let mut include = self.biomes.clone();
+                include.extend(selector.include.iter().cloned());
+                file["biomes"] = json!({
+                    "type": "horizon:biome_selector",
+                    "include": include,
+                    "exclude": selector.exclude,
+                    "all": selector.all,
+                });
+            }
+        }
         file.to_string()
     }
 }
@@ -554,6 +599,7 @@ mod tests {
     fn modifier(operation: BiomeModifierOperation) -> BiomeModifier {
         BiomeModifier {
             biomes: strings(&["#minecraft:is_forest"]),
+            selector: None,
             operation,
         }
     }
@@ -894,5 +940,120 @@ mod tests {
         });
         m.biomes = strings(&["plains"]);
         assert_eq!(m.check(), Err(BiomeModifierError::InvalidName));
+    }
+
+    #[test]
+    fn selector_check_allows_empty_biomes_only_with_a_selector() {
+        let operation = || BiomeModifierOperation::RemoveSpawns {
+            entity_types: strings(&["minecraft:zombie"]),
+        };
+        let mut m = BiomeModifier {
+            biomes: Vec::new(),
+            selector: Some(BiomeSelector {
+                include: strings(&["#minecraft:is_overworld"]),
+                exclude: strings(&["minecraft:mushroom_fields"]),
+                all: false,
+            }),
+            operation: operation(),
+        };
+        assert_eq!(m.check(), Ok(()));
+        m.selector = None;
+        assert_eq!(m.check(), Err(BiomeModifierError::EmptyList));
+        let all = BiomeModifier {
+            biomes: Vec::new(),
+            selector: Some(BiomeSelector {
+                include: Vec::new(),
+                exclude: Vec::new(),
+                all: true,
+            }),
+            operation: operation(),
+        };
+        assert_eq!(all.check(), Ok(()));
+    }
+
+    #[test]
+    fn selector_check_refuses_invalid_names_in_either_set() {
+        let operation = || BiomeModifierOperation::RemoveSpawns {
+            entity_types: strings(&["minecraft:zombie"]),
+        };
+        let with = |biomes: &[&str], include: &[&str], exclude: &[&str]| BiomeModifier {
+            biomes: strings(biomes),
+            selector: Some(BiomeSelector {
+                include: strings(include),
+                exclude: strings(exclude),
+                all: false,
+            }),
+            operation: operation(),
+        };
+        assert_eq!(
+            with(&["minecraft:plains"], &["plains"], &[]).check(),
+            Err(BiomeModifierError::InvalidName)
+        );
+        assert_eq!(
+            with(&["minecraft:plains"], &[], &["#is_forest"]).check(),
+            Err(BiomeModifierError::InvalidName)
+        );
+        assert_eq!(
+            with(&["plains"], &["#minecraft:is_forest"], &[]).check(),
+            Err(BiomeModifierError::InvalidName)
+        );
+    }
+
+    #[test]
+    fn selector_json_renders_the_selector_object_and_plain_json_is_unchanged() {
+        let plain = modifier(BiomeModifierOperation::RemoveSpawns {
+            entity_types: strings(&["minecraft:zombie"]),
+        });
+        let file: Value = serde_json::from_str(&plain.json()).unwrap();
+        assert_eq!(
+            file,
+            json!({
+                "type": "neoforge:remove_spawns",
+                "biomes": "#minecraft:is_forest",
+                "entity_types": "minecraft:zombie",
+            })
+        );
+        let selected = BiomeModifier {
+            biomes: strings(&["minecraft:plains"]),
+            selector: Some(BiomeSelector {
+                include: strings(&["#minecraft:is_forest"]),
+                exclude: strings(&["minecraft:dark_forest"]),
+                all: false,
+            }),
+            operation: BiomeModifierOperation::RemoveSpawns {
+                entity_types: strings(&["minecraft:zombie"]),
+            },
+        };
+        let file: Value = serde_json::from_str(&selected.json()).unwrap();
+        assert_eq!(
+            file["biomes"],
+            json!({
+                "type": "horizon:biome_selector",
+                "include": ["minecraft:plains", "#minecraft:is_forest"],
+                "exclude": ["minecraft:dark_forest"],
+                "all": false,
+            })
+        );
+        let all = BiomeModifier {
+            biomes: Vec::new(),
+            selector: Some(BiomeSelector {
+                include: Vec::new(),
+                exclude: Vec::new(),
+                all: true,
+            }),
+            operation: BiomeModifierOperation::RemoveSpawns {
+                entity_types: strings(&["minecraft:zombie"]),
+            },
+        };
+        let file: Value = serde_json::from_str(&all.json()).unwrap();
+        assert_eq!(
+            file["biomes"],
+            json!({
+                "type": "horizon:biome_selector",
+                "include": [],
+                "exclude": [],
+                "all": true,
+            })
+        );
     }
 }
