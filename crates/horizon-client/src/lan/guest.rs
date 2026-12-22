@@ -4042,7 +4042,6 @@ mod tests {
 
     #[test]
     fn custom_potion_contents_reach_the_client() {
-        use horizon_protocol::buf::Writer;
         let synced_id = |registry: &str, name: &str| match (registry, name) {
             ("minecraft:mob_effect", "minecraft:speed") => Some(1),
             _ => None,
