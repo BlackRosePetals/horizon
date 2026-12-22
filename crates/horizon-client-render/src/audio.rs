@@ -558,6 +558,7 @@ impl Mixer {
     }
 }
 
+#[derive(Default)]
 struct StreamSamples {
     used: usize,
     slack: usize,
@@ -577,11 +578,7 @@ impl StreamBudget {
     fn new(max_workers: usize, max_samples: usize) -> Self {
         Self {
             workers: AtomicUsize::new(0),
-            samples: Mutex::new(StreamSamples {
-                used: 0,
-                slack: 0,
-                trim_requested: false,
-            }),
+            samples: Mutex::default(),
             trimmed: std::sync::Condvar::new(),
             max_workers,
             max_samples,
