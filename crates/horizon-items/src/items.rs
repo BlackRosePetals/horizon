@@ -3803,7 +3803,7 @@ impl<R: RandomSource> LootContext<'_, R> {
                         })
                     };
                     let data = stack.data_mut();
-                    let explosion = data.firework_explosion.get_or_insert_with(Default::default);
+                    let explosion = data.firework_explosion.get_or_insert_default();
                     if let Some(shape) = f["shape"].as_str() {
                         explosion.shape = crate::firework::FireworkShape::from_name(shape);
                     }
