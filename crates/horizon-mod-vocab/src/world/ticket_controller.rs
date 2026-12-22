@@ -20,6 +20,42 @@ pub enum TicketFootprint {
     Compact3x3,
 }
 
+/// A chunk loader standing on a block, for `chunk.set_transient_loader`.
+///
+/// On a dedicated server, a compact ticket that requests natural spawning and
+/// names a loader block keeps monsters around that block as a player there
+/// would: they despawn by their distance from it, take no room in players' mob
+/// cap, and, unless turned off, up to 12 per center (and no more than the monster
+/// limit leaves around the block) spawn with no player near,
+/// by vanilla's placement rules and ranges. The footprint gives the area: the
+/// center chunk ([`TicketFootprint::Compact1x1`]) or the 3×3 around it
+/// ([`TicketFootprint::Compact3x3`]). Player-covered chunks keep their usual
+/// spawning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, horizon_mod_api_macros::Wire)]
+#[non_exhaustive]
+pub struct ChunkLoader {
+    /// The loader's block.
+    pub block: [i32; 3],
+    /// Whether monsters spawn here with no player near.
+    pub monsters: bool,
+}
+
+impl ChunkLoader {
+    /// A loader at `block`, with monsters spawning.
+    pub const fn at(block: [i32; 3]) -> Self {
+        Self {
+            block,
+            monsters: true,
+        }
+    }
+    /// The same loader spawning no monsters. Where a loader that does spawn
+    /// them overlaps it, they still spawn.
+    pub const fn without_monsters(mut self) -> Self {
+        self.monsters = false;
+        self
+    }
+}
+
 /// What the game knows about a registered controller.
 pub(crate) struct ControllerInfo {
     /// The namespaced id, `mymod:quarry`, which the tickets are saved under.

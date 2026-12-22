@@ -1,0 +1,3 @@
+ids = ["handle:ChunkRef::set_transient_loader"]
+why = "A mod whose chunk loader holds a runtime-only ticket can name the block it stands at (ChunkLoader) and whether monsters spawn there, so a dedicated server spawns and despawns remote monsters by their distance from it."
+migrate = "Additive. A saved ticket owned by a block needs no call, and a ticket with no loader block behaves as before."

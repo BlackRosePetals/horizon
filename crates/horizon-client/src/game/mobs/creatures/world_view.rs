@@ -143,6 +143,9 @@ impl Game<'_> {
                 None
             },
             border: Some(self.border.geometry()),
+            compact_tickets: (!self.streaming.compact_forced.is_empty()
+                && self.is_dedicated_server())
+            .then_some(&self.streaming.compact_forced),
             // The first player in the level: a server has no player of its own.
             difficulty: self.local_difficulty(
                 self.level_players_iter()

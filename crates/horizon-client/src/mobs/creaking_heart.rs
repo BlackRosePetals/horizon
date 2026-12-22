@@ -1183,6 +1183,7 @@ mod tests {
             asks_baby_spawn: false,
             asks_is_ladder: false,
             border: None,
+            compact_tickets: None,
             section_writer: None,
         };
         f(&w);

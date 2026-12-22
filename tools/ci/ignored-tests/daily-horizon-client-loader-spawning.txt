@@ -1,0 +1,1 @@
+horizon-client game::natural_spawning::loader::tests::funded_loader_spawns_and_expires_without_a_player lib daily resources

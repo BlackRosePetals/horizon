@@ -425,6 +425,11 @@ pub trait NaturalLevel: SpawnLevel {
     /// Where the players `getNearestPlayer(x, y, z, -1, false)` measures to
     /// are: every one that is not a spectator.
     fn nearest_player_positions(&self) -> &[[f64; 3]];
+    /// [`crate::mobs::MobWorld::loader_distance_sqr`], read only by the separate, capped pass
+    /// for chunk loaders ([`SpawnState::for_remote_monsters`]).
+    fn loader_distance_sqr(&self, _pos: Vec3) -> Option<f64> {
+        None
+    }
     /// Those of [`Self::nearest_player_positions`] within `extent` of
     /// `(x, z)` on both axes, and possibly others: the caller tests each. A
     /// level with many players indexes them ([`PlayerSquares`]).
@@ -1021,6 +1026,7 @@ pub struct SpawnPlayer {
 /// `LocalMobCapCalculator`.
 #[derive(Clone, Debug)]
 pub struct SpawnState {
+    remote_monsters: bool,
     spawnable_chunks: i32,
     /// The level's `getMaxInstancesPerChunk` values.
     limits: SpawnLimits,
@@ -1127,6 +1133,7 @@ impl SpawnState {
         buffers.player_counts.clear();
         buffers.player_counts.resize(players.len(), [0; 8]);
         Self {
+            remote_monsters: false,
             spawnable_chunks,
             limits: SpawnLimits::VANILLA,
             counts: [0; 8],
@@ -1153,6 +1160,12 @@ impl SpawnState {
         for (own, other) in self.counts.iter_mut().zip(counts) {
             *own += other;
         }
+        self
+    }
+    /// Only for a separately budgeted loader pass. Keep real players for
+    /// proximity checks, hooks, and targeting. No artificial player exists.
+    pub fn for_remote_monsters(mut self) -> Self {
+        self.remote_monsters = true;
         self
     }
     /// The state with the level's own spawn limits in place of vanilla's.
@@ -1444,7 +1457,18 @@ pub fn spawn_category_for_position<L: NaturalLevel, R: RandomSource>(
             let (xx, zz) = (f64::from(x) + 0.5, f64::from(z) + 0.5);
             trace(Event::Try(x, z));
             attempt_count(0);
-            let Some(distance) = nearest.distance_sqr(l, xx, f64::from(y), zz) else {
+            let real = nearest.distance_sqr(l, xx, f64::from(y), zz);
+            let distance = if state.remote_monsters && category == Category::Monster {
+                let Some(loader) = l.loader_distance_sqr(Vec3::new(xx, f64::from(y), zz)) else {
+                    continue;
+                };
+                if loader > f64::from(category.despawn_distance()).powi(2) {
+                    continue;
+                }
+                real.map_or(loader, |d| d.min(loader))
+            } else if let Some(distance) = real {
+                distance
+            } else {
                 continue;
             };
             if !right_distance(l, chunk, [x, y, z], distance) {

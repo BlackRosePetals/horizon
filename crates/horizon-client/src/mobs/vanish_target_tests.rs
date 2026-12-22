@@ -259,6 +259,7 @@ fn hidden_player_is_untargetable_by_mobs_and_hostile_triggers() {
         asks_baby_spawn: false,
         asks_is_ladder: false,
         border: None,
+        compact_tickets: None,
         section_writer: None,
     };
 

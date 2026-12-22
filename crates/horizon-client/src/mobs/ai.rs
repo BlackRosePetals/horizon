@@ -3939,9 +3939,22 @@ pub fn requires_custom_persistence(m: &Mob) -> bool {
 }
 /// Mob.checkDespawn, before the tick. Returns false when the mob is discarded.
 fn check_despawn(m: &mut Mob, w: &MobWorld) -> bool {
-    check_despawn_at(m, w.difficulty.effective == 0.0, w.nearest_player)
+    let mut distance = w.nearest_player.map(|p| m.distance_sqr(p));
+    // A loader block counts as a player for how far a monster is: for the idle roll as for the
+    // hard distance. AI still sees only real players.
+    if m.kind.category == "monster"
+        && let Some(loader) = w.loader_distance_sqr(m.position)
+    {
+        distance = Some(distance.map_or(loader, |d| d.min(loader)));
+    }
+    check_despawn_distance(m, w.difficulty.effective == 0.0, distance)
 }
+#[cfg(test)]
 pub(super) fn check_despawn_at(m: &mut Mob, peaceful: bool, nearest_player: Option<Vec3>) -> bool {
+    check_despawn_distance(m, peaceful, nearest_player.map(|p| m.distance_sqr(p)))
+}
+
+fn check_despawn_distance(m: &mut Mob, peaceful: bool, distance: Option<f64>) -> bool {
     // A mannequin is a LivingEntity, which never despawns.
     if m.species() == Species::Mannequin {
         return true;
@@ -3956,10 +3969,9 @@ pub(super) fn check_despawn_at(m: &mut Mob, peaceful: bool, nearest_player: Opti
     if peaceful && !m.kind.allowed_in_peaceful() {
         return false;
     }
-    let Some(p) = nearest_player else {
+    let Some(d) = distance else {
         return true;
     };
-    let d = m.distance_sqr(p);
     let persistent = m.persistent || requires_custom_persistence(m);
     // removeWhenFarAway: animals, villagers, golems, patrols and raiders,
     // zombie villagers being cured and ridden mobs stay, bar the two felines.

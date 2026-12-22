@@ -516,6 +516,17 @@ for the chests and signs it restores; then the same call with `false` lets them 
 restart in the middle leaves nothing held. Load a large area in batches: each forced chunk stays in memory until its
 ticket goes.
 
+A chunk loader can farm monsters with nobody near: register its controller with `TicketFootprint::Compact1x1` (the
+centre chunk) or `Compact3x3` and, on a dedicated server, hold the centre chunk with
+`chunk.set_transient_loader(host, controller, operation, ChunkLoader::at(block), true)`, where `block` is the loader's
+block in that chunk (a saved `set_mod_forced` ticket with natural spawning needs no extra call: its owner block is the
+loader). Monsters then spawn and despawn by their distance from that block as from a player there: none within 24
+blocks, none past 128, and they take no room in players' mob cap. Each centre holds at most 12, and no more than the
+monster limit (70) leaves after the hostile mobs within 128 blocks of its block. With several loaders in one chunk, one
+of them stands for it: one that spawns monsters, then the larger. Each chunk with room gets one attempt on every tick
+monsters spawn, chunks near a player spawn as usual, and cage spawners still need a player.
+`ChunkLoader::at(block).without_monsters()` spawns none but keeps the rest.
+
 Where Horizon differs from vanilla: vanilla sends and relights per edit and has no call that lights a set of chunks at once, so `relight_chunks` only queues the work (256 chunks a call, 4096 columns waiting) and never stalls the server thread; `show_block` and `place_block` check the position and the state before anything runs, where vanilla's packet and `setBlock` would wrap or ignore them.
 
 A command usage may also name `<pos:vec3>` (`Vec3Argument.vec3()`): the point typed, delivered as `CommandArgumentValue::Vec3([f64; 3])`. A whole x or z is the block's centre (`1` is `1.5`) and y is as typed; relative and local coordinates resolve against the command's source. Fewer than three numbers, or text, is a parse error and the command does not run.

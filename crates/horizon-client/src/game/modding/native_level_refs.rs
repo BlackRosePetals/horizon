@@ -967,6 +967,29 @@ impl Game<'_> {
         self.mod_ticket_streaming(chunk, controller)
             .is_some_and(|streaming| streaming.set_transient_forced(ticket, footprint, forced))
     }
+    /// `chunk_set_transient_forced` with natural spawning for the loader block `loader`.
+    pub(super) fn chunk_set_transient_loader(
+        &mut self,
+        chunk: ChunkRef,
+        controller: TicketController,
+        operation: u128,
+        loader: mod_api::ChunkLoader,
+        forced: bool,
+    ) -> bool {
+        if !forced {
+            return self.chunk_set_transient_forced(chunk, controller, operation, false, true);
+        }
+        let [x, z] = chunk.pos();
+        let ticket = horizon_client::mod_chunk_tickets::TransientTicket {
+            controller: controller.slot(),
+            operation,
+            chunk: (x, z),
+            natural_spawning: true,
+        };
+        let footprint = controller.footprint();
+        self.mod_ticket_streaming(chunk, controller)
+            .is_some_and(|streaming| streaming.hold_transient_loader(ticket, footprint, loader))
+    }
     /// The streaming of `chunk`'s level for a ticket of `controller`: None
     /// outside the calling mod's own controller, for a chunk outside the
     /// world and for a level the server has not opened.
