@@ -919,8 +919,8 @@ class CompileLockTests(unittest.TestCase):
             return yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
         # The game's builds run on GitHub's runners since the Mac mini left (2026-12), where no turn is taken.
         main = load("parity-main.yml")["jobs"]["parity-main"]
-        # 20 min of waiting and the 240 min prebuild limit (tools/parity.py) leave setup and the harnesses 100.
-        self.assertEqual(main["timeout-minutes"], 360)
+        # 20 min of waiting and the 240 min prebuild limit (tools/parity.py) leave setup and the harnesses 220.
+        self.assertEqual(main["timeout-minutes"], 480)
         self.assertEqual(main["env"]["HORIZON_COMPILE_LOCK_ROLE"], "main")
         harnesses = next(step for step in main["steps"] if step.get("id") == "harnesses")
         self.assertIn("\nexec python3 tools/parity.py --changed", harnesses["run"])

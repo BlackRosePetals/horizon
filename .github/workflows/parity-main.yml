@@ -29,8 +29,9 @@ jobs:
     runs-on: [self-hosted, linux, horizon-parity-main]
     # A batch reruns up to ~670 harnesses: 89-234 min in the nine runs logged up to 2026-11-20 (then with the merge
     # search), the longest on a loaded Mac (an 85 min probe prebuild). After the oracle shim's key changes, its
-    # records are rebuilt once, which adds up to ~23 min to the first full run.
-    timeout-minutes: 360
+    # records are rebuilt once, which adds up to ~23 min to the first full run. On the Detroit runner all of it took
+    # 5 h 40 min on 2026-12-22 (a 150 min prebuild), and the next run's prebuild alone 180 min.
+    timeout-minutes: 480
     env:
       # This run's identity: tools/parity.py records it with the harnesses that failed (last-run.json), and the verdict
       # judges only a list this run wrote, never one an earlier run left when this batch stopped before writing its own.
@@ -44,7 +45,7 @@ jobs:
       # read-only source tree here.
       PARITY_SHARED: /srv/horizon-parity-main/cache/parity-shared
       # On Linux compile_lock.py is a no-op. The prebuild has 240 min (tools/parity.py PREBUILD_LIMIT): a prebuild that
-      # builds everything takes over 2 hours even alone. Of the job's 360 min, 120 remain beyond that limit.
+      # builds everything takes over 2 hours even alone. Of the job's 480 min, 240 remain beyond that limit.
       HORIZON_COMPILE_LOCK_ROLE: main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

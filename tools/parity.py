@@ -890,7 +890,7 @@ def fast_test_selection(selection):
 
 
 # parity-main's probe prebuild ends the run past this, after its turn on the Mac (tools/compile_lock.py): a prebuild
-# that builds everything takes over 2 hours even alone, and this leaves 120 of the job's 360 min.
+# that builds everything takes over 2 hours even alone, and this leaves 240 of the job's 480 min.
 PREBUILD_LIMIT = {"main": 240 * 60}
 
 
