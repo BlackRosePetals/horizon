@@ -2328,15 +2328,11 @@ impl Game<'_> {
     /// stamp, so any write since they were built (an item's move, an
     /// explosion's push, a command, a pickup) makes them scan, then rebuild.
     fn cart_suck_items(&mut self, hopper: &View, min: [f64; 3], max: [f64; 3]) -> bool {
-        if !self
-            .pickup_columns
-            .get_or_insert_with(Default::default)
-            .may_reach_area(
-                &self.dropped,
-                (min[0].floor() as i32, max[0].floor() as i32),
-                (min[2].floor() as i32, max[2].floor() as i32),
-            )
-        {
+        if !self.pickup_columns.get_or_insert_default().may_reach_area(
+            &self.dropped,
+            (min[0].floor() as i32, max[0].floor() as i32),
+            (min[2].floor() as i32, max[2].floor() as i32),
+        ) {
             return false;
         }
         self.suck_item_entities(None, hopper, min, max)
