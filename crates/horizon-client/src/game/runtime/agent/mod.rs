@@ -2012,10 +2012,8 @@ impl Game<'_> {
         // Leaving the world (death, a screen, the title) ends movement tasks.
         let interrupted = if self.title.is_some() || self.player.is_none() {
             Some("the world closed")
-        } else if self.screen == Screen::Dead {
-            Some("the player died")
         } else {
-            None
+            (self.screen == Screen::Dead).then_some("the player died")
         };
         match kind {
             TaskKind::Move { keys, until, from } => {
