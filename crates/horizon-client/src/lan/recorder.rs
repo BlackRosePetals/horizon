@@ -2140,23 +2140,21 @@ impl Recorder {
                 self.unmade += 1;
                 return;
             }
-            match writer.try_send(window) {
-                Ok(()) => self.sent += 1,
-                Err(TrySendError::Full(back)) if until.is_some() => {
+            match (writer.try_send(window), until) {
+                (Ok(()), _) => self.sent += 1,
+                (Err(TrySendError::Full(back)), Some(deadline)) => {
                     window = back;
-                    let left = until.map_or(Duration::ZERO, |t| {
-                        t.saturating_duration_since(Instant::now())
-                    });
+                    let left = deadline.saturating_duration_since(Instant::now());
                     std::thread::sleep(left.min(Duration::from_millis(5)));
                     continue;
                 }
-                Err(TrySendError::Full(_)) => {
+                (Err(TrySendError::Full(_)), None) => {
                     if self.dropped == 0 {
                         log::warn!("anticheat recorder: the writer is behind, windows are dropped");
                     }
                     self.dropped += 1;
                 }
-                Err(TrySendError::Disconnected(_)) => self.fail("its writer stopped"),
+                (Err(TrySendError::Disconnected(_)), _) => self.fail("its writer stopped"),
             }
             return;
         }
