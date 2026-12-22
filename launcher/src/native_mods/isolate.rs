@@ -20,7 +20,7 @@ pub enum Why {
     Unfit(String),
     /// It was made for a newer build: what the player reads about it.
     Newer(String),
-    /// It was judged to fit the build, and its compile against it failed.
+    /// The build tried it, and its compile failed.
     DidNotBuild,
 }
 

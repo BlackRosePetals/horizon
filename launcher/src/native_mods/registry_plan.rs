@@ -156,18 +156,13 @@ impl Plan {
     ) -> Result<(), String> {
         let mut index = cargo("update");
         index.arg("--workspace");
-        super::run_verbose(index, "Checking the pinned registry index", verbose, |_| {})
+        super::run_verbose(index, super::culprit::RESOLVING, verbose, |_| {})
             .map_err(|error| self.explain_resolution(error))?;
         let pins = RegistryLock::parse(&super::read_lock(directory)?)?;
         self.check(&pins)?;
         let mut fetch = cargo("fetch");
         fetch.arg("--locked");
-        super::run_verbose(
-            fetch,
-            "Downloading the mods' pinned crates",
-            verbose,
-            |_| {},
-        )
+        super::run_verbose(fetch, super::culprit::DOWNLOADING, verbose, |_| {})
     }
 }
 

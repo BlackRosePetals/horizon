@@ -508,7 +508,15 @@ built_with = "test"
         let install = |publish: Result<(), String>| {
             let p = &index.projects[0];
             let check = || publish.clone();
-            install_planned(&index, &Files::LOCAL, p, &home, false, check, &|_, _| {})
+            install_planned(
+                &index,
+                &Files::LOCAL,
+                p,
+                &home,
+                crate::browser::horizon::Pick::default(),
+                check,
+                &|_, _| {},
+            )
         };
         on_build(dir.path(), OLD, || {
             assert_eq!(install(Err("changed".into())).unwrap_err(), "changed");

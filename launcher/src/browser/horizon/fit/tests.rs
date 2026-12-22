@@ -21,22 +21,45 @@ fn browser(index: Index, build: LocalFit) -> Browser {
     }
 }
 
+fn uses(id: &str, hash: &str) -> Option<String> {
+    let entries = serde_json::json!([{"id":id, "hash":hash}]);
+    let table = serde_json::json!({"schema":uses::USES_SCHEMA, "made_for":PIN, "entries":entries});
+    Some(table.to_string())
+}
+
+/// A mod that changes the game's own code, which must be the code of hash `hash`.
 fn native(dir: &Path, version: &str, hash: &str) -> Index {
-    native_table(dir, version, Some(serde_json::json!({"schema":uses::USES_SCHEMA, "made_for":PIN, "entries":[{"id":"fn:give", "hash":hash}]}).to_string()))
+    native_table(dir, version, uses(LocalFit::TEST_GAME_CODE, hash))
+}
+
+/// A mod that only uses the mod API, of hash `hash`: when that changed, only a compile can tell.
+fn api_only(dir: &Path, version: &str, hash: &str) -> Index {
+    package(dir, version, uses("fn:give", hash), "")
 }
 
 fn native_table(dir: &Path, version: &str, table: Option<String>) -> Index {
+    let mixin = "[[native.mixin]]\nid='m'\ntarget='game::tick'\nkind='HEAD'\nhelper='src/m.rs'\n";
+    package(dir, version, table, mixin)
+}
+
+fn package(dir: &Path, version: &str, table: Option<String>, mixin: &str) -> Index {
+    package_of(ID, dir, version, table, mixin)
+}
+
+fn package_of(id: &str, dir: &Path, version: &str, table: Option<String>, mixin: &str) -> Index {
     let mut index = sample();
     let p = &mut index.projects[0];
     p.kind = index::Kind::NativeMod;
     p.key = None;
+    p.id = id.into();
     let v = &mut p.versions[0];
     let path = dir.join(format!("{version}.hmod"));
     let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
     for (name, text) in [
-        ("Cargo.toml", format!("[package]\nname='{ID}'\nversion='{version}'\n[dependencies]\nhorizon-mod-api={{ path = '.horizon/sdk/api/crates/horizon-mod-api' }}\n")),
+        ("Cargo.toml", format!("[package]\nname='{id}'\nversion='{version}'\n[dependencies]\nhorizon-mod-api={{ path = '.horizon/sdk/api/crates/horizon-mod-api' }}\n")),
         ("src/lib.rs", "compile_error!(\"the browser must not compile me\");".into()),
-        ("horizon-mod.toml", format!("id='{ID}'\nname='HUD'\nversion='{version}'\napi='0.2'\ncapabilities=['registries']\n[native]\ngame='{GAME}'\nhorizon='{PIN}'\nmixins='{MIXINS}'\n")),
+        ("horizon-mod.toml", format!("id='{id}'\nname='HUD'\nversion='{version}'\napi='0.2'\ncapabilities=['registries']\n[native]\ngame='{GAME}'\nhorizon='{PIN}'\nmixins='{MIXINS}'\n{mixin}")),
+        ("src/m.rs", String::new()),
     ].into_iter().chain(table.map(|text| (uses::USES_FILE, text))) {
         zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(text.as_bytes()).unwrap();
@@ -331,8 +354,19 @@ fn install_rechecks_the_pin_after_download_before_publishing() {
             .is_file());
         return;
     };
-    let mut index = native(&root, "5.1.0", "unused");
+    let needs = "[dependencies]\nhud_library='^0.4'\n";
+    let mut index = package(&root, "5.1.0", uses("fn:give", "unused"), needs);
     index.projects.truncate(1);
+    let library = |v| package_of("hud_library", &root, v, uses("fn:give", "unused"), "");
+    let mut newer = library("0.5.0").projects.remove(0);
+    let library = library("0.4.0");
+    newer.versions.push(library.projects[0].versions[0].clone());
+    index.projects.push(newer);
+    index.projects[0].versions[0].dependencies = vec![index::Requirement {
+        id: "hud_library".into(),
+        version: "^0.4".into(),
+        sha256: String::new(),
+    }];
     fs::write(
         root.join("registry.json"),
         serde_json::to_vec(&index).unwrap(),
@@ -355,7 +389,8 @@ fn install_rechecks_the_pin_after_download_before_publishing() {
     let instance = select(first);
     let offer = Browser::new(Some(&instance)).unwrap().offer(ID).unwrap();
     let home = &instance.home;
-    let error = install(&offer, home, &|_, _| {
+    let never = |old: &installed::Entry, number: &str| Some(only_older(old, number));
+    let error = install(&offer, home, &never, &|_, _| {
         select(second);
     })
     .unwrap_err();
@@ -367,8 +402,20 @@ fn install_rechecks_the_pin_after_download_before_publishing() {
         .join("coords_hud.hmod")
         .exists());
     select(first);
-    let installed = install(&offer, home, &|_, _| {}).unwrap();
-    assert!(home.join(&installed[0].file).is_file());
+    let installed = install(&offer, home, &|_, _| None, &|_, _| {}).unwrap();
+    // With the library it needs, before it.
+    let names: Vec<_> = installed.iter().map(|e| e.project.as_str()).collect();
+    assert_eq!(names, ["hud_library", ID]);
+    assert!(installed.iter().all(|e| home.join(&e.file).is_file()));
+    // A newer library than it takes is never replaced for it: only for the library itself can the
+    // player go back.
+    let newest = project_of(&index, &index.projects[1]).unwrap();
+    installed::install(&Registry, &newest, true, home, &|_, _| {}).unwrap();
+    let error = install(&offer, home, &|_, _| None, &|_, _| {}).unwrap_err();
+    assert!(error.contains("0.5.0") && error.contains("^0.4"), "{error}");
+    let entries = installed::Installed::load(home).unwrap().entries;
+    let library = entries.iter().find(|e| e.project == "hud_library");
+    assert_eq!(library.unwrap().version, "0.5.0");
     assert_eq!(instances::selected().version.as_deref(), Some(first));
 }
 
@@ -404,6 +451,92 @@ fn releases(dir: &Path, versions: &[(&str, &str)]) -> Index {
         index.projects[0].versions.push(older.versions.remove(0));
     }
     index
+}
+
+#[test]
+fn a_mod_only_its_compile_can_judge_is_offered_until_that_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let build = || LocalFit::for_registry_test(root, PLAYED, "now");
+    let offered = |page: &Browser| {
+        let about = page.about(ID, true).unwrap();
+        (about.verdict, about.offer.map(|offer| offer.0.version))
+    };
+    // What it uses changed, or its package doesn't say what it uses.
+    for (version, table) in [
+        ("9.1.0", uses("fn:give", "before")),
+        ("9.0.0", None),
+        ("9.0.1", Some("bad json".into())),
+    ] {
+        let mut page = browser(package(root, version, table, ""), build());
+        assert_eq!(offered(&page), (Verdict::Untested, Some(version.into())));
+        // The game was built with it once, without success.
+        let tried = page.build.as_mut().unwrap();
+        tried.not_built = vec![(ID.into(), version.into())];
+        assert_eq!(offered(&page), (Verdict::Incompatible, None));
+        // That says nothing about another version.
+        page.build.as_mut().unwrap().not_built = vec![(ID.into(), "8.9.0".into())];
+        assert_eq!(offered(&page).0, Verdict::Untested);
+    }
+    // An older version that is known to fit comes first, then the newest that may.
+    let with = |versions: &[(&str, &str)]| {
+        let mut index = api_only(root, versions[0].0, versions[0].1);
+        for (version, hash) in &versions[1..] {
+            let mut older = api_only(root, version, hash).projects.remove(0);
+            index.projects[0].versions.push(older.versions.remove(0));
+        }
+        browser(index, build())
+    };
+    let page = with(&[("9.4.0", "before"), ("9.3.0", "now")]);
+    assert_eq!(offered(&page), (Verdict::Fits, Some("9.3.0".into())));
+    let mut page = with(&[("9.6.0", "before"), ("9.5.0", "before")]);
+    assert_eq!(offered(&page), (Verdict::Untested, Some("9.6.0".into())));
+    page.build.as_mut().unwrap().not_built = vec![(ID.into(), "9.6.0".into())];
+    assert_eq!(offered(&page), (Verdict::Untested, Some("9.5.0".into())));
+}
+
+#[test]
+fn an_untested_mod_installs_and_stays_until_a_newer_or_a_fitting_version_comes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = api_only(dir.path(), "7.3.0", "gone");
+    let mut older = api_only(dir.path(), "7.2.0", "gone").projects.remove(0);
+    index.projects[0].versions.push(older.versions.remove(0));
+    let home = dir.path().join("profile");
+    fs::create_dir_all(&home).unwrap();
+    let item = project_of(&index, &index.projects[0]).unwrap();
+    let entry = || installed::Installed::load(&home).unwrap().entries.remove(0);
+    on_build(dir.path(), "here", || {
+        let done = install_from(&index, &Files::LOCAL, &item, &home, &|_, _| {}).unwrap();
+        assert_eq!(done[0].version, "7.3.0");
+        let offer = update_from(&index, &Files::LOCAL, &home, &entry()).unwrap();
+        assert!(offer.is_none(), "it runs as far as anyone knows");
+        // Needed by another mod, it is kept too, though an older version is known to fit.
+        let mut both = index.clone();
+        let mut fits = api_only(dir.path(), "7.1.0", "here").projects.remove(0);
+        both.projects[0].versions.push(fits.versions.remove(0));
+        let installed = installed::Installed::load(&home).unwrap();
+        let mut planner = InstallPlanner::new(&both, &home, &installed);
+        let folder = tempfile::tempdir().unwrap();
+        planner.downloads = Some(Downloads {
+            files: &Files::LOCAL,
+            folder: folder.path(),
+            progress: &|_, _| {},
+            paths: HashMap::new(),
+        });
+        let p = &both.projects[0];
+        let kept = planner.choose(p, None, true).unwrap();
+        assert_eq!(kept.unwrap().version, "7.3.0");
+        let new = planner.choose(p, None, false).unwrap();
+        assert_eq!(new.unwrap().version, "7.1.0");
+        // The next version is known to fit.
+        let mut newer = index.clone();
+        let mut next = api_only(dir.path(), "7.4.0", "here").projects.remove(0);
+        newer.projects[0]
+            .versions
+            .insert(0, next.versions.remove(0));
+        let offer = update_from(&newer, &Files::LOCAL, &home, &entry()).unwrap();
+        assert_eq!(offer.unwrap().number, "7.4.0");
+    });
 }
 
 /// Runs `run` as an operation on a game of build [`PLAYED`] whose API is `hash`.
@@ -465,8 +598,30 @@ fn installing_and_updating_take_the_newest_release_that_fits_the_game() {
         assert_eq!(offer().unwrap().as_deref(), Some("6.2.0"));
         assert!(goes_back(&entry(), "6.2.0") && !goes_back(&entry(), "6.4.0"));
         let p = &index.projects[0];
-        let error = install_planned(&index, &Files::LOCAL, p, &home, true, || Ok(()), &|_, _| {});
-        assert!(error.unwrap_err().contains("6.2.0 does, but it is older"));
+        let forward = |refusal: Refusal<'_>| {
+            let files = &Files::LOCAL;
+            let pick = Pick {
+                exact: None,
+                back: Some(refusal),
+            };
+            install_planned(&index, files, p, &home, pick, || Ok(()), &|_, _| {})
+        };
+        let error = forward(&|old, number| Some(only_older(old, number))).unwrap_err();
+        assert!(error.contains("6.2.0 does, but it is older"), "{error}");
+        // The command line says how to ask for it.
+        let command = go_back_command(&p.id, Some("Sky"));
+        let ask =
+            |old: &installed::Entry, number: &str| Some(asks_to_go_back(old, number, &command));
+        let error = forward(&ask).unwrap_err();
+        let asked = format!(
+            "mods install {} --source horizon --go-back --instance \"Sky\"",
+            p.id
+        );
+        assert!(
+            error.contains("6.3.0") && error.contains("6.2.0"),
+            "{error}"
+        );
+        assert!(error.ends_with(&asked), "{error}");
         assert_eq!(entry().version, "6.3.0");
         assert_eq!(install().unwrap()[0].version, "6.2.0");
     });

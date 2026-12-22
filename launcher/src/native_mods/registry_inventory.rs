@@ -29,6 +29,14 @@ pub struct Inventory {
 }
 
 impl Inventory {
+    /// Whether whoever allowed this allowed `other` too: it asks for nothing more.
+    pub(super) fn covers(&self, other: &Self) -> bool {
+        let all = |ours: &[String], theirs: &[String]| theirs.iter().all(|c| ours.contains(c));
+        other.added_crates <= self.added_crates
+            && all(&self.build_scripts, &other.build_scripts)
+            && all(&self.proc_macros, &other.proc_macros)
+    }
+
     pub fn label(&self) -> String {
         crate::i18n::trf(
             "Native mod adds {count} registry crates",

@@ -1402,6 +1402,7 @@ impl Launcher {
                             .cursor_pointer()
                             .hover(|s| s.border_color(t.accent))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.check_opened(&provider);
                                 this.mods_open(provider.clone());
                                 cx.notify();
                             })),

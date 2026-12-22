@@ -1,0 +1,489 @@
+//! Which mod a failed build of several is about. A mod is only blamed for what is proven: Cargo
+//! names its own crate as the one whose code didn't compile, or the build works with the mods before it
+//! and fails once it is added. Everything else (no network, a full disk, a step of the launcher's
+//! own) stops the build and blames nobody.
+use super::{compile_failed_mod, internals, mod_id_from_file, CANCELLED};
+use crate::i18n::tr;
+
+/// The step that resolves the mods' crates, by the name its error starts with.
+pub(super) const RESOLVING: &str = "Checking the pinned registry index";
+/// The step that downloads them.
+pub(super) const DOWNLOADING: &str = "Downloading the mods' pinned crates";
+
+/// A mod of the build, in the order they compile (a library before the mods that need it).
+pub(super) struct Mod<'a> {
+    pub id: &'a str,
+    /// Its crate.
+    pub package: &'a str,
+    /// Whether the build may go on without it: it was made for another build.
+    pub blameable: bool,
+    /// Whether nothing says it fits, so it is added after the ones that do.
+    pub untested: bool,
+    /// The mods it can't be built without, by position.
+    pub needs: Vec<usize>,
+}
+
+/// The mods that made the build of `mods` stop with `error`; none when that isn't proven.
+/// `build` compiles the mods at some positions (ascending), reusing what earlier runs compiled.
+pub(super) fn find(
+    error: &str,
+    mods: &[Mod<'_>],
+    mut build: impl FnMut(&[usize]) -> Result<(), String>,
+) -> Vec<String> {
+    if !theirs(error) {
+        return Vec::new();
+    }
+    let blamed = |named: Vec<usize>| -> Vec<String> {
+        let named = named.into_iter().filter(|&at| mods[at].blameable);
+        named.map(|at| mods[at].id.to_owned()).collect()
+    };
+    let named = named(error, mods);
+    if !named.is_empty() {
+        return blamed(named);
+    }
+    let order = order(mods);
+    let base = order.iter().filter(|(rank, _)| *rank == 0).count();
+    let mut run = |count: usize| {
+        let mut set: Vec<usize> = order[..count].iter().map(|(_, at)| *at).collect();
+        set.sort_unstable();
+        build(&set)
+    };
+    // Without any of them it must work, or it isn't about a mod.
+    if base == order.len() || run(base).is_err() {
+        return Vec::new();
+    }
+    // The first `works` build, the first `fails` don't.
+    let (mut works, mut fails) = (base, order.len());
+    while fails - works > 1 {
+        let middle = works + (fails - works) / 2;
+        match run(middle) {
+            Ok(()) => works = middle,
+            Err(error) if !theirs(&error) => return Vec::new(),
+            Err(error) => {
+                let named = self::named(&error, mods);
+                if !named.is_empty() {
+                    return blamed(named);
+                }
+                fails = middle;
+            }
+        }
+    }
+    blamed(vec![order[works].1])
+}
+
+/// The positions of `mods` with a rank, sorted: the mods the build can't go on without, then
+/// those that fit, then the untested ones, each after the mods it needs.
+fn order(mods: &[Mod<'_>]) -> Vec<(u8, usize)> {
+    let mut ranks: Vec<u8> = Vec::with_capacity(mods.len());
+    for m in mods {
+        let own = match (m.blameable, m.untested) {
+            (false, _) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+        };
+        let needed = m.needs.iter().filter_map(|&at| ranks.get(at).copied());
+        ranks.push(needed.fold(own, u8::max));
+    }
+    let mut order: Vec<(u8, usize)> = ranks.into_iter().zip(0..).collect();
+    order.sort_unstable();
+    order
+}
+
+/// The mods `error` names as the ones that didn't compile or whose files were refused.
+fn named(error: &str, mods: &[Mod<'_>]) -> Vec<usize> {
+    // A file of the mod that was refused, not a path somewhere in a tool's output.
+    let file = mod_id_from_file(error).filter(|_| !error.contains(" failed ("));
+    let crates: Vec<&str> = error
+        .lines()
+        .filter_map(|line| line.strip_prefix(DID_NOT_COMPILE)?.split('`').next())
+        .collect();
+    let is = |m: &Mod<'_>| {
+        let facade = internals::package(m.id);
+        compile_failed_mod(error, &[m.id.to_owned()]).is_some()
+            || file == Some(m.id)
+            || crates.iter().any(|c| *c == m.package || *c == facade)
+    };
+    (0..mods.len()).filter(|&at| is(&mods[at])).collect()
+}
+
+/// How Cargo's line about a crate that didn't compile starts.
+const DID_NOT_COMPILE: &str = "error: could not compile `";
+
+/// The errors in a tool's output, read line by line: what its failure shows of them, and whether
+/// they can be a mod's fault. Only an error the compiler reports at a place in a source file can.
+/// A linker, a killed process, a full disk or a file that can't be read say so without one.
+#[derive(Default)]
+pub(super) struct Errors {
+    /// The first few, those that aren't about code, and every crate that didn't compile.
+    pub kept: Vec<String>,
+    /// Whether one was reported at a place in the code.
+    in_code: bool,
+    /// Whether one wasn't.
+    elsewhere: bool,
+    /// Whether the computer is to blame.
+    computer: bool,
+    /// The error whose place is still to come.
+    open: Option<String>,
+}
+
+impl Errors {
+    fn of(output: &str) -> Self {
+        let mut errors = Self::default();
+        output.lines().for_each(|line| errors.line(line));
+        errors.finish();
+        errors
+    }
+
+    pub(super) fn line(&mut self, text: &str) {
+        let trimmed = text.trim_start();
+        if self.open.is_some() && trimmed.starts_with("--> ") {
+            let error = self.open.take().expect("checked");
+            if about_code(&error) {
+                self.in_code = true;
+                self.keep(format!("{error}\n{text}"), false);
+            } else {
+                self.elsewhere(error);
+            }
+            return;
+        }
+        let computer = !is_source(trimmed) && names_the_computer(text);
+        let error = text.starts_with("error");
+        if error || computer || trimmed.is_empty() || trimmed == "\u{2026}" {
+            self.finish();
+        }
+        let didnt_compile = text.starts_with(DID_NOT_COMPILE);
+        if computer {
+            self.keep(text.to_owned(), didnt_compile || !self.computer);
+            self.computer = true;
+        } else if didnt_compile {
+            // Without a count of errors, the compiler itself ended without reporting any.
+            self.elsewhere |= !text.contains(" due to ");
+            self.keep(text.to_owned(), true);
+        } else if ["error: aborting due to", "error: build failed"]
+            .iter()
+            .any(|end| text.starts_with(end))
+        {
+            self.keep(text.to_owned(), false);
+        } else if error {
+            self.open = Some(text.to_owned());
+        }
+    }
+
+    /// Ends the output: an error still open has no place in the code.
+    pub(super) fn finish(&mut self) {
+        if let Some(error) = self.open.take() {
+            self.elsewhere(error);
+        }
+    }
+
+    fn elsewhere(&mut self, error: String) {
+        self.keep(error, !self.elsewhere);
+        self.elsewhere = true;
+    }
+
+    fn keep(&mut self, error: String, always: bool) {
+        if always || self.kept.len() < 4 {
+            self.kept.push(error);
+        }
+    }
+}
+
+/// Whether the error `line`, reported at a place in the code, is about that code: not one of the
+/// compiler's own, nor a library beside it that is missing, damaged or another compiler's.
+fn about_code(line: &str) -> bool {
+    let not = [
+        "E0460", "E0461", "E0462", "E0463", "E0464", "E0514", "E0786",
+    ];
+    !line.starts_with("error: internal compiler error")
+        && !not.iter().any(|code| line.contains(&format!("[{code}]")))
+}
+
+/// Whether `line` of a diagnostic quotes the source file ("43 |     let x = 1;").
+fn is_source(line: &str) -> bool {
+    let number = line.split_once('|').map(|(number, _)| number.trim());
+    number.is_some_and(|number| number.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Whether `text` says that the computer or the player ended a process or refused it something.
+fn names_the_computer(text: &str) -> bool {
+    [
+        "os error",
+        "(signal: ",
+        "exit code: 0xc",
+        "memory allocation of",
+        "LLVM ERROR",
+        "No space left on device",
+    ]
+    .iter()
+    .any(|sign| text.contains(sign))
+}
+
+/// Whether `error` can be a mod's fault: not when the player stopped the build, nor when the
+/// network or the computer did.
+fn theirs(error: &str) -> bool {
+    let failed = |step: &str| error.starts_with(&format!("{step} failed ("));
+    let has = |texts: &[&str]| texts.iter().any(|text| error.contains(text));
+    if error == CANCELLED
+        || Errors::of(error).computer
+        || has(&[tr("Registry dependency compilation was not approved")])
+    {
+        return false;
+    }
+    if failed(RESOLVING) {
+        // Cargo looked at the index and found that the crates don't go together.
+        return has(&[
+            "failed to select a version",
+            "no matching package",
+            "failed to parse manifest",
+            "failed to load manifest",
+            "cyclic package dependency",
+        ]);
+    }
+    if failed(DOWNLOADING) {
+        // The registry answered that it has no such crate.
+        return has(&["got 404"]);
+    }
+    !error.contains(" failed (") || code_only(error)
+}
+
+/// Whether every error in the output `error` quotes is one the compiler reports at a place in the
+/// code, and there is one: only then is a mod whose compile failed at fault.
+pub(super) fn code_only(error: &str) -> bool {
+    let errors = Errors::of(error);
+    errors.in_code && !errors.elsewhere && !errors.computer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::Path;
+    use std::process::Command;
+
+    /// A mod as a real crate: its `[dependencies]` and its code.
+    type Crate = (&'static str, &'static str, &'static str);
+    const GOOD: &str = "pub fn works() -> u32 { 1 }";
+
+    /// Real Cargo builds of any of `mods` in `root`, whose crates come from a local registry with
+    /// a `helper` that compiles and a `broken` that doesn't.
+    struct Builds<'a> {
+        root: &'a Path,
+        mods: Vec<Crate>,
+        runs: Vec<Vec<usize>>,
+        /// The compiler's.
+        flags: &'static str,
+    }
+
+    impl<'a> Builds<'a> {
+        fn new(root: &'a Path, mods: Vec<Crate>) -> Self {
+            // The build log's folder.
+            fs::create_dir_all(super::super::root()).unwrap();
+            for (name, code) in [("helper", GOOD), ("broken", "pub fn no() -> u32 { \"\" }")] {
+                let dir = root.join("vendor").join(name);
+                write(&dir.join("src/lib.rs"), code);
+                let package = format!("[package]\nname='{name}'\nversion='1.0.0'\n");
+                write(&dir.join("Cargo.toml"), &package);
+                let sum = "a".repeat(64);
+                let sum = format!(r#"{{"package":"{sum}","files":{{}}}}"#);
+                write(&dir.join(".cargo-checksum.json"), &sum);
+            }
+            write(
+                &root.join(".cargo/config.toml"),
+                "[source.crates-io]\nreplace-with='local'\n[source.local]\ndirectory='vendor'\n",
+            );
+            Self {
+                root,
+                mods,
+                runs: Vec::new(),
+                flags: "",
+            }
+        }
+
+        fn build(&mut self, set: &[usize]) -> Result<(), String> {
+            self.runs.push(set.to_vec());
+            let mut members = vec!["'base'".to_owned()];
+            write(&self.root.join("base/src/lib.rs"), "");
+            write(
+                &self.root.join("base/Cargo.toml"),
+                "[package]\nname='base'\nversion='1.0.0'\n",
+            );
+            for &at in set {
+                let (id, deps, code) = self.mods[at];
+                let dir = self.root.join(id);
+                write(&dir.join("src/lib.rs"), code);
+                let package = format!("[package]\nname='{id}-crate'\nversion='1.0.0'\nedition='2021'\n[dependencies]\n{deps}\n");
+                write(&dir.join("Cargo.toml"), &package);
+                members.push(format!("'{id}'"));
+            }
+            let workspace = format!(
+                "[workspace]\nresolver='2'\nmembers=[{}]\n",
+                members.join(",")
+            );
+            write(&self.root.join("Cargo.toml"), &workspace);
+            let cargo = |args: &[&str]| {
+                let mut cargo = Command::new("cargo");
+                cargo.args(args).arg("--offline").current_dir(self.root);
+                cargo.env("CARGO_TARGET_DIR", self.root.join("target"));
+                cargo.env("RUSTFLAGS", self.flags);
+                cargo
+            };
+            let resolve = cargo(&["update", "--workspace"]);
+            super::super::run_verbose(resolve, RESOLVING, false, |_| {})?;
+            let compile = cargo(&["build", "--workspace"]);
+            let step = tr("Compiling registry mod libraries");
+            super::super::run_verbose(compile, step, false, |_| {})
+        }
+
+        /// The culprits of building all the mods; `fits` are known to fit.
+        fn culprits(&mut self, fits: &[&str]) -> Vec<String> {
+            let crates = self.mods.clone();
+            let packages: Vec<String> = crates
+                .iter()
+                .map(|(id, ..)| format!("{id}-crate"))
+                .collect();
+            let mods: Vec<Mod<'_>> = crates
+                .iter()
+                .zip(&packages)
+                .map(|((id, deps, _), package)| Mod {
+                    id,
+                    package,
+                    blameable: *id != "made_for_it",
+                    untested: !fits.contains(id),
+                    needs: (0..crates.len())
+                        .filter(|&at| deps.contains(&format!("../{}'", crates[at].0)))
+                        .collect(),
+                })
+                .collect();
+            let all: Vec<usize> = (0..mods.len()).collect();
+            let error = self.build(&all).unwrap_err();
+            self.runs.clear();
+            // Shown when the test fails.
+            println!("{error}");
+            find(&error, &mods, |set| self.build(set))
+        }
+    }
+
+    fn write(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_mod_that_does_not_compile_is_the_only_one_blamed() {
+        let _guard = super::super::tests::scratch_state();
+        let root = tempfile::tempdir().unwrap();
+        // Many errors, so that the last lines alone don't say whose they are.
+        let mut builds = Builds::new(
+            root.path(),
+            vec![
+                ("works", "helper='1'", GOOD),
+                ("fails", "", "pub fn a() -> u32 { \"\" } pub fn b() -> u32 { \"\" } pub fn c() -> u32 { \"\" } pub fn d() -> u32 { \"\" } pub fn e() -> u32 { \"\" }"),
+                ("works_too", "", GOOD),
+            ],
+        );
+        assert_eq!(builds.culprits(&[]), ["fails"]);
+        // Cargo named it: nothing had to be built again.
+        assert!(builds.runs.is_empty());
+        builds.build(&[0, 2]).unwrap();
+    }
+
+    #[test]
+    fn a_mod_whose_crate_does_not_compile_is_found_beside_the_ones_that_work() {
+        let _guard = super::super::tests::scratch_state();
+        let root = tempfile::tempdir().unwrap();
+        let mods: Vec<Crate> = vec![
+            ("made_for_it", "", GOOD),
+            ("needs_it", "broken='1'", GOOD),
+            ("works", "helper='1'", GOOD),
+            ("works_too", "works-crate={path='../works'}", GOOD),
+        ];
+        let mut builds = Builds::new(root.path(), mods.clone());
+        assert_eq!(builds.culprits(&["works"]), ["needs_it"]);
+        assert_eq!(builds.runs[0], [0], "first without any of them");
+        builds.build(&[0, 2, 3]).unwrap();
+
+        // The mod made for this very build is the broken one: nobody else is blamed for it.
+        let mut own = mods;
+        own[0].1 = "broken='1'";
+        own[1].1 = "";
+        builds.mods = own;
+        assert!(builds.culprits(&["works"]).is_empty());
+    }
+
+    #[test]
+    fn a_mod_whose_dependency_cannot_be_resolved_is_the_only_one_blamed() {
+        let _guard = super::super::tests::scratch_state();
+        for deps in ["helper='2'", "nowhere='1'"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut builds = Builds::new(
+                root.path(),
+                vec![
+                    ("works", "helper='1'", GOOD),
+                    ("cannot", deps, GOOD),
+                    ("works_too", "", GOOD),
+                ],
+            );
+            assert_eq!(builds.culprits(&[]), ["cannot"], "{deps}");
+            builds.build(&[0, 2]).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_linker_that_does_not_run_is_no_mods_fault() {
+        let _guard = super::super::tests::scratch_state();
+        let root = tempfile::tempdir().unwrap();
+        let library = "[lib]\ncrate-type=['cdylib']";
+        let mods = vec![("works", "", GOOD), ("links", library, GOOD)];
+        let mut builds = Builds::new(root.path(), mods);
+        builds.flags = "-Clinker=missing-linker";
+        // Cargo names the crate, whose code is fine.
+        let error = builds.build(&[0, 1]).unwrap_err();
+        assert!(error.contains("could not compile `links-crate`"), "{error}");
+        assert!(builds.culprits(&[]).is_empty());
+        assert!(builds.runs.is_empty(), "nothing is tried");
+    }
+
+    #[test]
+    fn nobody_is_blamed_for_the_network_the_computer_or_the_player() {
+        let mods = [Mod {
+            id: "a",
+            package: "a-crate",
+            blameable: true,
+            untested: true,
+            needs: vec![],
+        }];
+        let step = |step: &str, why: &str| format!("{step} failed (exit status: 101). …:\n{why}");
+        let compiling = tr("Compiling registry mod libraries");
+        for error in [
+            step(RESOLVING, "error: failed to download from `https://index.crates.io/config.json`\nCaused by:\n  [6] Could not resolve hostname"),
+            step(DOWNLOADING, "error: failed to download `x v1.0.0`\n  spurious network error"),
+            step(compiling, "error: couldn't create a temp dir: Permission denied (os error 13)\n\nerror: could not compile `a-crate` (lib) due to 1 previous error"),
+            step(compiling, "error[E0308]: mismatched types\n --> a/src/lib.rs:1:2\n\nmemory allocation of 65536 bytes failed\nerror: could not compile `a-crate` (lib) due to 1 previous error"),
+            step(compiling, "error: internal compiler error: no\n --> a/src/lib.rs:1:2\n\nerror: could not compile `a-crate` (lib) due to 1 previous error"),
+            step(compiling, "error: could not compile `a-crate` (lib)"),
+            step(&super::super::compiling_mod("a"), "error: linking with `cc` failed: exit status: 1\n  |\n  = note: ld: final link failed\n\nerror: aborting due to 1 previous error"),
+            step(compiling, "error: could not compile `a-crate` (lib)\n  No space left on device (os error 28)"),
+            step(compiling, "error: could not compile `a-crate` (lib)\n  process didn't exit successfully (signal: 9, SIGKILL: kill)"),
+            "/n/stage: Permission denied (os error 13)".to_owned(),
+            CANCELLED.to_owned(),
+            tr("Registry dependency compilation was not approved").to_owned(),
+        ] {
+            let found = find(&error, &mods, |_| panic!("tried: {error}"));
+            assert!(found.is_empty(), "{error}");
+        }
+        // A trial that the network stops proves nothing either.
+        let error = step(RESOLVING, "error: failed to select a version for `x`");
+        let mods = ["a", "b", "c"].map(|id| Mod {
+            id,
+            package: id,
+            blameable: true,
+            untested: true,
+            needs: vec![],
+        });
+        let found = find(&error, &mods, |set| match set.len() {
+            0 => Ok(()),
+            _ => Err(step(RESOLVING, "error: failed to download")),
+        });
+        assert!(found.is_empty());
+    }
+}

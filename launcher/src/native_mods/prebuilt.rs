@@ -90,6 +90,18 @@ pub(super) fn section_reason(section: &str) -> String {
 }
 
 impl Refusal {
+    /// The mod it is about.
+    pub(super) fn mod_id(&self) -> Option<&str> {
+        match self {
+            Self::BuildScript { mod_id }
+            | Self::Features { mod_id }
+            | Self::LibraryFeatures { mod_id, .. }
+            | Self::UnknownFeature { mod_id, .. }
+            | Self::Section { mod_id, .. } => Some(mod_id),
+            Self::Sdk(_) => None,
+        }
+    }
+
     /// Refuses `manifest`, the Cargo.toml at `path` of a package `mod_id` brings, for a section
     /// of [`SECTIONS`]: the refusal names the mod, the line under it the file.
     pub(super) fn check_sections(
@@ -787,7 +799,7 @@ pub(super) fn uses_raw_internals(project: &api::Project<'_>) -> bool {
 }
 
 /// Whether `project` depends on a crate that is not one of the game's own packages.
-fn registry_dependency(project: &api::Project<'_>) -> bool {
+pub(super) fn registry_dependency(project: &api::Project<'_>) -> bool {
     project.dependency_tables().any(|(_, dependencies)| {
         dependencies.iter().any(|(key, value)| {
             let name = value

@@ -87,6 +87,7 @@ fn stake(worlds: &[&str], unbuilt: bool) -> nm::AtStake {
         } else {
             Vec::new()
         },
+        agreed: nm::BackUp::Ask,
         backups: backend::data_dir().join("backups-preview"),
         stay: "nightly-2026-11-10".into(),
         base: "nightly-2026-11-13".into(),
@@ -270,7 +271,7 @@ impl Launcher {
                         &instances::selected(),
                         None,
                         needs.clone(),
-                        false,
+                        nm::BackUp::Ask,
                         true,
                     ),
                     needs,
@@ -321,21 +322,22 @@ impl Launcher {
                     why: nm::Why::Unfit("it changes the game's own code".into()),
                 }];
                 let (summary, worlds) = match key {
-                    "some" => (fit::update_summary(BUILD, 3, &off), Vec::new()),
+                    "some" => (fit::update_summary(BUILD, 3, &off, &[]), Vec::new()),
                     "world" => (
-                        fit::update_summary(BUILD, 3, &off),
+                        fit::update_summary(BUILD, 3, &off, &[]),
                         vec!["Survival 1".to_owned()],
                     ),
                     "worlds" => (
-                        fit::update_summary(BUILD, 3, &off),
+                        fit::update_summary(BUILD, 3, &off, &[]),
                         vec!["Survival 1".to_owned(), "Creative test".to_owned()],
                     ),
-                    _ => (fit::update_summary(BUILD, 3, &[]), Vec::new()),
+                    _ => (fit::update_summary(BUILD, 3, &[], &[]), Vec::new()),
                 };
                 self.mod_preview.update = Some(nm::UpdateCheck {
                     to,
                     summary,
                     worlds,
+                    agreed: nm::BackUp::Ask,
                 });
                 self.mod_preview.state = Some(native_status::State::UpToDate);
             }

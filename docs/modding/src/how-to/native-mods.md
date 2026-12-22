@@ -17,6 +17,12 @@ tries older ones: up to 8 releases, and no more once 32 MB were read. It doesn't
 instance's version. An unchecked release isn't offered or installed. A positive check still
 needs a successful build. Content mods are checked by their declared API line, without a package download.
 
+When something your mod uses changed, or its package has no `uses.json`, only the compiler can tell whether it still
+works. A mod that only uses the mod API is then shown as **Not tested with this game** and can be installed: the next
+build compiles it, and when that fails, switches it off with a message, keeps the other mods, and doesn't offer that
+release for that game again. A release that is known to fit is always preferred. A mod that changes the
+game's own code (mixins, loops, internals) isn't tried: it is refused when that code changed.
+
 The pages in this section follow a mod from its source to a player's game and a server:
 
 <!-- section-pages -->

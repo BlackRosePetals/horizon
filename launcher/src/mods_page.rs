@@ -110,6 +110,54 @@ fn confirm_pack(tx: &Sender<Event>, title: String, reason: &str, action: &'stati
         && answer.recv().unwrap_or(false)
 }
 
+/// Whether to put the older version `number` in place of `old`, all in the title: Linux's dialog
+/// cuts a long detail off.
+fn go_back_question(old: &installed::Entry, number: &str) -> String {
+    trf(
+        "Go back from {mod} {installed} to {version}? This can lose what {installed} added to your worlds, such as its blocks and items.",
+        &[
+            ("mod", old.title.as_str()),
+            ("installed", old.number.as_str()),
+            ("version", number),
+        ],
+    )
+}
+
+/// Installs with `put`, which stops where a mod would go back to an older version: `ask`
+/// decides about each, and only what the player agreed to is
+/// replaced. `offered` is the step back that was asked for, known before anything is downloaded.
+fn install_asking(
+    offered: Option<(&installed::Entry, &str)>,
+    ask: &dyn Fn(&installed::Entry, &str) -> bool,
+    put: &dyn Fn(horizon::Refusal<'_>) -> Result<Vec<installed::Entry>, String>,
+) -> Result<Vec<installed::Entry>, String> {
+    let mut agreed: Vec<(String, String)> = Vec::new();
+    let mut next = offered.map(|(old, to)| (old.clone(), to.to_owned()));
+    loop {
+        if let Some((old, to)) = next.take() {
+            if !ask(&old, &to) {
+                return Err(tr("Installation canceled.").into());
+            }
+            agreed.push((old.project, to));
+        }
+        let stopped = std::cell::RefCell::new(None);
+        let done = put(&|old, to| {
+            if agreed
+                .iter()
+                .any(|(id, number)| *id == old.project && number == to)
+            {
+                return None;
+            }
+            *stopped.borrow_mut() = Some((old.clone(), to.to_owned()));
+            Some(horizon::only_older(old, to))
+        });
+        next = stopped.into_inner();
+        if next.is_none() {
+            return done;
+        }
+    }
+}
+
 /// The save folder distinguishes worlds with the same in-game name.
 fn world_picker_folder(path: &Path) -> String {
     let folder = path
@@ -773,7 +821,12 @@ impl Mods {
         let metadata = p.support();
         if p.kind == PackKind::Mod && p.source == SourceId::Horizon && metadata.installable() {
             return match self.about(p) {
-                Some(about) if about.offer.is_some() => Support::Works,
+                Some(about) if about.offer.is_some() => match about.verdict {
+                    horizon::fit::Verdict::Untested => Support::Partial(
+                        tr("The next build tries it, and switches it off if that fails.").into(),
+                    ),
+                    _ => Support::Works,
+                },
                 Some(about) if about.verdict == horizon::fit::Verdict::Incompatible => {
                     Support::No(trf("{mod} doesn't fit this game.", &[("mod", &p.title)]))
                 }
@@ -1308,6 +1361,35 @@ impl Launcher {
                 if tx.send(Event::About(discovery.clone(), id, about)).is_err() {
                     break;
                 }
+            }
+        });
+    }
+
+    /// Checks the registry mod `project`, opened from another one's page, as its search would
+    /// have: without an answer its page offers nothing.
+    pub(super) fn check_opened(&self, project: &Project) {
+        let m = &self.mods;
+        let check = project.source == SourceId::Horizon && project.kind == PackKind::Mod;
+        if !check || m.about.contains_key(&project.id) {
+            return;
+        }
+        let (tx, id) = (m.tx.clone(), project.id.clone());
+        let discovery = Arc::downgrade(&m.discovery);
+        let instance = self.selected_instance().cloned();
+        std::thread::spawn(move || {
+            let instance = instance.unwrap_or_else(horizon_launcher::instances::selected);
+            let _game = horizon_launcher::game_shader_api::for_home(&instance.home);
+            let browser = horizon::fit::Browser::new(Some(&instance)).ok();
+            let about = browser.as_ref().and_then(|b| b.about(&id, false));
+            let gap = about.as_ref().is_some_and(|a| a.checking);
+            let _ = tx.send(Event::About(discovery.clone(), id.clone(), about));
+            if let Some(browser) = browser.filter(|_| gap && discovery.strong_count() > 0) {
+                browser.prepare();
+                let _ = tx.send(Event::About(
+                    discovery,
+                    id.clone(),
+                    browser.about(&id, true),
+                ));
             }
         });
     }
@@ -1928,27 +2010,23 @@ impl Launcher {
                                 &*source, review, &home, &progress,
                             )
                         }
-                        (None, Some(offer)) => horizon::fit::install(&offer, &home, &progress),
                         (None, None) if update && back.is_none() => {
                             installed::update(&*source, &p, &home, &progress)
                         }
-                        (None, None) => {
-                            if let Some((entry, number)) = &back {
-                                let args = [
-                                    ("mod", entry.title.as_str()),
-                                    ("installed", entry.number.as_str()),
-                                    ("version", number.as_str()),
-                                ];
-                                // All in the title: Linux's dialog cuts a long detail off.
-                                let title = trf(
-                                    "Go back from {mod} {installed} to {version}? This can lose what {installed} added to your worlds, such as its blocks and items.",
-                                    &args,
-                                );
-                                if !confirm_pack(&tx, title, "", tr("Go back")) {
-                                    return Err(tr("Installation canceled.").into());
+                        (None, offer) => {
+                            let ask = |old: &installed::Entry, to: &str| {
+                                confirm_pack(&tx, go_back_question(old, to), "", tr("Go back"))
+                            };
+                            let put = |refusal: horizon::Refusal<'_>| match &offer {
+                                Some(offer) => {
+                                    horizon::fit::install(offer, &home, refusal, &progress)
                                 }
-                            }
-                            let done = installed::install(&*source, &p, everything, &home, &progress)?;
+                                None => installed::install_forward(
+                                    &*source, &p, everything, &home, refusal, &progress,
+                                ),
+                            };
+                            let offered = back.as_ref().map(|(old, to)| (old, to.as_str()));
+                            let done = install_asking(offered, &ask, &put)?;
                             if back.is_some() {
                                 let _ = tx.send(Event::UpdateApplied(home.clone(), key));
                             }
@@ -3371,26 +3449,49 @@ mod tests {
     }
 
     #[test]
-    fn update_all_leaves_out_a_step_back() {
-        let mod_at = |version: &str| -> installed::Entry {
-            serde_json::from_value(serde_json::json!({
-                "source": "horizon", "kind": "mod", "project": "app", "slug": "app",
-                "title": "App", "version": version, "number": version,
-                "file": "horizon-mods/app.hmod", "checksum": "", "page": ""
-            }))
-            .unwrap()
+    fn a_mod_only_goes_back_to_the_version_the_player_agreed_to() {
+        let app = horizon_entry("app", "2.0.0");
+        let run = |yes: bool| {
+            let asked = std::cell::RefCell::new(Vec::new());
+            let ask = |old: &installed::Entry, to: &str| {
+                asked.borrow_mut().push(go_back_question(old, to));
+                yes
+            };
+            let done = install_asking(None, &ask, &|refusal| match refusal(&app, "1.4.0") {
+                Some(why) => Err(why),
+                None => Ok(vec![horizon_entry("app", "1.4.0")]),
+            });
+            let asked = asked.into_inner();
+            assert_eq!(asked.len(), 1);
+            assert!(asked[0].contains("2.0.0") && asked[0].contains("1.4.0"));
+            done
         };
+        assert!(run(false).is_err());
+        assert_eq!(run(true).unwrap()[0].version, "1.4.0");
+    }
+
+    #[test]
+    fn update_all_leaves_out_a_step_back() {
         let offered = named_version("1.0.0");
         for (installed, label, all) in [
             ("2.0.0", "Install 1.0.0 for this Horizon version", false),
             ("0.9.0", "Update to 1.0.0", true),
         ] {
-            let entry = mod_at(installed);
+            let entry = horizon_entry("app", installed);
             let offer = installed::Offer::new(&entry, &offered);
             assert_eq!(offer.label(), label);
             let updates = HashMap::from([((SourceId::Horizon, "app".to_owned()), offer)]);
             assert_eq!(goes_forward(&updates, &entry), all, "{installed}");
         }
+    }
+
+    fn horizon_entry(id: &str, version: &str) -> installed::Entry {
+        serde_json::from_value(serde_json::json!({
+            "source": "horizon", "kind": "mod", "project": id, "slug": id,
+            "title": "App", "version": version, "number": version,
+            "file": format!("horizon-mods/{id}.hmod"), "checksum": "", "page": ""
+        }))
+        .unwrap()
     }
 
     fn named_version(number: &str) -> browser::Version {

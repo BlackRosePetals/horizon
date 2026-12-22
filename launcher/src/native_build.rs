@@ -1,5 +1,6 @@
 use super::*;
 use horizon_launcher::native_mods::prepare_first::{self, Next, Snapshot, Waiting};
+use horizon_launcher::native_mods::BackUp;
 
 pub(super) struct Pending {
     waiting: Waiting,
@@ -29,13 +30,13 @@ impl Launcher {
     /// build stays on the Horizon the instance plays (`native_mods::base_for`), unless the
     /// warning was Update's: then it moves to that newer Horizon.
     pub(super) fn build_native(&mut self) {
-        self.build_native_on(None, false)
+        self.build_native_on(None, BackUp::Ask)
     }
 
     /// [`Self::build_native`] on `base` when given (an update's newer release or Nightly) instead
-    /// of the Horizon the instance plays; with `back_up`, the player chose to back up the worlds
-    /// saved with mods the build switches off, then build without those mods.
-    pub(super) fn build_native_on(&mut self, base: Option<String>, back_up: bool) {
+    /// of the Horizon the instance plays; `back_up` is what the player agreed to about
+    /// the worlds saved with mods the build switches off.
+    pub(super) fn build_native_on(&mut self, base: Option<String>, back_up: BackUp) {
         let instance = instances::selected();
         self.build_native_for(instance, base, back_up);
     }
@@ -48,7 +49,7 @@ impl Launcher {
         &mut self,
         instance: instances::Instance,
         base: Option<String>,
-        back_up: bool,
+        back_up: BackUp,
     ) {
         if self.native_step.is_some() {
             return;
@@ -56,7 +57,7 @@ impl Launcher {
         // A build starting now owns the card: an Install still running for an earlier
         // failure must not clear or replace this build's end when it finishes.
         self.native_tools_install = None;
-        self.native_failed_request = Some((instance.id.clone(), base.clone(), back_up));
+        self.native_failed_request = Some((instance.id.clone(), base.clone(), back_up.clone()));
         // A mod that cannot be read has no digest to consent to: asking would loop (allow
         // records nothing for it, the next ask names it again). Report it for repair, as a
         // build that reached staging always did, and ask about the rest next time.
@@ -106,7 +107,8 @@ impl Launcher {
         };
         // The base this build resolved to, kept with its instance: a plain build resumed
         // after installing the tools builds that base, not the one played when it resumes.
-        self.native_failed_request = Some((instance.id.clone(), Some(base.clone()), back_up));
+        self.native_failed_request =
+            Some((instance.id.clone(), Some(base.clone()), back_up.clone()));
         if let Err(e) = native_mods::installed_mods(&instance.home).and_then(native_mods_to_build) {
             self.native_log_preflight(&e);
             self.native_error = Some(e);
@@ -140,11 +142,11 @@ impl Launcher {
         let instance = instances::list()
             .into_iter()
             .find(|i| i.id == waiting.snapshot.instance);
-        let (base, back_up) = (&waiting.snapshot.base, waiting.snapshot.back_up);
+        let (base, back_up) = (&waiting.snapshot.base, &waiting.snapshot.back_up);
         let now = prepare_first::Now {
             snapshot: instance
                 .as_ref()
-                .map(|i| self.native_snapshot(i, base.clone(), back_up)),
+                .map(|i| self.native_snapshot(i, base.clone(), back_up.clone())),
             preparing: self.preparing,
             installing: self.installing.as_ref().map(|(tag, _)| tag.as_str()),
             ended: ended.map(|tag| (tag, error)),
@@ -186,7 +188,7 @@ impl Launcher {
         &self,
         instance: &instances::Instance,
         base: String,
-        back_up: bool,
+        back_up: BackUp,
     ) -> Snapshot {
         let plays = self.version_of(instance).cloned();
         let consent = native_status::unconsented_enabled(&self.settings, &instance.home).is_empty();
@@ -234,7 +236,7 @@ impl Launcher {
     }
 
     /// Starts building `instance`'s native mods on `base`, on a thread; `Msg::Native` ends it.
-    fn start_native_build(&mut self, instance: instances::Instance, base: String, back_up: bool) {
+    fn start_native_build(&mut self, instance: instances::Instance, base: String, back_up: BackUp) {
         // The mods this build is given: its failure is read against them, even if another
         // instance is selected by the time it ends.
         self.native_built_mods = native_status::enabled(&instance.home)
@@ -417,7 +419,7 @@ mod tests {
         let error = native_mods::failure(
             &native_mods::compiling_mod("fast-ore"),
             "exit status: 101",
-            &["error[E0425]: cannot find value `speed` in this scope".into()],
+            &["error[E0425]: cannot find value `speed` in this scope\n --> src/lib.rs:4:9".into()],
             &["error: could not compile `fast-ore` (lib) due to 1 previous error".into()],
         );
         // The build was given fast-ore: its failure names it, whatever is selected now.
@@ -429,6 +431,20 @@ mod tests {
         let (text, failed) = failure_message(error.clone(), &["maps".to_string()]);
         assert_eq!(text, error);
         assert!(failed.is_empty());
+    }
+
+    #[test]
+    fn a_full_disk_or_a_linker_is_not_the_mods_fault() {
+        let built = vec!["fast-ore".to_string()];
+        for output in [
+            "error: linking with `cc` failed: exit status: 1",
+            "error: failed to write `/tmp/x.o`: No space left on device (os error 28)",
+        ] {
+            let what = native_mods::compiling_mod("fast-ore");
+            let error = native_mods::failure(&what, "exit status: 1", &[], &[output.into()]);
+            // The card shows the failure itself, and no row is marked as failed.
+            assert_eq!(failure_message(error.clone(), &built), (error, Vec::new()));
+        }
     }
 
     #[test]

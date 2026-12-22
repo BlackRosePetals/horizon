@@ -15,7 +15,9 @@ pub(crate) struct LocalFit {
     /// Where [`prepare`](Self::prepare) may still fetch the SDK's small files from.
     pub(super) online: RefCell<Option<Base>>,
     surface: RefCell<Option<Rc<mod_surface::Surface>>>,
-    game: OnceCell<Option<Rc<BTreeMap<String, String>>>>,
+    pub(super) game: OnceCell<Option<Rc<BTreeMap<String, String>>>>,
+    /// The mods, by id and version, that didn't compile in the native build played.
+    pub(crate) not_built: Vec<(String, String)>,
 }
 
 impl LocalFit {
@@ -41,6 +43,11 @@ impl LocalFit {
     fn resolve(version: String, mut base: Base) -> Option<Self> {
         let online = base.clone();
         let about = native_mods::about(&version);
+        let not_built = about.iter().flat_map(|about| &about.left_out);
+        let not_built = not_built
+            .filter(|left| left.why == native_mods::Why::DidNotBuild)
+            .map(|left| (left.id.clone(), left.version.clone()))
+            .collect();
         let version = about
             .as_ref()
             .map(|a| a.base.clone())
@@ -79,7 +86,8 @@ impl LocalFit {
                 let bytes = kept_proof(&base, &version, channel, &proof, &commit)?;
                 Some(Index::read(&bytes, &commit).ok()?.content_api)
             });
-        let fit = Self::new(commit, content_api, sdk, base);
+        let mut fit = Self::new(commit, content_api, sdk, base);
+        fit.not_built = not_built;
         // A developer build has no published SDK to fetch.
         fit.online.replace((!developer).then_some(online));
         Some(fit)
@@ -100,7 +108,15 @@ impl LocalFit {
             online: RefCell::default(),
             surface: RefCell::default(),
             game: OnceCell::new(),
+            not_built: Vec::new(),
         }
+    }
+
+    /// Whether the build played was tried with this mod and had to leave it out.
+    pub(crate) fn did_not_build(&self, id: &str, version: &str) -> bool {
+        self.not_built
+            .iter()
+            .any(|(left, at)| left == id && at == version)
     }
 
     /// Whether [`prepare`](Self::prepare) could make a build that isn't comparable yet so.

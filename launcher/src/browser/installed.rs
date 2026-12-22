@@ -466,12 +466,26 @@ pub fn update(
     home: &Path,
     progress: &dyn Fn(&str, f32),
 ) -> Result<Vec<Entry>, String> {
+    let refusal = &|old: &Entry, number: &str| Some(super::horizon::only_older(old, number));
+    install_forward(source, project, true, home, refusal, progress)
+}
+
+/// [`install`], but where it would put an older version of a registry mod in place of the
+/// installed one, it stops with what `refusal` says.
+pub fn install_forward(
+    source: &dyn Source,
+    project: &Project,
+    everything: bool,
+    home: &Path,
+    refusal: super::horizon::Refusal<'_>,
+    progress: &dyn Fn(&str, f32),
+) -> Result<Vec<Entry>, String> {
     if project.source == SourceId::Horizon && project.kind == Kind::Mod {
         let _game = crate::game_shader_api::for_home(home);
         let _lock = super::lock_home(home).map_err(|e| e.to_string())?;
-        return super::horizon::update(project, home, progress);
+        return super::horizon::install_forward(project, home, refusal, progress);
     }
-    install(source, project, true, home, progress)
+    install(source, project, everything, home, progress)
 }
 
 /// Downloads each step's file into `home`, in the folder `folder` names for its kind, and lists

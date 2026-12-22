@@ -298,7 +298,8 @@ pub(super) fn compile(
     if out.exists() {
         fs::rename(out, &previous).map_err(|e| e.to_string())?;
     }
-    fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    // The mods' folder is there without any mod too ([`super::culprit`] builds that).
+    fs::create_dir_all(out.join("native-api")).map_err(|e| e.to_string())?;
     let template = api::template(&game.join(super::api_route::TEMPLATE))?;
     let mut bindings = BTreeMap::new();
     let mut members = Vec::new();

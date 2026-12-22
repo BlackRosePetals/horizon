@@ -10,6 +10,10 @@ pub enum Route {
     Fits {
         line: String,
     },
+    /// Made for another build, and only the build can tell whether it works here: the line saying so.
+    Untested {
+        line: String,
+    },
     /// The build can't use it (it doesn't fit, or works on its own build only): what the player
     /// reads, the headline, why, and what to do.
     Unfit {

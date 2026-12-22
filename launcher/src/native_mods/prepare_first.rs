@@ -18,7 +18,7 @@ pub struct Snapshot {
     /// The version it plays, as the window resolves it.
     pub plays: Option<String>,
     pub base: String,
-    pub back_up: bool,
+    pub back_up: super::BackUp,
     /// Whether native mods are allowed.
     pub consent: bool,
 }
@@ -28,7 +28,7 @@ impl Snapshot {
         instance: &Instance,
         plays: Option<String>,
         base: String,
-        back_up: bool,
+        back_up: super::BackUp,
         consent: bool,
     ) -> Self {
         Self {
@@ -142,7 +142,7 @@ mod tests {
             channel: Channel::default(),
             plays: plays.map(Into::into),
             base: "v1".into(),
-            back_up: true,
+            back_up: crate::native_mods::BackUp::All,
             consent,
         }
     }

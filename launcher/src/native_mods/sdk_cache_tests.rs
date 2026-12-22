@@ -107,6 +107,9 @@ fn publish(
 }
 
 impl LocalFit {
+    /// Game code the test builds have, of the hash their API has.
+    pub(crate) const TEST_GAME_CODE: &str = "game:fn:game::tick";
+
     /// A signed SDK kept on disk, with no release server available while browsing.
     pub(crate) fn for_registry_test(dir: &Path, commit: &str, hash: &str) -> Self {
         Self::registry_sdk(dir, commit, hash, None)
@@ -154,13 +157,19 @@ impl LocalFit {
             metadata.to_json().as_bytes(),
             &assets,
         );
+        let game = std::cell::OnceCell::new();
+        if archive.is_none() {
+            let code = BTreeMap::from([(Self::TEST_GAME_CODE.to_owned(), hash.to_owned())]);
+            game.set(Some(std::rc::Rc::new(code))).unwrap();
+        }
         if !kept {
-            let fit = Self::new(
+            let mut fit = Self::new(
                 commit.to_owned(),
                 Some(metadata.content_api),
                 None,
                 base.clone(),
             );
+            fit.game = game;
             fit.online.replace(Some(base));
             return fit;
         }
@@ -170,12 +179,14 @@ impl LocalFit {
         if archive.is_some() {
             game_fingerprints(&sdk, &base).unwrap();
         }
-        Self::new(
+        let mut fit = Self::new(
             commit.to_owned(),
             Some(metadata.content_api),
             Some(sdk),
             base,
-        )
+        );
+        fit.game = game;
+        fit
     }
 }
 

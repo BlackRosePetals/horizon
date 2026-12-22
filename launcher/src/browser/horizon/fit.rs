@@ -15,6 +15,8 @@ pub const VISIBLE_VERSIONS: usize = 50;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Fits,
+    /// Only its compile can tell: it can be installed, and the build leaves it out if that fails.
+    Untested,
     Incompatible,
     Unchecked,
 }
@@ -23,9 +25,15 @@ impl Verdict {
     pub fn label(self) -> &'static str {
         match self {
             Self::Fits => tr("Fits this game"),
+            Self::Untested => crate::native_mods::fit::untested(),
             Self::Incompatible => tr("Doesn't fit this game"),
             Self::Unchecked => tr("Unchecked"),
         }
+    }
+
+    /// Whether an install may take a release with this answer.
+    pub(super) fn installs(self) -> bool {
+        matches!(self, Self::Fits | Self::Untested)
     }
 }
 
@@ -79,7 +87,12 @@ pub(super) fn exact<'a>(
 pub(super) fn plays(p: &index::Project, v: &index::Version, path: PathBuf) -> bool {
     let target = crate::game_shader_api::wasm_target();
     let build = target.as_ref().and_then(|target| target.native());
-    build.is_none_or(|build| !matches!(fits(p, v, build, || Ok(path)), Ok(Some(false))))
+    build.is_none_or(|build| {
+        !matches!(
+            fits(p, v, build, || Ok(path)),
+            Ok(Some(Verdict::Incompatible | Verdict::Unchecked))
+        )
+    })
 }
 
 /// The build native mods are compared with in this operation; None when they can't be.
@@ -87,7 +100,12 @@ pub(super) fn game() -> Option<String> {
     let target = crate::game_shader_api::wasm_target()?;
     let build = target.native()?;
     build.prepare();
-    Some(format!("{} {}", build.commit, build.sdk_id()?))
+    Some(format!(
+        "{} {} {:?}",
+        build.commit,
+        build.sdk_id()?,
+        build.not_built
+    ))
 }
 
 /// Whether this session's checks already showed that no release of native mod `p` an install
@@ -111,7 +129,8 @@ pub(super) fn ruled_out(
         && compared(&offered).count() == offered.len()
         && exact(&offered, build).is_none()
         && compared(&offered).all(|v| {
-            cached(&Key::new(p, v, &build.commit, Some(&sdk))) == Some(Verdict::Incompatible)
+            let answer = cached(&Key::new(p, v, &build.commit, Some(&sdk)));
+            answer.map(|answer| found(p, v, build, answer)) == Some(Verdict::Incompatible)
         })
 }
 
@@ -224,9 +243,19 @@ fn judge_file(path: &Path, build: &LocalFit) -> Option<Verdict> {
     let verdict = build.judge(index::native::Bundle::read(path).ok()?)?;
     Some(match verdict {
         Native::NoList { .. } => Verdict::Unchecked,
+        Native::Untested { .. } => Verdict::Untested,
         v if v.usable() => Verdict::Fits,
         _ => Verdict::Incompatible,
     })
+}
+
+/// `answer` for release `v`, given what the build played found: one it was tried with and left out
+/// doesn't fit.
+fn found(p: &index::Project, v: &index::Version, build: &LocalFit, answer: Verdict) -> Verdict {
+    match answer {
+        Verdict::Untested if build.did_not_build(&p.id, &v.version) => Verdict::Incompatible,
+        answer => answer,
+    }
 }
 
 /// Whether native release `v` fits `build`, for an install: by its pin, by an answer known this
@@ -237,9 +266,9 @@ pub(super) fn fits(
     v: &index::Version,
     build: &LocalFit,
     get: impl FnOnce() -> Result<PathBuf, String>,
-) -> Result<Option<bool>, String> {
+) -> Result<Option<Verdict>, String> {
     if pin(v) == Some(&build.commit) {
-        return Ok(Some(true));
+        return Ok(Some(Verdict::Fits));
     }
     if !build.prepare() {
         return Ok(None);
@@ -252,7 +281,7 @@ pub(super) fn fits(
             check(&key, || judge_file(&path, build))
         }
     };
-    Ok(answer.map(|answer| answer == Verdict::Fits))
+    Ok(answer.map(|answer| found(p, v, build, answer)))
 }
 
 /// Native facts have no side, capabilities or pack requirements in the registry. Never
@@ -390,23 +419,25 @@ impl Browser {
         let sdk = sdk.as_deref();
         match known(p, v, &build.commit, sdk, build.content_api.as_deref()) {
             Verdict::Unchecked if native_release(p, v) => {}
-            known => return Some(known),
+            known => return Some(found(p, v, build, known)),
         }
         let key = Key::new(p, v, &build.commit, Some(sdk?));
-        cached(&key).or_else(|| {
+        let answer = cached(&key).or_else(|| {
             download
                 .then(|| check(&key, || judge(&self.loaded, p, v, build)))
                 .flatten()
-        })
+        });
+        answer.map(|answer| found(p, v, build, answer))
     }
 
     /// The release an install would get: of a native mod, the newest that fits the selected
-    /// build. When none does, the newest one and why.
+    /// build, else the newest that only a build can tell about. When there is neither, the
+    /// newest one and why.
     fn candidate<'a>(&'a self, p: &'a index::Project, download: bool) -> Option<Candidate<'a>> {
         let index = &self.loaded.index;
         let newest = installable(index, p)?;
-        let found = |version, verdict, checking| {
-            let offer = self.build.as_ref().filter(|_| verdict == Verdict::Fits);
+        let found = |version, verdict: Verdict, checking| {
+            let offer = self.build.as_ref().filter(|_| verdict.installs());
             Some(Candidate {
                 version,
                 verdict,
@@ -431,6 +462,7 @@ impl Browser {
             files.list.is_some() || (files.local && v.file.url.starts_with("file://"))
         };
         // Older releases past the bound aren't read: that isn't an answer.
+        let mut untested = None;
         let mut unknown = compared(&offered).count() < offered.len() || offered.is_empty();
         for v in compared(&offered) {
             let Some(verdict) = self.answer(p, v, download && allowed(v)) else {
@@ -440,7 +472,10 @@ impl Browser {
                 }
                 // Nothing older stands in for a release that couldn't be read.
                 if build.sdk_id().is_some() {
-                    return found(newest, Verdict::Unchecked, false);
+                    return match untested {
+                        Some(v) => found(v, Verdict::Untested, false),
+                        None => found(newest, Verdict::Unchecked, false),
+                    };
                 }
                 unknown = true;
                 break;
@@ -448,10 +483,16 @@ impl Browser {
             if verdict == Verdict::Fits {
                 return found(v, verdict, false);
             }
+            if verdict == Verdict::Untested {
+                untested.get_or_insert(v);
+            }
             unknown |= verdict != Verdict::Incompatible;
         }
         match exact(&offered, build) {
             Some(v) => found(v, Verdict::Fits, false),
+            None if untested.is_some() => {
+                found(untested.unwrap_or(newest), Verdict::Untested, false)
+            }
             None if unknown => found(newest, Verdict::Unchecked, false),
             None => found(newest, Verdict::Incompatible, false),
         }
@@ -524,10 +565,13 @@ impl Browser {
         } = self.candidate(p, download)?;
         lines.push(target(p, version));
         if installable(index, p).is_some_and(|newest| newest.version != version.version) {
-            lines.push(trf(
-                "Installs {version}, the newest version that fits this game",
-                &[("version", &version.version)],
-            ));
+            let line = match verdict {
+                Verdict::Untested => {
+                    "Installs {version}, the newest version that may work with this game"
+                }
+                _ => "Installs {version}, the newest version that fits this game",
+            };
+            lines.push(trf(line, &[("version", &version.version)]));
         }
         if let (index::Kind::NativeMod, Verdict::Incompatible, Some(build)) =
             (&p.kind, verdict, &self.build)
@@ -592,7 +636,8 @@ impl Browser {
                         let api = current
                             .and_then(|b| b.content_api.as_deref())
                             .or_else(|| other.map(|o| o.1.as_str()));
-                        known(p, v, id, sdk, api)
+                        let known = known(p, v, id, sdk, api);
+                        current.map_or(known, |build| found(p, v, build, known))
                     };
                     if current.is_some() {
                         verdict = result;
@@ -600,7 +645,7 @@ impl Browser {
                     groups[match result {
                         Verdict::Fits => 0,
                         Verdict::Incompatible => 1,
-                        Verdict::Unchecked => 2,
+                        Verdict::Untested | Verdict::Unchecked => 2,
                     }]
                     .push(label.clone());
                 }
@@ -619,10 +664,12 @@ impl Browser {
 /// Re-resolve the instance and revalidate the offer against the current verified index before
 /// installation. Never silently substitute another release, build or a different kind of mod.
 /// A content mod's own file decides whether this build loads it: when it can't, the newest
-/// older release that can is installed.
+/// older release that can is installed. `refusal` is asked before an installed mod
+/// is replaced by an older version of it.
 pub fn install(
     offer: &Offer,
     home: &Path,
+    refusal: Refusal<'_>,
     progress: &dyn Fn(&str, f32),
 ) -> Result<Vec<installed::Entry>, String> {
     let changed =
@@ -653,53 +700,27 @@ pub fn install(
         let build = LocalFit::cached_instance(current).ok_or_else(changed)?;
         let sdk = build.sdk_id();
         let sdk = sdk.as_deref();
-        if Key::new(p, v, &build.commit, sdk) != offer.0
-            || known(p, v, &build.commit, sdk, build.content_api.as_deref()) != Verdict::Fits
-        {
+        let known = known(p, v, &build.commit, sdk, build.content_api.as_deref());
+        if Key::new(p, v, &build.commit, sdk) != offer.0 || !found(p, v, &build, known).installs() {
             return Err(changed());
         }
         Ok(())
     };
-    if !offer.native() {
-        let unchanged = || {
-            let (lock, current) = crate::instances::lock_selected()?;
-            check_fit(&current).map(|()| lock)
-        };
-        return install_planned(
-            &loaded.index,
-            &loaded.files,
-            p,
-            home,
-            false,
-            unchanged,
-            progress,
-        );
+    if offer.native() {
+        check_fit(&instance)?;
     }
-    check_fit(&instance)?;
-    // Check before any original-jar download without holding instances.lock across network I/O,
-    // then lock the instances store right before publishing so pin changes stay serialized with
-    // the file, settings and receipt commit.
-    let mut store = None;
-    install_version_before_publish(
-        Install {
-            index: &loaded.index,
-            files: &loaded.files,
-            project: p,
-            version: v,
-        },
-        home,
-        |_| {
-            check_fit(&crate::instances::selected())?;
-            Ok(Some(true))
-        },
-        || {
-            let (lock, current) = crate::instances::lock_selected()?;
-            store = Some(lock);
-            check_fit(&current)
-        },
-        progress,
-    )
-    .map(|entry| vec![entry])
+    // Checked again right before publishing, with the instances store locked so that pin changes
+    // stay serialized with the file, settings and receipt commit.
+    let unchanged = || {
+        let (lock, current) = crate::instances::lock_selected()?;
+        check_fit(&current).map(|()| lock)
+    };
+    let pick = Pick {
+        exact: offer.native().then_some(v),
+        back: Some(refusal),
+    };
+    let (index, files) = (&loaded.index, &loaded.files);
+    install_planned(index, files, p, home, pick, unchanged, progress)
 }
 
 #[cfg(test)]
