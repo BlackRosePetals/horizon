@@ -727,6 +727,7 @@ mod tests {
             cull_back: false,
             translucent: false,
             oit: false,
+            entity_sprite: None,
         }
     }
 

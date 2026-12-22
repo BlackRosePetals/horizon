@@ -49,6 +49,13 @@ pub(in crate::game) fn stage_texture_atlases(
     let mut blocks = root.runtime_block_sprites().to_vec();
     let mut seen = Vec::new();
     let mut sprites = 0;
+    // A texture the generated sprites cut is decoded once for all of them.
+    let decoded = atlas_sources::SharedTextures::new(|file: &str| {
+        horizon_client::hud::decode_bytes(&source.read(file).ok()?).ok()
+    });
+    let load = |texture: &str, directory: &str| {
+        decoded.get(&atlas_sources::texture_resource(texture, directory))
+    };
     for registration in atlases {
         let atlas = &registration.atlas;
         if let Err(error) = admit(registration, &seen) {
@@ -82,7 +89,7 @@ pub(in crate::game) fn stage_texture_atlases(
             if source.contains(&path) || files.contains_key(&path) {
                 continue;
             }
-            if stage_sprite(source, &origin, &path, &mut files) {
+            if stage_sprite(source, &load, &origin, &path, &mut files) {
                 sprites += 1;
             } else {
                 log::warn!("Horizon: texture atlas {atlas}: sprite {id} could not be loaded");
@@ -177,6 +184,13 @@ fn stage_builtin_atlases(
         });
     }
 
+    // A texture the generated sprites cut is decoded once for all of them.
+    let decoded = atlas_sources::SharedTextures::new(|file: &str| {
+        horizon_client::hud::decode_bytes(&source.read(file).ok()?).ok()
+    });
+    let load = |texture: &str, directory: &str| {
+        decoded.get(&atlas_sources::texture_resource(texture, directory))
+    };
     for pass in &passes {
         let Some(resolved) = &pass.resolved else {
             continue;
@@ -232,7 +246,7 @@ fn stage_builtin_atlases(
             let path = atlas_sources::texture_resource(id, "textures");
             let mcmeta_path = format!("{path}.mcmeta");
             let mut staged = BTreeMap::new();
-            if stage_sprite(source, origin, &path, &mut staged) {
+            if stage_sprite(source, &load, origin, &path, &mut staged) {
                 let has_mcmeta = staged.contains_key(&mcmeta_path);
                 let shared = other.is_some_and(|sprites| sprites.contains_key(id));
                 if shared {
@@ -327,6 +341,7 @@ fn escape_pattern(literal: &str) -> String {
 
 fn stage_sprite(
     source: &ResourceSource,
+    load: &dyn Fn(&str, &str) -> Option<std::sync::Arc<atlas_sources::Image>>,
     origin: &SpriteOrigin,
     path: &str,
     files: &mut BTreeMap<String, Resource>,
@@ -345,11 +360,7 @@ fn stage_sprite(
         files.insert(path.to_owned(), Resource::file(source.clone(), file));
         return true;
     }
-    let load = |texture: &str, directory: &str| {
-        let file = atlas_sources::texture_resource(texture, directory);
-        horizon_client::hud::decode_bytes(&source.read(&file).ok()?).ok()
-    };
-    let Some(png) = atlas_sources::generate(origin, &load).and_then(encode) else {
+    let Some(png) = atlas_sources::generate(origin, load).and_then(encode) else {
         return false;
     };
     files.remove(&mcmeta_dest);

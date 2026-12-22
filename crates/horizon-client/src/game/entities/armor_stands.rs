@@ -3597,6 +3597,7 @@ impl Game<'_> {
                 )),
                 glint: self.glint(),
                 tier: 0,
+                core: self.gui.atlas.core_models(),
             };
             let profile = stack
                 .extra

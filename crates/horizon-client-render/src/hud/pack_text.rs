@@ -256,6 +256,16 @@ pub(super) fn load_shaders(
         &[],
         &crate::gfx::core_sky::SUNRISE_GLUE,
     );
+    // `RenderPipelines.BLOCK_SCREEN_EFFECT`: the underwater overlay, in GL's window space.
+    atlas.water_shader = crate::gfx::core_models::load(
+        root,
+        defaults,
+        "position_tex_color",
+        &[],
+        &crate::gfx::core_water::GLUE,
+        Some(&crate::gfx::core_water::OUTPUT),
+    )
+    .map(Arc::new);
     atlas.text_shaders.world = text(&[], &crate::gfx::core_text::WORLD_GLUE);
     atlas.text_shaders.see_through = text(
         &["IS_SEE_THROUGH"],

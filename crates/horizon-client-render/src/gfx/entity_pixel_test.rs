@@ -348,13 +348,16 @@ fn render_with_core(
             ..Default::default()
         });
         let start = if posed { 4 } else { 0 };
+        let mut slots = frame.device.create_command_encoder(&Default::default());
         models.prepare(
             &frame.queue,
+            &mut slots,
             &uniforms,
             skin.as_ref(),
             start,
             &vertices[start as usize..],
         );
+        frame.queue.submit([slots.finish()]);
     }
     let mut encoder = frame.device.create_command_encoder(&Default::default());
     {

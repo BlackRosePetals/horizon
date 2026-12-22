@@ -47,6 +47,9 @@ pub struct ScreenQuad {
     pub blend: Blend,
     /// How the sprite is sampled: [`SAMPLE_BLUR`] and [`SAMPLE_CLAMP`].
     pub sampling: u32,
+    /// The underwater overlay (`ScreenEffectRenderer.renderWater`), which a resource pack's
+    /// `core/position_tex_color` draws in its place (`gfx::core_water`).
+    pub water: bool,
 }
 /// What `block_screen_effect_draw` draws with: quads in camera space (`+x` right, `+y` up, the
 /// camera at the origin looking down `-z`), under `GameRenderer.render3dHud`'s projection.
@@ -90,6 +93,7 @@ impl CameraQuads {
             }),
             blend: Blend::Alpha,
             sampling,
+            water: false,
         });
         true
     }
@@ -234,6 +238,7 @@ impl ScreenEffects {
             }),
             blend: Blend::Alpha,
             sampling,
+            water: false,
         };
         let full = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
         // ScreenEffectRenderer.submitBlockSprite: u1/v1 at (-1, -1), colour 0xFF191919.
@@ -256,13 +261,16 @@ impl ScreenEffects {
         {
             let (u, v) = (-yaw / 64.0, pitch / 64.0);
             let uv = [[u + 4.0, v + 4.0], [u, v + 4.0], [u, v], [u + 4.0, v]];
-            out.push(hand_quad(
-                full,
-                uv,
-                rect,
-                [brightness, brightness, brightness, 0.1],
-                texture_sampling("misc/underwater"),
-            ));
+            out.push(ScreenQuad {
+                water: true,
+                ..hand_quad(
+                    full,
+                    uv,
+                    rect,
+                    [brightness, brightness, brightness, 0.1],
+                    texture_sampling("misc/underwater"),
+                )
+            });
         }
         out.extend_from_slice(input.custom[2]);
         if input.on_fire
@@ -301,6 +309,7 @@ impl ScreenEffects {
             }),
             blend,
             sampling,
+            water: false,
         };
         for d in input.gui_overlays {
             match d {

@@ -3142,7 +3142,9 @@ fn content_mod_trims_keep_their_wire_ids_and_resolve_both_draw_paths() {
     );
     let pixels = crate::atlas_sources::generate(&origins[sprite], &|texture, dir| {
         let file = crate::atlas_sources::texture_resource(texture, dir);
-        crate::hud::decode_bytes(&source.read(&file).ok()?).ok()
+        crate::hud::decode_bytes(&source.read(&file).ok()?)
+            .ok()
+            .map(std::sync::Arc::new)
     });
     assert_eq!(pixels, Some((1, 1, ruby_color.to_vec())));
 }

@@ -8,6 +8,8 @@
 //! into entity vertices with the level's lighting.
 use horizon_assets::resource_source::{ResourceRoot, ResourceSource};
 pub mod cit;
+#[cfg(test)]
+mod core_tag_tests;
 mod glint_atlas;
 #[cfg(test)]
 mod glint_tests;
@@ -77,6 +79,9 @@ pub struct ItemQuad {
     /// The quad's render type has an `OitPipelineSet` (`entityTranslucent`: a
     /// player head's skin): improved transparency draws it in its stages.
     pub oit: bool,
+    /// The origin in the atlas of the entity image a special model's quad samples (its
+    /// render type's texture, `core/entity`'s `Sampler0`); `None` for a baked item quad.
+    pub entity_sprite: Option<[f32; 2]>,
 }
 /// `TextureTransform.setupGlintTexturing`'s inputs.
 #[derive(Clone, Copy, Debug)]
@@ -696,6 +701,7 @@ fn submit_quads(
             cull_back: true,
             translucent,
             oit: false,
+            entity_sprite: None,
         });
     }
 }
@@ -1929,6 +1935,12 @@ pub struct WorldSink<'a> {
     pub glint: Option<Glint>,
     /// HDR output's tier (`ItemRenderState::hdr_tier`): rides in the layer's high bits.
     pub tier: u8,
+    /// The pack's model shaders that draw in the level (`HudAtlas::core_models`). Under the
+    /// level's lights, a plain item quad for `core/item` also carries its normal and the
+    /// shade baked into its colour (`gfx::CORE_ITEM_QUAD`); a special model's quad for
+    /// `core/entity` is shaded by its normal on the GPU and names its entity image, as an
+    /// entity model's quad does.
+    pub core: crate::hud::CoreModels,
 }
 /// The vertex colour a cutout item quad carries. Vanilla's cutout item pipelines test
 /// texel alpha before the tint and blend nothing, so the tint's alpha byte (0 for a
@@ -1976,13 +1988,49 @@ impl ItemSink for WorldSink<'_> {
         } else {
             0
         };
+        // The pack's shader lights the quad by its normal and the level's lights, as
+        // `minecraft_mix_light` does; entity.wgsl ignores the normal of a baked quad (w 0 or 1).
+        let level_lights = |l: (Vec3, Vec3)| {
+            l == crate::block_entity_render::diffuse_lights(false)
+                || l == crate::block_entity_render::diffuse_lights(true)
+        };
+        let plain = glint.is_none()
+            && overlay == 0
+            && self.tier == 0
+            && self.lights.is_some_and(level_lights);
+        let n = q.normal.normalize_or_zero() * 127.0;
+        let n = [n.x, n.y, n.z].map(|c| c.round() as i8);
+        let mut normal = if q.cull_back { CULL_BACK } else { [0; 4] };
+        let mut color = color;
+        let mut layer = overlay | oit | u32::from(self.tier) << 16;
+        let mut tag = None;
+        if let Some([u0, v0]) = q.entity_sprite.filter(|_| self.core.entity && plain) {
+            // As entity.wgsl draws an entity model's quad: unshaded colour, shaded by the
+            // normal (w 127, or SHADED_CULL_W when it culls), with its image's origin and a
+            // negative v. `entityTranslucent`'s OIT mark would keep it from the pack's pass.
+            let [a, r, g, b] = q.color.to_be_bytes();
+            color = cutout_vertex_color(u32::from_le_bytes([r, g, b, a]), q.translucent);
+            let w = if q.cull_back {
+                crate::mesher::SHADED_CULL_W
+            } else {
+                127
+            };
+            normal = [n[0], n[1], n[2], w];
+            layer = overlay;
+            tag = Some([u0, -v0]);
+        } else if self.core.item && plain && oit == 0 && q.entity_sprite.is_none() {
+            normal[..3].copy_from_slice(&n);
+            let shade = self.lights.map_or(1.0, |l| diffuse(q.normal, l));
+            tag = Some([shade, crate::gfx::CORE_ITEM_QUAD]);
+        }
         for (i, (p, uv)) in q.pos.iter().zip(q.uv).enumerate() {
-            let glint_uv = glint.map_or([0.0, 0.0], |glint| glint.uv(q.foil_uv[i]));
+            let glint_uv =
+                tag.unwrap_or_else(|| glint.map_or([0.0, 0.0], |glint| glint.uv(q.foil_uv[i])));
             self.out.push(Vertex {
-                normal: if q.cull_back { CULL_BACK } else { [0; 4] },
+                normal,
                 pos: p.to_array(),
                 uv,
-                layer: overlay | oit | u32::from(self.tier) << 16,
+                layer,
                 color,
                 light,
                 glint_uv,
@@ -2854,6 +2902,7 @@ mod tests {
             cull_back: false,
             translucent,
             oit: false,
+            entity_sprite: None,
         };
         let mut out = Vec::new();
         let mut sink = WorldSink {
@@ -2862,6 +2911,7 @@ mod tests {
             lights: None,
             glint: None,
             tier: 0,
+            core: Default::default(),
         };
         sink.quad(quad(false));
         sink.quad(quad(true));
@@ -2955,6 +3005,7 @@ mod tests {
                     lights,
                     glint: None,
                     tier: 1,
+                    core: Default::default(),
                 };
                 state.submit(&r, &sprites, &NoHost, pose, &mut sink);
                 frame.clear_draws();
@@ -3698,6 +3749,7 @@ mod tests {
                     lights,
                     glint: None,
                     tier: 0,
+                    core: Default::default(),
                 };
                 cached.state.submit(&r, sprites, &NoHost, pose, &mut sink);
             }

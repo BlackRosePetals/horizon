@@ -10,9 +10,9 @@ use horizon_core::nbt::Tag;
 use mod_api::{Identifier, SpriteSourceOutput};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 /// One region of an `unstitch` source, in units of the divisors.
@@ -467,6 +467,66 @@ fn apply(
 /// An RGBA image.
 pub type Image = (u32, u32, Vec<u8>);
 
+/// The textures generated sprites read, each decoded once by the first sprite that asks and
+/// shared with the rest, from any thread: vanilla's `Unstitcher` loads its texture once for all
+/// its regions. A server pack's 8192x2660 sheet cut into 624 regions was read and decoded for
+/// every one of them, which spent the archive's whole unpack budget, and the sprites loaded after
+/// it drew as the missing texture.
+pub struct SharedTextures<F> {
+    decode: F,
+    decoded: std::sync::Mutex<HashMap<String, Arc<OnceLock<Option<Arc<Image>>>>>>,
+    /// The pixel bytes of the images decoded since `decoded` was last emptied.
+    bytes: std::sync::atomic::AtomicUsize,
+}
+
+/// The decoded pixels kept for later sprites. Past it every image is dropped (and decoded
+/// again if a later sprite asks), so a pack of many large sheets doesn't hold them all at once.
+const SHARED_BYTES: usize = 512 << 20;
+
+impl<F: Fn(&str) -> Option<Image>> SharedTextures<F> {
+    /// Textures `decode` gives by resource path.
+    pub fn new(decode: F) -> Self {
+        Self {
+            decode,
+            decoded: Default::default(),
+            bytes: Default::default(),
+        }
+    }
+
+    /// The texture at `resource`, decoded on the first call only: one that doesn't decode stays
+    /// `None`. A second thread asking while the first decodes waits for its image.
+    pub fn get(&self, resource: &str) -> Option<Arc<Image>> {
+        let cell = self
+            .decoded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(resource.to_owned())
+            .or_default()
+            .clone();
+        let mut added = 0;
+        let image = cell
+            .get_or_init(|| {
+                let image = (self.decode)(resource);
+                added = image.as_ref().map_or(0, |(_, _, pixels)| pixels.len());
+                image.map(Arc::new)
+            })
+            .clone();
+        if self
+            .bytes
+            .fetch_add(added, std::sync::atomic::Ordering::Relaxed)
+            + added
+            > SHARED_BYTES
+        {
+            self.decoded
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
+            self.bytes.store(0, std::sync::atomic::Ordering::Relaxed);
+        }
+        image
+    }
+}
+
 /// The largest side of a sprite an `unstitch` region may cut or a mod's source may make, in
 /// pixels. Vanilla's `Unstitcher` and `SpriteSource.Output` have no limit of their own, but its
 /// stitcher can't place a sprite larger than the device's maximum texture size, and the renderer
@@ -484,10 +544,12 @@ fn argb(rgba: &[u8]) -> Vec<u32> {
         .collect()
 }
 /// The pixels of a generated sprite (`Region`, `Paletted` or a mod's `Pixels`);
-/// `None` for a plain file, which loads as itself.
+/// `None` for a plain file, which loads as itself. `load` gives a texture shared by every sprite
+/// cut from it: an `unstitch` source's hundreds of regions read one image, as vanilla's
+/// `Unstitcher` loads its texture once.
 pub fn generate(
     origin: &SpriteOrigin,
-    load: &dyn Fn(&str, &str) -> Option<Image>,
+    load: &dyn Fn(&str, &str) -> Option<std::sync::Arc<Image>>,
 ) -> Option<Image> {
     match origin {
         SpriteOrigin::File(_) => None,
@@ -498,7 +560,8 @@ pub fn generate(
             divisor_x,
             divisor_y,
         } => {
-            let (w, h, pixels) = load(texture, "textures")?;
+            let image = load(texture, "textures")?;
+            let (w, h, pixels) = (image.0, image.1, &image.2);
             let x_scale = f64::from(w) / divisor_x;
             let y_scale = f64::from(h) / divisor_y;
             // A float-to-integer cast saturates (NaN is 0), so every value here is in range.
@@ -582,12 +645,13 @@ pub fn generate(
             palette_key,
             palette,
         } => {
-            let (w, h, pixels) = load(texture, "textures")?;
-            let (_, _, key) = load(palette_key, "textures/palettes")?;
-            let (_, _, target) = load(palette, "textures/palettes")?;
-            let mut mapped = argb(&pixels);
-            let key = argb(&key);
-            let target = argb(&target);
+            let image = load(texture, "textures")?;
+            let (w, h) = (image.0, image.1);
+            let key = load(palette_key, "textures/palettes")?;
+            let target = load(palette, "textures/palettes")?;
+            let mut mapped = argb(&image.2);
+            let key = argb(&key.2);
+            let target = argb(&target.2);
             apply_palette(&mut mapped, &key, &target)?;
             let out: Vec<u8> = mapped
                 .iter()
@@ -716,10 +780,45 @@ mod tests {
             "sources[0]: unknown sprite source type minecraft:horizon"
         );
     }
+    /// Every region of one sheet reads the one image, decoded once however many threads ask.
+    #[test]
+    fn regions_of_one_sheet_decode_it_once() {
+        let decodes = std::sync::atomic::AtomicUsize::new(0);
+        let textures = SharedTextures::new(|resource: &str| {
+            decodes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            (resource != "missing.png").then(|| (4u32, 4u32, vec![7u8; 64]))
+        });
+        let load =
+            |texture: &str, directory: &str| textures.get(&texture_resource(texture, directory));
+        let regions: Vec<SpriteOrigin> = (0..624)
+            .map(|i| SpriteOrigin::Region {
+                texture: "gameui:effect/glow_sprites".into(),
+                region: Region {
+                    sprite: format!("s{i}"),
+                    x: f64::from(i % 4),
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                },
+                divisor_x: 4.0,
+                divisor_y: 4.0,
+            })
+            .collect();
+        let cut = crate::par::par_map(&regions, |origin| generate(origin, &load));
+        assert!(
+            cut.iter()
+                .all(|image| image.as_ref().is_some_and(|(w, h, _)| (*w, *h) == (1, 1)))
+        );
+        assert_eq!(decodes.load(std::sync::atomic::Ordering::Relaxed), 1);
+        // A texture that does not decode is asked for once too.
+        assert!(textures.get("missing.png").is_none());
+        assert!(textures.get("missing.png").is_none());
+        assert_eq!(decodes.load(std::sync::atomic::Ordering::Relaxed), 2);
+    }
     #[test]
     fn unstitch_cuts_by_divisor() {
         let pixels: Vec<u8> = (0..16u8).flat_map(|i| [i, i, i, 255]).collect();
-        let load = |_: &str, _: &str| Some((4u32, 4u32, pixels.clone()));
+        let load = |_: &str, _: &str| Some(std::sync::Arc::new((4u32, 4u32, pixels.clone())));
         let origin = SpriteOrigin::Region {
             texture: "t".into(),
             region: Region {
@@ -742,7 +841,7 @@ mod tests {
     /// An unstitch region over a 4x4 texture with divisors 1: the region's numbers are pixels.
     fn region_of(x: f64, y: f64, width: f64, height: f64) -> Option<Image> {
         let pixels: Vec<u8> = (0..16u8).flat_map(|i| [i, i, i, 255]).collect();
-        let load = |_: &str, _: &str| Some((4u32, 4u32, pixels.clone()));
+        let load = |_: &str, _: &str| Some(std::sync::Arc::new((4u32, 4u32, pixels.clone())));
         let origin = SpriteOrigin::Region {
             texture: "t".into(),
             region: Region {

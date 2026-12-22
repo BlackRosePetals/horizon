@@ -58,6 +58,65 @@ pub(crate) struct FragmentGlue<'a> {
     pub color: &'a str,
 }
 
+/// The height of a fragment stage's target, for GL's window space: the pack's own
+/// `Globals.ScreenSize` where a branch the preprocessor keeps declares the block (its declaration
+/// defines `HZ_HAS_GLOBALS`), else the same block under Horizon's names. Every pack pipeline binds
+/// `Globals` at 0; vanilla's ScreenSize is the size of the target it draws to.
+const SCREEN_HEIGHT: &str = "#ifndef HZ_HAS_GLOBALS
+layout(std140, set = 0, binding = 0) uniform HzGlobals {
+    ivec3 hz_camera_block; float hz_glint; vec3 hz_camera_offset; float hz_game_time;
+    vec2 hz_screen_size; int hz_menu_blur; int hz_rgss;
+};
+#define HZ_SCREEN_HEIGHT hz_screen_size.y
+#else
+#define HZ_SCREEN_HEIGHT ScreenSize.y
+#endif
+";
+
+/// A fragment stage's code in GL's window space ([`gl_window_space`]).
+#[derive(Default)]
+struct GlWindow {
+    /// The pack's code with the stand-ins.
+    code: String,
+    /// Declarations before the pack's code.
+    before: String,
+    /// Declarations after it, where `SCREEN_HEIGHT` sees what the pack declared.
+    after: String,
+    /// What `main` does before the pack's `main`.
+    setup: &'static str,
+}
+
+/// GL's window space for a pack's fragment code, as vanilla's GL runs it: `gl_FragCoord` counts
+/// from the bottom left of the target and the `dFdy` family upwards, where wgpu counts both from
+/// the top down. A pack that clips its GUI to a rectangle by `gl_FragCoord` (GameUI's carousels)
+/// clipped a mirrored one. None when the code reads neither.
+fn gl_window_space(pack: &str) -> Option<GlWindow> {
+    let mut out = GlWindow {
+        code: replace_ident(pack, "gl_FragCoord", "hz_gl_frag_coord"),
+        ..Default::default()
+    };
+    if out.code != pack {
+        out.before.push_str("vec4 hz_gl_frag_coord;\n");
+        out.after.push_str(SCREEN_HEIGHT);
+        out.setup = "hz_gl_frag_coord = \
+                     vec4(gl_FragCoord.x, HZ_SCREEN_HEIGHT - gl_FragCoord.y, gl_FragCoord.zw); ";
+    }
+    for name in ["dFdy", "dFdyFine", "dFdyCoarse"] {
+        let replaced = replace_ident(&out.code, name, &format!("hz_gl_{name}"));
+        if replaced != out.code {
+            for ty in ["float", "vec2", "vec3", "vec4"] {
+                writeln!(
+                    out.before,
+                    "{ty} hz_gl_{name}({ty} v) {{ return -{name}(v); }}"
+                )
+                .unwrap();
+            }
+            out.code = replaced;
+        }
+    }
+    (out.code != pack).then_some(out)
+}
+
 /// A pipeline's two stages, validated.
 #[derive(Debug)]
 pub struct CoreProgram {
@@ -588,6 +647,11 @@ fn rewrite(
                     .map_or_else(|| names.other_binding(name), |(_, b)| *b);
                 let tail = line[line.find("uniform").unwrap_or(0)..].trim();
                 writeln!(out, "layout(std140, set = 0, binding = {binding}) {tail}").unwrap();
+                if !vertex && name == "Globals" {
+                    // Where the preprocessor keeps the pack's `Globals`, its `ScreenSize` is
+                    // there to measure GL's window space by (`SCREEN_HEIGHT`).
+                    out.push_str("#define HZ_HAS_GLOBALS 1\n");
+                }
                 continue;
             }
             let Some(decl) = declaration(line) else {
@@ -747,14 +811,26 @@ fn rewrite(
                 return Err("no colour output".into());
             }
             let pack = rename_main(&out[pack_start..]);
-            let mut code = format!("{}{pack}", &out[..pack_start]);
+            let gl = gl_window_space(&pack).unwrap_or_else(|| GlWindow {
+                code: pack,
+                ..Default::default()
+            });
+            let (before, pack, after, setup) = (gl.before, gl.code, gl.after, gl.setup);
+            let mut code = format!("{}{before}{pack}{after}", &out[..pack_start]);
             writeln!(
                 code,
                 "layout(location=0) out vec4 hz_out;\n\
-                 void main() {{ hz_main(); vec4 hz_color = hz_pack_color; hz_out = {}; }}",
+                 void main() {{ {setup}hz_main(); vec4 hz_color = hz_pack_color; hz_out = {}; }}",
                 glue.color,
             )
             .unwrap();
+            return Ok(code);
+        }
+        let pack = rename_main(&out[pack_start..]);
+        if let Some(gl) = gl_window_space(&pack) {
+            let (before, pack, after, setup) = (gl.before, gl.code, gl.after, gl.setup);
+            let mut code = format!("{}{before}{pack}{after}", &out[..pack_start]);
+            writeln!(code, "void main() {{ {setup}hz_main(); }}").unwrap();
             return Ok(code);
         }
         return Ok(out);
@@ -956,6 +1032,52 @@ mod tests {
         layout(location = 2) in vec4 vertexColor;\nlayout(location = 3) in vec2 texCoord0;\n\
         layout(location = 0) out vec4 fragColor;\n\
         void main() {\n    vec4 color = texture(Sampler0, texCoord0) * vertexColor * ColorModulator;\n    if (color.a < 0.1) {\n        discard;\n    }\n    fragColor = color;\n}\n";
+
+    /// A pack's fragment code reads GL's window space, as on vanilla's GL: `gl_FragCoord` from the
+    /// bottom of the target (`ScreenSize`, the pack's own `Globals` or Horizon's copy of it where
+    /// the preprocessor drops the pack's) and `dFdy` upwards. A stage reading neither is left as
+    /// it was.
+    #[test]
+    fn fragment_code_reads_gls_window_space() {
+        let clip = |globals: &str| {
+            format!(
+                "#version 330\n{globals}\
+                 layout(location = 2) in vec4 vertexColor;\nlayout(location = 3) in vec2 texCoord0;\n\
+                 out vec4 fragColor;\n\
+                 void main() {{\n    vec2 at = gl_FragCoord.xy;\n\
+                 \x20   if (at.y > 8.0 || dFdy(texCoord0.y) > 0.0) {{ discard; }}\n\
+                 \x20   fragColor = vertexColor;\n}}\n"
+            )
+        };
+        let translated = |fragment: &str, defines: &[&str]| {
+            let program = translate_core(VANILLA_VSH, fragment, defines, &include, &GLUE)
+                .unwrap_or_else(|e| panic!("{defines:?}: {e}"));
+            format!("{:?}", program.fragment)
+        };
+        // Declared, not declared, and declared only behind a define (GameUI's `entity.fsh` asks
+        // for `Globals` under `GLINT` alone).
+        for (globals, defines) in [
+            ("#include <minecraft:globals.glsl>\n", &["IS_GUI"][..]),
+            ("", &["IS_GUI"]),
+            (
+                "#ifdef GLINT\n#include <minecraft:globals.glsl>\n#endif\n",
+                &["IS_GUI"],
+            ),
+            (
+                "#ifdef GLINT\n#include <minecraft:globals.glsl>\n#endif\n",
+                &["IS_GUI", "GLINT"],
+            ),
+        ] {
+            let fragment = translated(&clip(globals), defines);
+            assert!(fragment.contains("hz_gl_frag_coord"), "{fragment}");
+            assert!(fragment.contains("hz_gl_dFdy"), "{fragment}");
+        }
+        let plain = translated(VANILLA_FSH, &["IS_GUI"]);
+        assert!(
+            !plain.contains("hz_main") && !plain.contains("hz_gl_"),
+            "{plain}"
+        );
+    }
 
     #[test]
     fn vanilla_26_3_text_shaders_translate() {

@@ -73,7 +73,8 @@ struct Config {
 struct Data {
     textures: Vec<String>,
     sources: Vec<atlas_sources::SpriteSource>,
-    sheets: HashMap<String, atlas_sources::Image>,
+    /// Shared as the atlas loader shares a texture among the sprites cut from it.
+    sheets: HashMap<String, std::sync::Arc<atlas_sources::Image>>,
     region_origins: Vec<SpriteOrigin>,
     paletted_origins: Vec<SpriteOrigin>,
     mip_sprites: Vec<(mipmap::Image, u32, Settings)>,
@@ -164,11 +165,11 @@ fn build(cfg: &Config) -> Data {
     let listed = atlas_sources::list(&sources, &textures, &mut atlas_sources::unasked);
     assert!(!listed.is_empty(), "bench atlas lists sprites");
 
-    let mut sheets: HashMap<String, atlas_sources::Image> = HashMap::new();
+    let mut sheets: HashMap<String, std::sync::Arc<atlas_sources::Image>> = HashMap::new();
     for key in ["minecraft:entity/sheet", "minecraft:entity/sheet2"] {
         sheets.insert(
             key.to_owned(),
-            (sheet_side, sheet_side, sheet(&mut noise, sheet_side)),
+            std::sync::Arc::new((sheet_side, sheet_side, sheet(&mut noise, sheet_side))),
         );
     }
     // Paletted base: texels drawn from the key palette's colours.
@@ -186,9 +187,15 @@ fn build(cfg: &Config) -> Data {
         (256, 1, pixels)
     };
     let key_palette = palette(&mut noise, 0);
-    sheets.insert("minecraft:trim_base".to_owned(), key_palette.clone());
+    sheets.insert(
+        "minecraft:trim_base".to_owned(),
+        std::sync::Arc::new(key_palette.clone()),
+    );
     for (name, shift) in [("quartz", 1u32), ("diamond", 2), ("emerald", 3)] {
-        sheets.insert(format!("minecraft:trim/{name}"), palette(&mut noise, shift));
+        sheets.insert(
+            format!("minecraft:trim/{name}"),
+            std::sync::Arc::new(palette(&mut noise, shift)),
+        );
     }
     let base_pixels: Vec<u8> = (0..64 * 64)
         .flat_map(|i| {
@@ -204,7 +211,7 @@ fn build(cfg: &Config) -> Data {
         .collect();
     sheets.insert(
         "minecraft:trims/items/boots".to_owned(),
-        (64, 64, base_pixels),
+        std::sync::Arc::new((64, 64, base_pixels)),
     );
 
     let region_origins: Vec<SpriteOrigin> = listed

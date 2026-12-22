@@ -26,6 +26,11 @@ pub(super) fn load(
         )
         .ok()
     };
+    // A texture the generated sprites cut is decoded once for all of them.
+    let shared = atlas_sources::SharedTextures::new(|file: &str| {
+        crate::hud::decode_bytes(&root.read(file).ok()?).ok()
+    });
+    let load = |name: &str, dir: &str| shared.get(&atlas_sources::texture_resource(name, dir));
     let mut entries = vec![("minecraft:missingno".into(), 16, 16)];
     let mut names = Vec::new();
     for (id, origin) in atlas_sources::list(sources, &textures, &mut atlas_sources::unasked) {
@@ -63,7 +68,7 @@ pub(super) fn load(
                 .then_some((size[0], size[1]))
             })(),
             // Generated sprites have empty resource metadata, so their whole image is one frame.
-            _ => atlas_sources::generate(&origin, &decode).map(|(w, h, _)| (w, h)),
+            _ => atlas_sources::generate(&origin, &load).map(|(w, h, _)| (w, h)),
         };
         if let Some((w, h)) = dimensions {
             entries.push((id, w, h));

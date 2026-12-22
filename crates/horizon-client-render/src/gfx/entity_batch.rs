@@ -373,6 +373,10 @@ pub const TRANSLUCENT_GLINT_ITEM_OVERLAY: u32 = 33;
 /// the glint still adds its shimmer, but the output alpha is the vertex alpha, with no
 /// glint-strength floor (overlay 33's `glint_over` would stop the fade at that floor).
 pub const FADED_GLINT_ITEM_OVERLAY: u32 = 46;
+/// `Vertex::glint_uv.y` of a plain item quad `WorldSink` hands to a pack's `core/item`
+/// (`core_models::World`); `glint_uv.x` holds the shade baked into its colour. Past every UV
+/// and positive, so neither a glint nor an entity model's source rect.
+pub const CORE_ITEM_QUAD: f32 = 2.0;
 /// The overlay of text in `Font.DisplayMode.POLYGON_OFFSET` (text displays):
 /// drawn like an ordinary entity, pulled toward the camera.
 pub const TEXT_POLYGON_OFFSET_OVERLAY: u32 = 35;

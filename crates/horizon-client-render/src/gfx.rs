@@ -327,9 +327,9 @@ mod world_text;
 use cull::occlusion_culling_requested;
 use entity_batch::EntityBatch;
 pub use entity_batch::{
-    ADDITIVE_PARTICLE_OVERLAY, ARMOR_GLINT_ONLY_OVERLAY, BANNER_PATTERN, DISSOLVE_OVERLAY,
-    DRAGON_RAYS_OVERLAY, DYNAMIC_OPAQUE_OVERLAY, DYNAMIC_TRANSLUCENT_OVERLAY, ENERGY_SWIRL_OVERLAY,
-    FADED_GLINT_ITEM_OVERLAY, FLUID_OVERLAY, OIT_ENTITY, SHADOW_OVERLAY,
+    ADDITIVE_PARTICLE_OVERLAY, ARMOR_GLINT_ONLY_OVERLAY, BANNER_PATTERN, CORE_ITEM_QUAD,
+    DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY, DYNAMIC_OPAQUE_OVERLAY, DYNAMIC_TRANSLUCENT_OVERLAY,
+    ENERGY_SWIRL_OVERLAY, FADED_GLINT_ITEM_OVERLAY, FLUID_OVERLAY, OIT_ENTITY, SHADOW_OVERLAY,
     TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY, TERRAIN_MODEL_CUTOUT_OVERLAY, TERRAIN_MODEL_SOLID_OVERLAY,
     TERRAIN_MODEL_TRANSLUCENT_OVERLAY, TEXT_POLYGON_OFFSET_OVERLAY, TRANSLUCENT_GLINT_ITEM_OVERLAY,
     TRANSLUCENT_ITEM_OVERLAY, TRANSLUCENT_PARTICLE_OVERLAY, WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY,
@@ -757,6 +757,7 @@ pub(crate) mod core_lines;
 pub(crate) mod core_models;
 pub(crate) mod core_sky;
 pub(crate) mod core_text;
+pub(crate) mod core_water;
 mod cull;
 mod display_watch;
 mod dx12_compiler;
@@ -2129,6 +2130,9 @@ pub struct Renderer {
     core_models: Option<core_models::World>,
     /// The packs' `core/sky` and `core/stars`, drawn in place of the native sky and stars.
     core_sky: Option<core_sky::CoreSky>,
+    /// A pack's `core/position_tex_color` on the underwater overlay, drawn in place of the
+    /// native one.
+    core_water: Option<core_water::CoreWater>,
     /// A resource pack's `core/lightmap`, which draws the lightmap texture in place of the
     /// CPU-built vanilla formula.
     pack_lightmap: Option<core_lightmap::PackLightmap>,
@@ -5704,6 +5708,7 @@ impl Renderer {
             core_text: None,
             core_models: None,
             core_sky: None,
+            core_water: None,
             pack_lightmap: None,
             light_palettes: None,
             lightmap_from_cpu: false,
@@ -6100,6 +6105,29 @@ impl Renderer {
     pub fn set_light_palettes(&mut self, palettes: Option<Arc<dyn crate::pack_hooks::Lightmaps>>) {
         self.light_palettes = palettes;
         self.lightmap_key = None;
+    }
+    /// The resource packs' `core/position_tex_color` on the underwater overlay
+    /// (`HudAtlas::water_shader`) over `misc/underwater` of `atlas`, or the native overlay.
+    pub fn set_water_shader(
+        &mut self,
+        program: Option<&crate::core_shader::CoreProgram>,
+        atlas: &crate::hud::HudAtlas,
+    ) {
+        let sprite = "misc/underwater";
+        self.core_water = program
+            .zip(self.hud.atlas_texture.as_ref())
+            .zip(atlas.sprites.get(sprite))
+            .and_then(|((program, source), &rect)| {
+                core_water::CoreWater::new(
+                    &self.device,
+                    &self.queue,
+                    self.output.frame.overlay_format,
+                    program,
+                    source,
+                    rect,
+                    atlas.flags.get(sprite).copied().unwrap_or_default(),
+                )
+            });
     }
     /// A resource pack's `core/lightmap` (`HudAtlas::lightmap_shader`), which draws the
     /// lightmap texture in place of the CPU-built table.
@@ -12605,6 +12633,7 @@ impl Renderer {
             );
             models.prepare(
                 &self.queue,
+                &mut encoder,
                 &uniforms,
                 skin,
                 posed,
@@ -13088,6 +13117,19 @@ impl Renderer {
                 0,
                 bytemuck::cast_slice(vertices),
             );
+            // The underwater overlay through the pack's `core/position_tex_color`, under
+            // `render3dHud`'s projection.
+            if let Some(water) = &self.core_water
+                && let Some(quad) = frame.screen.iter().find(|q| q.water)
+            {
+                water.write(
+                    &self.queue,
+                    quad,
+                    pack.globals,
+                    hand_projection,
+                    (fog_color, pack.fog),
+                );
+            }
         }
         self.hud.prepare(
             &self.device,
@@ -16753,6 +16795,14 @@ impl Renderer {
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(0, self.screen_buffer.slice(..));
             for (i, quad) in frame.screen.iter().enumerate() {
+                if quad.water
+                    && let Some(water) = &self.core_water
+                {
+                    water.draw(&mut pass);
+                    pass.set_bind_group(0, &self.entity_group, &[]);
+                    pass.set_vertex_buffer(0, self.screen_buffer.slice(..));
+                    continue;
+                }
                 let blend = match quad.blend {
                     crate::screen_effects::Blend::Alpha => 0,
                     crate::screen_effects::Blend::Vignette => 4,

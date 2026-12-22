@@ -797,6 +797,7 @@ impl Game<'_> {
             lights: (hdr_light == 0).then_some(lights),
             glint: self.glint(),
             tier: hdr_tier,
+            core: self.gui.atlas.core_models(),
         };
         state.submit(
             &self.pack.item_renderer,
@@ -820,6 +821,7 @@ impl Game<'_> {
             lights: None,
             glint: self.glint(),
             tier: state.hdr_tier,
+            core: self.gui.atlas.core_models(),
         };
         state.submit(
             &self.pack.item_renderer,
@@ -855,6 +857,10 @@ impl Game<'_> {
         light: u32,
         lights: (glam::Vec3, glam::Vec3),
     ) -> Option<((usize, usize, u32), Option<(glam::Vec3, glam::Vec3)>)> {
+        // A pack's `core/item` draws only quads posed on the CPU (`WorldSink` tags them).
+        if self.gui.atlas.core_models().item {
+            return None;
+        }
         let mut models = self.skin_models.borrow_mut();
         let mut frame = self.skin_frame.borrow_mut();
         let mark = frame.mark();

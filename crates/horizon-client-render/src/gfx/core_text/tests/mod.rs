@@ -368,6 +368,7 @@ fn render_pages(
     core.prepare(
         device,
         (&light, &device.create_sampler(&Default::default())),
+        None,
     );
     let color = texture(
         Rgba16Float,
