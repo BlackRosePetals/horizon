@@ -950,19 +950,14 @@ impl Launcher {
                         })),
                 }
             });
-        let bar = div()
-            .h(px(6.))
-            .w_full()
-            .rounded_full()
-            .overflow_hidden()
-            .bg(pal.faint)
-            .child(
-                div()
-                    .h_full()
-                    .rounded_full()
-                    .w(gpui::relative(percent as f32 / 100.))
-                    .bg(pal.accent),
-            );
+        let bar = div().h(px(6.)).w_full().rounded_full().bg(pal.faint).child(
+            div()
+                .h_full()
+                .rounded_full()
+                .w(gpui::relative(percent as f32 / 100.))
+                .when(percent > 0, |d| d.min_w(px(6.)))
+                .bg(pal.accent),
+        );
         div()
             .flex()
             .flex_col()

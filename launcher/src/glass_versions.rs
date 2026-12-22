@@ -601,7 +601,7 @@ impl Launcher {
                     crate::glass::plate(radius::MODAL)
                         .flex()
                         .flex_col()
-                        .overflow_hidden()
+                        .cut_straight()
                         .when(*outdated, |d| {
                             d.border_1().border_color(ui::warn().opacity(0.55))
                         })

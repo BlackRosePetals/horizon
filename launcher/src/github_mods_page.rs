@@ -287,7 +287,7 @@ impl Launcher {
             .w(px(460.))
             .h(px(theme::FIELD + 4.))
             .px(px(12.))
-            .overflow_hidden()
+            .cut_straight()
             .bg(if focused {
                 t.accent.opacity(0.12)
             } else {
@@ -780,7 +780,7 @@ impl Launcher {
             (None, None) => trf("Local file · {file}", &[("file", &row.file)]),
         };
         slot_row(
-            Some(blocks::slot(None, &row.id, 40., &t)),
+            Some(blocks::slot(None, &row.id, 40., slot_radius(), &t)),
             row.id.clone(),
             Some(
                 div()

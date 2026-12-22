@@ -634,7 +634,7 @@ impl Launcher {
                 160.
             }))
             .h(px(TALL))
-            .overflow_hidden()
+            .cut_straight()
             .rounded(px(radius::LARGE));
         let body = |label: SharedString, icon: &'static str| {
             div()
@@ -667,15 +667,7 @@ impl Launcher {
         let group = match busy {
             Some((label, progress)) => base
                 .bg(accent.opacity(0.35))
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .h_full()
-                        .w(gpui::relative(progress.unwrap_or(0.).clamp(0., 1.)))
-                        .bg(accent),
-                )
+                .child(ui::filled(radius::LARGE, progress.unwrap_or(0.), accent))
                 .child(
                     ui::tabular(div())
                         .relative()
@@ -846,7 +838,7 @@ impl Launcher {
                         main.rounded(px(radius::LARGE)),
                         on_accent,
                     ))
-                    .child(ui::sheen(&SharedString::from("play")))
+                    .child(ui::sheen(&SharedString::from("play"), radius::LARGE))
             }
         };
         // Ready to play: the accent's glow comes up under the pointer, a press dims it.
@@ -1110,7 +1102,7 @@ impl Launcher {
                     .pl(px(14.))
                     .pr(px(14.))
                     .rounded(px(radius::CONTROL))
-                    .overflow_hidden()
+                    .cut_straight()
                     .bg(danger.opacity(0.20))
                     .border_1()
                     .border_color(warn.opacity(0.85))
@@ -1138,7 +1130,7 @@ impl Launcher {
                         },
                     ]))
                     .child(ui::hover_edge(&id, radius::CONTROL, 0.06))
-                    .child(ui::sheen(&id))
+                    .child(ui::sheen(&id, radius::CONTROL))
                     .child(ui::icon("information-circle", 18., warn).relative())
                     .child(div().relative().child(label))
                     .child(div().relative().child(glass_versions::outdated_tag()))
@@ -1151,7 +1143,7 @@ impl Launcher {
             let accent = ui::color(self.look.accent);
             hero_button("home-version", "package-01", label.into())
                 .h(px(TALL))
-                .overflow_hidden()
+                .cut_straight()
                 .border_color(accent.opacity(0.8))
                 .shadow(ui::glows(vec![
                     gpui::BoxShadow {
@@ -1169,7 +1161,10 @@ impl Launcher {
                         inset: false,
                     },
                 ]))
-                .child(ui::sheen(&SharedString::from("home-version")))
+                .child(ui::sheen(
+                    &SharedString::from("home-version"),
+                    radius::CONTROL,
+                ))
                 .tooltip(ui::tip(tr("Change the version in instance settings")))
         };
         Some(
@@ -1202,7 +1197,7 @@ impl Launcher {
             .flex_none()
             .items_center()
             .justify_center()
-            .overflow_hidden()
+            .cut_straight()
             .h(px(40.))
             .w(px(36. * shown))
             .mr(px(8. * shown))
@@ -1381,7 +1376,7 @@ impl Launcher {
             .text_size(px(14.))
             .text_color(white(ink::FULL))
             .cursor_text()
-            .overflow_hidden()
+            .cut_straight()
             .child(
                 div()
                     .flex_1()

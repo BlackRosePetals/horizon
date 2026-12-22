@@ -198,7 +198,7 @@ impl Launcher {
                 }
             }
         }
-        blocks::slot(None, &instance.name, size, &t).into_any_element()
+        blocks::slot(None, &instance.name, size, 0., &t).into_any_element()
     }
 
     /// The sidebar's instances: those without a group, then each group under its name.

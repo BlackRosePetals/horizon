@@ -409,7 +409,7 @@ impl Launcher {
             .id("topbar-smp-pill")
             .group("topbar-smp-pill")
             .relative()
-            .overflow_hidden()
+            .cut_straight()
             .flex()
             .flex_none()
             .items_center()

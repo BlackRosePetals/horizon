@@ -88,7 +88,7 @@ impl Heads {
         }
     }
 
-    pub fn draw(&self, uuid: Option<&str>, size: f32, scale: f32, t: &Theme) -> Div {
+    pub fn draw(&self, uuid: Option<&str>, size: f32, r: f32, scale: f32, t: &Theme) -> Div {
         let image = uuid.and_then(|uuid| self.0.get(uuid)).and_then(|head| {
             let face = head.face.as_ref()?;
             Some(
@@ -102,13 +102,13 @@ impl Heads {
         let d = div()
             .flex_none()
             .size(px(size))
-            .overflow_hidden()
+            .rounded(px(r))
             .bg(t.well)
             .flex()
             .items_center()
             .justify_center();
         match image {
-            Some(image) => d.child(img(image).size(px(size))),
+            Some(image) => d.child(img(image).size(px(size)).rounded(px(r))),
             None => d.child(blocks::icon("user", size * 0.6, t.muted)),
         }
     }
@@ -178,12 +178,12 @@ mod tests {
             horizon_launcher::themes::Accent::VIOLET,
             gpui::WindowAppearance::Dark,
         );
-        let _ = heads.draw(Some("player"), 32., 2., &theme);
+        let _ = heads.draw(Some("player"), 32., 0., 2., &theme);
         let key = (32f32.to_bits(), 2f32.to_bits());
         let image = heads.0["player"].images.borrow()[&key].clone();
         assert_eq!(image.size(0).width.0, 64);
         assert_eq!(image.size(0).height.0, 64);
-        let _ = heads.draw(Some("player"), 32., 2., &theme);
+        let _ = heads.draw(Some("player"), 32., 0., 2., &theme);
         assert!(Arc::ptr_eq(
             &image,
             &heads.0["player"].images.borrow()[&key]

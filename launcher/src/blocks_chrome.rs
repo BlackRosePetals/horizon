@@ -32,7 +32,7 @@ impl Launcher {
         let face = self.accounts.selected().map(|a| a.uuid.clone());
         let picture = match face {
             Some(uuid) => (self.profile_heads)
-                .draw(Some(&uuid), 28., self.scale, &t)
+                .draw(Some(&uuid), 28., 0., self.scale, &t)
                 .into_any_element(),
             None => div()
                 .flex()

@@ -764,6 +764,7 @@ impl Launcher {
         entry: Option<&installed::Entry>,
         local: Option<Arc<gpui::Image>>,
         side: f32,
+        r: f32,
     ) -> Div {
         let n = self.theme.night;
         let remote = entry.and_then(|e| self.project_icon(e));
@@ -773,11 +774,11 @@ impl Launcher {
             .items_center()
             .justify_center()
             .size(px(side))
-            .rounded(px(night::RADIUS_CONTROL))
-            .overflow_hidden();
+            .rounded(px(r))
+            .cut_straight();
         match (remote, local) {
-            (Some(path), _) => tile.child(gpui::img(path).size(px(side))),
-            (None, Some(image)) => tile.child(gpui::img(image).size(px(side))),
+            (Some(path), _) => tile.child(gpui::img(path).size(px(side)).rounded(px(r))),
+            (None, Some(image)) => tile.child(gpui::img(image).size(px(side)).rounded(px(r))),
             (None, None) => tile
                 .bg(alpha(n.card_hi, n.card_hi_alpha))
                 .child(blocks::icon("box", side * 0.5, c(n.muted))),
@@ -1052,7 +1053,12 @@ impl Launcher {
     ) -> Div {
         let t = self.theme;
         let n = t.night;
-        let icon = self.mod_icon(row.entry.as_ref(), row.icon.clone(), 40.);
+        let icon = self.mod_icon(
+            row.entry.as_ref(),
+            row.icon.clone(),
+            40.,
+            night::RADIUS_CONTROL,
+        );
         let chip = row
             .kind
             .as_ref()

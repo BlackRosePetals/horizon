@@ -672,10 +672,14 @@ fn block(
                             .w_full()
                             .max_w(px(760.))
                             .h(px(428.))
-                            .overflow_hidden()
                             .rounded(radius)
                             .bg(t.plate_soft)
-                            .child(img(path).size_full().object_fit(ObjectFit::Contain)),
+                            .child(
+                                img(path)
+                                    .size_full()
+                                    .rounded(radius)
+                                    .object_fit(ObjectFit::Contain),
+                            ),
                     );
                     if !alt.is_empty() {
                         out = out.child(

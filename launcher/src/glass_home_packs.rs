@@ -286,7 +286,6 @@ impl Launcher {
                             .w_full()
                             .aspect_ratio(16. / 9.)
                             .rounded(px(radius::ROW))
-                            .overflow_hidden()
                             .bg(white(fill::HOVER))
                             .children(picture),
                     )

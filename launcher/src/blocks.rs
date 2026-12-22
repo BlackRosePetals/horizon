@@ -162,18 +162,25 @@ pub fn tabs<T: Copy + PartialEq + 'static>(
 }
 
 /// A square slot for an icon: the picture at `source` when there is one, else the first letter of
-/// `name` on a raised block.
-pub fn slot(source: Option<ImageSource>, name: &str, size: f32, t: &Theme) -> Div {
+/// `name` on a raised block. Round at `r`.
+pub fn slot(source: Option<ImageSource>, name: &str, size: f32, r: f32, t: &Theme) -> Div {
+    // The picture lies 2 px inside, so the slot's curve takes less off its corners: this much.
+    let picture = (r - 2. * std::f32::consts::SQRT_2 / (std::f32::consts::SQRT_2 - 1.)).max(0.);
     let frame = div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
         .size(px(size))
-        .overflow_hidden()
+        .rounded(px(r))
         .bg(t.well);
     match source {
-        Some(source) => frame.child(img(source).size(px(size - 4.)).object_fit(ObjectFit::Cover)),
+        Some(source) => frame.child(
+            img(source)
+                .size(px(size - 4.))
+                .rounded(px(picture))
+                .object_fit(ObjectFit::Cover),
+        ),
         None => frame.bg(t.raised).child(
             pixel((size * 0.42).round(), FontWeight::BOLD)
                 .text_color(t.muted)

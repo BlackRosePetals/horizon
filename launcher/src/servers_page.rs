@@ -222,6 +222,12 @@ impl Servers {
     }
 }
 
+/// A player's face, and its picture at each size (and window scale) it was drawn at.
+struct Face {
+    pixels: Option<Vec<[u8; 4]>>,
+    images: HashMap<(u32, u32), std::sync::Arc<gpui::RenderImage>>,
+}
+
 pub(super) struct Servers {
     list: Vec<Entry>,
     loaded: bool,
@@ -269,7 +275,7 @@ pub(super) struct Servers {
     /// A field whose value was refused, and why: shown under it until it's edited.
     invalid: Option<(Field, &'static str)>,
     copied: Option<Instant>,
-    faces: HashMap<String, Option<Vec<[u8; 4]>>>,
+    faces: HashMap<String, Face>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
 }
@@ -1260,40 +1266,43 @@ impl Launcher {
         );
     }
 
+    /// The corners of a face `size` px wide where the page sets none.
+    fn head_radius(&self, size: f32) -> f32 {
+        if self.theme.glass {
+            size / 4.
+        } else {
+            3.
+        }
+    }
+
     /// A player's face, from the default skin their UUID picks (the server knows no other).
-    pub(super) fn head(&mut self, uuid: &str, size: f32) -> Div {
+    pub(super) fn head(&mut self, uuid: &str, size: f32, r: f32) -> Div {
         let resources = servers::game_files(
             &servers::runtime_root(),
             horizon_platform::version::VERSION_ID,
         );
+        let scale = self.scale;
         let face = self
             .servers
             .faces
             .entry(uuid.to_string())
-            .or_insert_with(|| heads::default_face(&resources, uuid))
-            .clone();
-        let cell = size / 8.;
-        let mut d = div()
+            .or_insert_with(|| Face {
+                pixels: heads::default_face(&resources, uuid),
+                images: HashMap::new(),
+            });
+        let Face { pixels, images } = face;
+        let image = pixels.as_ref().map(|pixels| {
+            images
+                .entry((size.to_bits(), scale.to_bits()))
+                .or_insert_with(|| art::bake(pixels, 8, 8, size / 8., scale))
+                .clone()
+        });
+        div()
             .flex_none()
-            .flex()
-            .flex_col()
             .size(px(size))
-            .rounded(px(if self.theme.glass { size / 4. } else { 3. }))
-            .overflow_hidden()
-            .bg(self.theme.plate);
-        if let Some(pixels) = face {
-            for row in pixels.chunks(8) {
-                d = d.child(div().flex().children(row.iter().map(|p| {
-                    div().size(px(cell)).bg(Hsla::from(gpui::Rgba {
-                        r: p[0] as f32 / 255.,
-                        g: p[1] as f32 / 255.,
-                        b: p[2] as f32 / 255.,
-                        a: 1.,
-                    }))
-                })));
-            }
-        }
-        d
+            .rounded(px(r))
+            .bg(self.theme.plate)
+            .children(image.map(|image| gpui::img(image).size(px(size)).rounded(px(r))))
     }
 
     /// A row's small button.
@@ -1894,7 +1903,7 @@ impl Launcher {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(self.head(&p.uuid, 20.))
+                        .child(self.head(&p.uuid, 20., self.head_radius(20.)))
                         .child(text(theme::UI).text_color(t.ink).child(p.name.clone())),
                 );
             }
@@ -1969,7 +1978,7 @@ impl Launcher {
         plate(&t)
             .flex()
             .flex_col()
-            .overflow_hidden()
+            .cut_straight()
             .child(
                 div()
                     .flex()
@@ -2069,7 +2078,7 @@ impl Launcher {
                     .min_h(px(theme::ROW))
                     .py(px(8.))
                     .when(glass, |d| d.min_h(px(0.)).py(px(5.)))
-                    .child(self.head(&p.uuid, head))
+                    .child(self.head(&p.uuid, head, self.head_radius(head)))
                     .child(
                         div()
                             .flex()
@@ -2173,7 +2182,7 @@ impl Launcher {
             let face = if uuid.is_empty() {
                 div().size(px(head)).flex_none()
             } else {
-                self.head(&uuid, head)
+                self.head(&uuid, head, self.head_radius(head))
             };
             let about = match (op, listed) {
                 (true, true) => Some(tr("Operator: can run every command")),

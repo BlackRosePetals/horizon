@@ -854,7 +854,16 @@ pub(crate) fn index_row(
     slot_row(None, name, detail, right, t)
 }
 
-/// A row with an icon slot (`blocks::slot`) on its left: a project in the Mods page's lists.
+/// The corners of a [`slot_row`]'s slot.
+pub(crate) fn slot_radius() -> f32 {
+    if glass_ui::flat() {
+        8.
+    } else {
+        0.
+    }
+}
+
+/// A row with an icon slot (`blocks::slot`, round at [`slot_radius`]) on its left: a project in the Mods page's lists.
 pub(crate) fn slot_row(
     slot: Option<Div>,
     name: impl IntoElement,
@@ -869,7 +878,7 @@ pub(crate) fn slot_row(
             .gap(px(14.))
             .px(px(16.))
             .py(px(12.))
-            .children(slot.map(|s| s.rounded(px(8.)).overflow_hidden()))
+            .children(slot)
             .child(
                 glass_ui::setting_row(name, detail, right)
                     .p_0()
@@ -1074,7 +1083,7 @@ pub(crate) fn progress_bar(fraction: Option<(f32, f32)>, t: &Theme) -> Div {
         .flex_1()
         .h(px(6.))
         .bg(plate::alpha(n.card_hi, n.card_hi_alpha))
-        .overflow_hidden()
+        .cut_straight()
         .when(t.glass, |d| {
             d.h(px(4.))
                 .rounded_full()

@@ -408,7 +408,7 @@ impl Launcher {
         let total = shown.len();
         let row = |i: usize| {
             let p = self.mods.results[shown[i]].clone();
-            let icon = self.mods_icon(&p, 40.);
+            let icon = self.mods_icon(&p, 40., 8.);
             let m = &self.mods;
             let installed = m.entry(&p).is_some();
             let busy = m.busy.as_ref().is_some_and(|b| b.0 == p.id);
@@ -523,14 +523,7 @@ impl Launcher {
             )
             .px(px(12.))
             .py(px(10.))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(40.))
-                    .rounded(px(8.))
-                    .overflow_hidden()
-                    .child(icon),
-            )
+            .child(div().flex_none().size(px(40.)).child(icon))
             .child(
                 div()
                     .flex()
@@ -699,7 +692,7 @@ impl Launcher {
                 .map(|d| d.dependencies.clone())
                 .unwrap_or_default()
         };
-        let icon = self.mods_icon(&p, 64.);
+        let icon = self.mods_icon(&p, 64., 12.);
         let m = &self.mods;
         let support = m.support(&p);
         let entry = m.entry(&p).cloned();
@@ -890,13 +883,7 @@ impl Launcher {
                 .flex()
                 .flex_col()
                 .p(px(24.))
-                .child(
-                    div()
-                        .size(px(64.))
-                        .rounded(px(12.))
-                        .overflow_hidden()
-                        .child(icon),
-                )
+                .child(div().size(px(64.)).child(icon))
                 .child(
                     div()
                         .mt(px(20.))

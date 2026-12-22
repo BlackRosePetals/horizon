@@ -473,12 +473,12 @@ impl Launcher {
                     .h(px(4.))
                     .w_full()
                     .rounded_full()
-                    .overflow_hidden()
                     .bg(ui::white(0.12))
                     .child(
                         div()
                             .h_full()
                             .w(relative(f))
+                            .when(f > 0., |d| d.min_w(px(4.)))
                             .rounded_full()
                             .bg(ui::color(ui::look().accent_soft)),
                     ),

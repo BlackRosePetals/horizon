@@ -582,7 +582,7 @@ impl Launcher {
             .w(px(300.))
             .h(px(30.))
             .px(px(12.))
-            .overflow_hidden()
+            .cut_straight()
             .bg(if focused {
                 t.accent.opacity(0.12)
             } else {
@@ -657,7 +657,7 @@ impl Launcher {
             .w(px(300.))
             .h(px(30.))
             .px(px(12.))
-            .overflow_hidden()
+            .cut_straight()
             .bg(if focused {
                 t.accent.opacity(0.12)
             } else {
@@ -737,7 +737,7 @@ impl Launcher {
             .w(px(300.))
             .h(px(30.))
             .px(px(12.))
-            .overflow_hidden()
+            .cut_straight()
             .bg(if focused {
                 t.accent.opacity(0.12)
             } else {
@@ -947,7 +947,10 @@ impl Launcher {
             });
             n += 1;
             rows = rows.child(account_row(
-                Some(self.profile_heads.draw(Some(&a.uuid), 32., self.scale, &t)),
+                Some(
+                    self.profile_heads
+                        .draw(Some(&a.uuid), 32., slot_radius(), self.scale, &t),
+                ),
                 a.name.clone(),
                 Some(
                     div()

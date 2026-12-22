@@ -463,18 +463,25 @@ impl Launcher {
                 .child(tr("Waiting for compiler output…")),
         };
         Some(
+            // The round ground apart from what scrolls: a box with both would clip along its
+            // curve (`ui::CutStraight`).
             div()
-                .id("native-log-inline")
-                .track_scroll(&self.native_log.inline_scroll)
+                .id("native-log-ground")
                 .w_full()
-                .max_h(px(180.))
-                .overflow_scroll()
-                .p(px(10.))
                 .rounded(px(radius::CONTROL))
                 .bg(gpui::black().opacity(0.25))
-                .font_family(theme::MONO)
-                .text_size(px(11.5))
-                .child(content),
+                .child(
+                    div()
+                        .id("native-log-inline")
+                        .track_scroll(&self.native_log.inline_scroll)
+                        .w_full()
+                        .max_h(px(180.))
+                        .overflow_scroll()
+                        .p(px(10.))
+                        .font_family(theme::MONO)
+                        .text_size(px(11.5))
+                        .child(content),
+                ),
         )
     }
 
@@ -580,56 +587,62 @@ impl Launcher {
                     },
                 )),
             );
-        let body = match loaded {
-            None => centered(tr("Loading build log…"), &t),
-            Some(Err(Missing::None)) => centered(
-                tr("No mod has been built yet. The log appears here after the first build."),
-                &t,
-            ),
-            Some(Err(Missing::Failed(e))) => notice(
-                trf(
-                    "Could not read the build log: {error}",
-                    &[("error", e.as_str())],
+        let body =
+            match loaded {
+                None => centered(tr("Loading build log…"), &t),
+                Some(Err(Missing::None)) => centered(
+                    tr("No mod has been built yet. The log appears here after the first build."),
+                    &t,
                 ),
-                &t,
-            ),
-            Some(Ok(log)) if log.preview.is_empty() && self.native_step.is_some() => {
-                centered(tr("Waiting for compiler output…"), &t)
-            }
-            Some(Ok(log)) => div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                // Only the tail is laid out; the whole log stays one Copy away.
-                .children((log.lines > SHOWN).then(|| {
-                    quiet_note(
-                        trf(
-                            "Only the last {lines} lines are shown. Copy or open the full \
+                Some(Err(Missing::Failed(e))) => notice(
+                    trf(
+                        "Could not read the build log: {error}",
+                        &[("error", e.as_str())],
+                    ),
+                    &t,
+                ),
+                Some(Ok(log)) if log.preview.is_empty() && self.native_step.is_some() => {
+                    centered(tr("Waiting for compiler output…"), &t)
+                }
+                Some(Ok(log)) => div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    // Only the tail is laid out; the whole log stays one Copy away.
+                    .children((log.lines > SHOWN).then(|| {
+                        quiet_note(
+                            trf(
+                                "Only the last {lines} lines are shown. Copy or open the full \
                              log for all details.",
-                            &[("lines", &SHOWN.to_string())],
-                        ),
-                        &t,
-                    )
-                }))
-                .child(
-                    div()
-                        .id("native-log-lines")
-                        .track_scroll(&self.native_log.scroll)
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_scroll()
-                        .p(px(12.))
-                        .rounded(px(radius::CONTROL))
-                        .bg(gpui::black().opacity(0.25))
-                        .font_family(theme::MONO)
-                        .text_size(px(12.))
-                        .children(
-                            log.preview
-                                .iter()
-                                .map(|line| div().text_color(t.ink_soft).child(line.clone())),
-                        ),
-                ),
-        };
+                                &[("lines", &SHOWN.to_string())],
+                            ),
+                            &t,
+                        )
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .rounded(px(radius::CONTROL))
+                            .bg(gpui::black().opacity(0.25))
+                            .child(
+                                div()
+                                    .id("native-log-lines")
+                                    .track_scroll(&self.native_log.scroll)
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_scroll()
+                                    .p(px(12.))
+                                    .font_family(theme::MONO)
+                                    .text_size(px(12.))
+                                    .children(log.preview.iter().map(|line| {
+                                        div().text_color(t.ink_soft).child(line.clone())
+                                    })),
+                            ),
+                    ),
+            };
         // A standard glass dialog over the dimmed launcher; a click on the scrim closes it.
         let card = ui::dialog_plate(radius::MODAL)
             .id("native-log-card")
@@ -642,7 +655,7 @@ impl Launcher {
             .h_full()
             .max_h(px(720.))
             .min_w_0()
-            .overflow_hidden()
+            .cut_straight()
             .p(px(24.))
             .child(top.relative())
             // What the build's failure means in plain words, above the compiler's own.

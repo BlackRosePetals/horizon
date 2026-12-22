@@ -109,7 +109,7 @@ impl Launcher {
                     .hover(move |s| s.bg(t.plate_soft))
                     .child(
                         self.profile_heads
-                            .draw(Some(who.as_str()), 24., self.scale, &t),
+                            .draw(Some(who.as_str()), 24., 0., self.scale, &t),
                     )
                     .child(
                         div()

@@ -474,10 +474,98 @@ pub fn card(id: impl Into<SharedString>, r: f32, t: &Theme) -> Stateful<Div> {
     )
 }
 
+/// Cuts what a box draws at its straight edges. Use it, never `overflow_hidden`, on a box with
+/// rounded corners: GPUI then clips along the curve, and its Direct3D shader for that draws
+/// nothing at all on some AMD cards (#23691). Whatever reaches a corner rounds itself instead
+/// (`rounded` on the picture, [`filled`], [`band`]).
+pub trait CutStraight: Styled {
+    // One axis is enough: GPUI cuts at all four edges but keeps the cut a rectangle.
+    // `min_h_0` keeps the box as free to shrink as `overflow_hidden` leaves it.
+    fn cut_straight(self) -> Self {
+        self.overflow_x_hidden().min_h_0()
+    }
+}
+
+impl<T: Styled> CutStraight for T {}
+
+/// The first `fraction` of the box it sits in, in `c`, round where the box is (`r`).
+pub fn filled(r: f32, fraction: f32, c: Hsla) -> AnyElement {
+    let fraction = fraction.clamp(0., 1.);
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let mut shown = bounds;
+            shown.size.width = bounds.size.width * fraction;
+            let mask = gpui::ContentMask { bounds: shown };
+            window.with_content_mask(Some(mask), |window| {
+                window.paint_quad(gpui::fill(bounds, c).corner_radii(px(r)));
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// A moving band over the box it sits in: `background` from `left` for `width` (both parts of the
+/// box's width), cut by the box's `r` corners.
+fn band(
+    r: f32,
+    left: f32,
+    width: f32,
+    background: impl Into<gpui::Background>,
+) -> impl IntoElement {
+    let background = background.into();
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let mut band = bounds;
+            band.origin.x += bounds.size.width * left;
+            band.size.width = bounds.size.width * width;
+            for row in rounded_rows(bounds, px(r), 1. / window.scale_factor()) {
+                let mask = gpui::ContentMask { bounds: row };
+                window.with_content_mask(Some(mask), |window| {
+                    window.paint_quad(gpui::fill(band, background));
+                });
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// `bounds` with `r` corners as rectangles: one row each `step` px through the corners, and what
+/// lies between them whole.
+fn rounded_rows(bounds: gpui::Bounds<Pixels>, r: Pixels, step: f32) -> Vec<gpui::Bounds<Pixels>> {
+    let r = f32::from(r.min(bounds.size.width / 2.).min(bounds.size.height / 2.)).max(0.);
+    let count = (r / step).ceil() as usize;
+    let row = |inset: f32, top: f32, bottom: f32| {
+        gpui::Bounds::from_corners(
+            gpui::point(bounds.left() + px(inset), bounds.top() + px(top)),
+            gpui::point(bounds.right() - px(inset), bounds.top() + px(bottom)),
+        )
+    };
+    let height = f32::from(bounds.size.height);
+    let mut rows = vec![row(0., r, height - r)];
+    for i in 0..count {
+        let (top, bottom) = (i as f32 * step, ((i + 1) as f32 * step).min(r));
+        let up = r - (top + bottom) / 2.;
+        let inset = r - (r * r - up * up).sqrt();
+        rows.push(row(inset, top, bottom));
+        rows.push(row(inset, height - bottom, height - top));
+    }
+    rows
+}
+
 /// One pass of light across a primary button while the pointer is on it (the site's sheen): a
 /// narrow band of white sliding through on its ease, and back the way it came when the pointer
-/// leaves. Put it inside the button, before its label. Reduced motion shows nothing.
-pub fn sheen(id: &SharedString) -> AnyElement {
+/// leaves. Put it inside the button, before its label; `r` is the button's corners. Reduced motion
+/// shows nothing.
+pub fn sheen(id: &SharedString, r: f32) -> AnyElement {
     if crate::motion::still() || !effects().sheen {
         // Out of the flow: an in-flow rest div would sit in the button's gap and widen it.
         return div().absolute().into_any_element();
@@ -490,21 +578,17 @@ pub fn sheen(id: &SharedString) -> AnyElement {
     };
     crate::hover_ease(
         id,
-        || {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .w(gpui::relative(0.55))
-                // shortcut: GPUI gradients stop at two colours, so the sheen fades in but not
-                // out again; a second band mirrored would restore the full pass.
-                .bg(gpui::linear_gradient(
-                    105.,
-                    gpui::linear_color_stop(gpui::white().opacity(0.), 0.),
-                    gpui::linear_color_stop(gpui::white().opacity(0.3), 1.),
-                ))
+        || div().absolute().top_0().left_0().size_full(),
+        move |d, t| {
+            // shortcut: GPUI gradients stop at two colours, so the sheen fades in but not
+            // out again; a second band mirrored would restore the full pass.
+            let light = gpui::linear_gradient(
+                105.,
+                gpui::linear_color_stop(gpui::white().opacity(0.), 0.),
+                gpui::linear_color_stop(gpui::white().opacity(0.3), 1.),
+            );
+            d.child(band(r, -0.6 + 1.65 * t, 0.55, light))
         },
-        |d, t| d.left(gpui::relative(-0.6 + 1.65 * t)),
         SHEEN,
     )
 }
@@ -537,12 +621,13 @@ pub fn bar(value: f32, accent_soft: u32) -> Div {
         .h(px(4.))
         .w_full()
         .rounded_full()
-        .overflow_hidden()
         .bg(white(fill::ACTIVE))
         .child(
             div()
                 .h_full()
                 .rounded_full()
+                // Never narrower than its round ends, which would stick out of the track's.
+                .when(value > 0., |d| d.min_w(px(4.)))
                 .w(gpui::relative(value.clamp(0., 1.)))
                 .bg(color(accent_soft)),
         )
@@ -1061,28 +1146,27 @@ pub fn progress_button(
 ) -> Stateful<Div> {
     let id = id.into();
     let accent = color(look().accent);
-    let bar = div().absolute().top_0().bottom_0().left_0();
+    let full = || div().absolute().top_0().left_0().size_full();
     let bar = match fraction.filter(|f| *f > 0.) {
         Some(f) => {
             let f = crate::motion::follow(&id, f.clamp(0., 1.), horizon_theme::MOVE);
-            bar.w(gpui::relative(f))
-                .bg(accent.opacity(0.55))
-                .into_any_element()
+            filled(radius::CONTROL, f, accent.opacity(0.55))
         }
-        None if crate::motion::still() => bar.into_any_element(),
-        None => bar
-            .w(gpui::relative(0.35))
-            .bg(gpui::linear_gradient(
-                90.,
-                gpui::linear_color_stop(accent.opacity(0.), 0.),
-                gpui::linear_color_stop(accent.opacity(0.45), 1.),
-            ))
+        None if crate::motion::still() => full().into_any_element(),
+        None => full()
             .with_animation(
                 SharedString::from(format!("{id}-sweep")),
                 gpui::Animation::new(std::time::Duration::from_millis(1200))
                     .repeat()
                     .with_easing(gpui::ease_in_out),
-                |d, p| d.left(gpui::relative(-0.35 + 1.35 * p)),
+                move |d, p| {
+                    let sweep = gpui::linear_gradient(
+                        90.,
+                        gpui::linear_color_stop(accent.opacity(0.), 0.),
+                        gpui::linear_color_stop(accent.opacity(0.45), 1.),
+                    );
+                    d.child(band(radius::CONTROL, -0.35 + 1.35 * p, 0.35, sweep))
+                },
             )
             .into_any_element(),
     };
@@ -1100,7 +1184,7 @@ pub fn progress_button(
         .h(px(h))
         .min_w(px(120.))
         .px(px(14.))
-        .overflow_hidden()
+        .cut_straight()
         .rounded(px(radius::CONTROL))
         .bg(white(fill::BUTTON))
         .cursor_default()
@@ -1280,7 +1364,7 @@ pub fn field(focused: bool, invalid: bool) -> Div {
         .items_center()
         .h(px(44.))
         .px(px(16.))
-        .overflow_hidden()
+        .cut_straight()
         .rounded(px(radius::ROW))
         .bg(bg)
         .child(back_edge(radius::ROW, 0.))
@@ -1384,7 +1468,7 @@ pub fn button(id: SharedString, label: SharedString, kind: Kind, t: &Theme) -> S
         Kind::Primary => {
             let id2 = id.clone();
             let accent2 = self::accent2();
-            d.overflow_hidden()
+            d.cut_straight()
                 .bg(grad(135., color(look.accent), color(accent2)))
                 .text_color(color(look.on_accent))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -1404,7 +1488,7 @@ pub fn button(id: SharedString, label: SharedString, kind: Kind, t: &Theme) -> S
                         inset: false,
                     }]))
                 })
-                .child(sheen(&id2))
+                .child(sheen(&id2, radius::CONTROL))
         }
         Kind::Secondary => d
             .bg(white(fill::BUTTON))
@@ -1818,5 +1902,95 @@ mod tabular_shaping_tests {
         } else {
             verify_shaping();
         }
+    }
+}
+
+#[cfg(test)]
+mod rounded_clip_tests {
+    use super::*;
+    use crate::{blocks, profile_heads, progress_bar, Theme};
+    use gpui::{Context, Render, TestAppContext};
+
+    struct Shown(fn(&Theme) -> Div);
+
+    impl Render for Shown {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            set_on(true);
+            (self.0)(&Theme::for_appearance(
+                horizon_launcher::backend::Appearance::Dark,
+                Default::default(),
+                gpui::WindowAppearance::Dark,
+            ))
+            .size_full()
+        }
+    }
+
+    /// How many groups GPUI hands its renderer to clip along a curve when `build` is drawn.
+    fn curved_clips(cx: &mut TestAppContext, build: fn(&Theme) -> Div) -> usize {
+        let (_, cx) = cx.add_window_view(|_, _| Shown(build));
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            let scene = window.painted_scene();
+            assert!(!scene.quads.is_empty() || !scene.layers.frames.is_empty());
+            // A scroll layer has a tile size; a curved clip's group has none.
+            let groups = scene.layers.frames.iter();
+            groups.filter(|frame| frame.tile_size == 0).count()
+        })
+    }
+
+    #[gpui::test]
+    fn a_rounded_box_that_hides_overflow_is_clipped_along_its_curve(cx: &mut TestAppContext) {
+        let clips = curved_clips(cx, |_| {
+            let inside = div().size(px(20.)).bg(gpui::white());
+            div().child(
+                div()
+                    .size(px(40.))
+                    .rounded(px(8.))
+                    .overflow_hidden()
+                    .child(inside),
+            )
+        });
+        assert_eq!(clips, 1);
+    }
+
+    #[gpui::test]
+    fn controls_never_need_a_curved_clip(cx: &mut TestAppContext) {
+        let clips = curved_clips(cx, |t| {
+            let heads = profile_heads::Heads::default();
+            let on = SharedString::from("clip-hovered");
+            div()
+                .child(button(on.clone(), "Play".into(), Kind::Primary, t))
+                .child(progress_button("clip-some", "Installing", Some(0.4), 36.))
+                .child(progress_button("clip-none", "Installing", None, 36.))
+                .child(bar(0.01, look().accent_soft))
+                .child(progress_bar(Some((0.2, 0.4)), t))
+                .child(blocks::slot(None, "Sodium", 40., 8., t))
+                .child(heads.draw(None, 26., 7., 1., t))
+                .child(
+                    div()
+                        .relative()
+                        .size(px(40.))
+                        .cut_straight()
+                        .rounded(px(14.))
+                        .child(filled(14., 0.5, gpui::white()))
+                        .child(band(14., 0.2, 0.55, gpui::white())),
+                )
+        });
+        assert_eq!(clips, 0);
+    }
+
+    #[test]
+    fn rounded_rows_stay_inside_the_corners() {
+        let bounds =
+            gpui::Bounds::new(gpui::point(px(10.), px(20.)), gpui::size(px(100.), px(40.)));
+        let rows = rounded_rows(bounds, px(14.), 1.);
+        let area: f32 = rows
+            .iter()
+            .map(|r| f32::from(r.size.width) * f32::from(r.size.height))
+            .sum();
+        // The box less its four corners, each a square less a quarter circle.
+        let expected = 4000. - (4. - std::f32::consts::PI) * 14. * 14.;
+        assert!((area - expected).abs() < 4., "{area} for {expected}");
+        assert!(rows.iter().all(|r| bounds.intersect(r) == *r));
     }
 }

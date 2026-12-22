@@ -1050,7 +1050,7 @@ impl Launcher {
             .mx(px(12.))
             .mb(px(12.))
             .rounded(px(12.))
-            .overflow_hidden()
+            .cut_straight()
             .bg(gpui::black().opacity(0.42))
             .child(bar)
             .child(log);

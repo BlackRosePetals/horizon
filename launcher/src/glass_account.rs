@@ -52,11 +52,9 @@ impl Launcher {
         let head = div()
             .flex_none()
             .size(px(56.))
-            .rounded(px(14.))
-            .overflow_hidden()
             .child(
                 self.profile_heads
-                    .draw(uuid.as_deref(), 56., self.scale, &t),
+                    .draw(uuid.as_deref(), 56., 14., self.scale, &t),
             );
         let header = div().flex().items_center().gap(px(16.)).child(head).child(
             div()

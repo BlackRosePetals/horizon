@@ -434,14 +434,14 @@ impl Launcher {
             .clone()
     }
 
-    /// A project's icon, `side` pixels: its image, or its first letter on a plate until then.
-    pub(super) fn mods_icon(&mut self, p: &Project, side: f32) -> AnyElement {
+    /// A project's icon, `side` pixels, round at `r`: its image, or its first letter on a plate until then.
+    pub(super) fn mods_icon(&mut self, p: &Project, side: f32, r: f32) -> AnyElement {
         let t = self.theme;
         let path = p
             .icon
             .clone()
             .and_then(|url| self.mods_image(&url, images::ICON));
-        blocks::slot(path.map(gpui::ImageSource::from), &p.title, side, &t).into_any_element()
+        blocks::slot(path.map(gpui::ImageSource::from), &p.title, side, r, &t).into_any_element()
     }
 
     /// The values the filters can take for the current kind and source, asked for once.
@@ -973,7 +973,7 @@ impl Launcher {
             ),
             _ => None,
         };
-        let icon = self.mods_icon(&p, 72.);
+        let icon = self.mods_icon(&p, 72., 0.);
         let busy = self.mods.busy.as_ref().map(|b| b.0.clone());
         let installed = self.mods.entry(&p).is_some();
         let checking = review_pending || self.mods.checking(&p);
@@ -1430,18 +1430,25 @@ impl Launcher {
                 cx.notify();
             })
         };
-        let image = |this: &mut Self, url: &str, w: f32, h: f32| match this
+        let image = |this: &mut Self, url: &str, w: f32, h: f32, r: f32| match this
             .mods_image(url, images::GALLERY)
         {
             Some(path) => img(path)
                 .w(px(w))
                 .h(px(h))
                 .object_fit(gpui::ObjectFit::Contain)
+                .rounded(px(r))
                 .into_any_element(),
             None => plate(&t).w(px(w)).h(px(h)).into_any_element(),
         };
         let current = &gallery[shot];
-        let large = image(self, &current.url, 760., 428.);
+        // The plate's own.
+        let corners = if glass_ui::on() {
+            crate::glass::SECTION_RADIUS
+        } else {
+            0.
+        };
+        let large = image(self, &current.url, 760., 428., corners);
         let step = |id: &'static str, back: bool, to: usize| {
             div()
                 .id(id)
@@ -1465,7 +1472,7 @@ impl Launcher {
         let mut out = div().flex().flex_col().gap(px(10.)).max_w(px(760.)).child(
             plate(&t)
                 .id("mods-shot")
-                .overflow_hidden()
+                .cut_straight()
                 .cursor_pointer()
                 .child(large)
                 .on_click(pick((shot + 1) % count)),
@@ -1487,7 +1494,7 @@ impl Launcher {
             .gap(px(8.))
             .child(step("mods-shot-back", true, (shot + count - 1) % count));
         for (i, g) in gallery.iter().enumerate() {
-            let thumb = image(self, &g.url, 120., 68.);
+            let thumb = image(self, &g.url, 120., 68., 0.);
             strip = strip.child(
                 div()
                     .id(SharedString::from(format!("mods-shot-{i}")))

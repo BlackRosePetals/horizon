@@ -143,16 +143,19 @@ impl Launcher {
             (None, false) => trf("New world, seed {seed}", &[("seed", &seed)]),
             (None, true) => tr("A new world with a random seed").to_string(),
         };
+        const COVER_RADIUS: f32 = 18.;
         // A copied world shows its own icon, else the mode's picture.
         let cover = match copy.and_then(|(_, p)| c.icons.get(p)).cloned() {
             Some(icon) => img(icon)
                 .size_full()
+                .rounded(px(COVER_RADIUS))
                 .object_fit(gpui::ObjectFit::Cover)
                 .into_any_element(),
             None => {
                 let i = MODES.iter().position(|(v, _)| *v == c.mode).unwrap_or(0);
                 img(COVERS[i].clone())
                     .size_full()
+                    .rounded(px(COVER_RADIUS))
                     .object_fit(gpui::ObjectFit::Cover)
                     .into_any_element()
             }
@@ -175,8 +178,6 @@ impl Launcher {
                     .w(px(304.))
                     .h(px(190.))
                     .flex_none()
-                    .overflow_hidden()
-                    .rounded(px(18.))
                     .child(div().size_full().child(cover)),
             )
             .child(
@@ -332,12 +333,14 @@ impl Launcher {
                     .flex_none()
                     .w(px(64.))
                     .h(px(40.))
-                    .overflow_hidden()
                     .rounded(px(8.))
                     .bg(white(fill::BUTTON))
-                    .children(
-                        icon.map(|icon| img(icon).size_full().object_fit(gpui::ObjectFit::Cover)),
-                    );
+                    .children(icon.map(|icon| {
+                        img(icon)
+                            .size_full()
+                            .rounded(px(8.))
+                            .object_fit(gpui::ObjectFit::Cover)
+                    }));
                 list = list.child(
                     list_choice(SharedString::from(format!("create-copy-{i}")), on, &t)
                         .p(px(8.))
@@ -590,7 +593,7 @@ impl Launcher {
         let mut chips = div().mt(px(12.)).flex().flex_wrap().gap(px(8.));
         for (i, name) in friends.iter().enumerate() {
             let face = match &own {
-                Some((n, uuid)) if n == name => self.head(uuid, 30.).rounded(px(8.)),
+                Some((n, uuid)) if n == name => self.head(uuid, 30., 8.),
                 _ => div()
                     .flex()
                     .flex_none()

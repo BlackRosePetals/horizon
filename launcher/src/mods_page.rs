@@ -1998,7 +1998,7 @@ impl Launcher {
             .when(!t.glass, |d| d.w(px(320.)))
             .h(px(theme::FIELD + 4.))
             .px(px(12.))
-            .overflow_hidden()
+            .cut_straight()
             .bg(if focused {
                 t.accent.opacity(0.12)
             } else {
@@ -2836,6 +2836,7 @@ impl Launcher {
                     icons[i].clone().map(gpui::ImageSource::from),
                     &e.title,
                     40.,
+                    slot_radius(),
                     &t,
                 )),
                 e.title.clone(),
@@ -2941,7 +2942,7 @@ impl Launcher {
         let scroll = self.content_scroll.handle.clone();
         let row = |i: usize| {
             let project = self.mods.results[shown[i]].clone();
-            let icon = self.mods_icon(&project, 56.);
+            let icon = self.mods_icon(&project, 56., 0.);
             let p = &project;
             let m = &self.mods;
             let busy = m.busy.as_ref().map(|b| b.0.as_str());

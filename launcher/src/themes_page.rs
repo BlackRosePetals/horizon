@@ -327,7 +327,7 @@ impl Launcher {
                     .items_center()
                     .gap(px(12.))
                     .child(swatches)
-                    .child(self.hue_strip(&t, cx))
+                    .child(self.hue_strip(0., &t, cx))
                     .into_any_element(),
             ),
             &t,
@@ -399,13 +399,7 @@ impl Launcher {
             .gap(px(10.))
             .child(row)
             .when(self.accent_strip, |d| {
-                d.child(
-                    self.hue_strip(&t, cx)
-                        .w(px(212.))
-                        .h(px(24.))
-                        .rounded(px(6.))
-                        .overflow_hidden(),
-                )
+                d.child(self.hue_strip(6., &t, cx).w(px(212.)).h(px(24.)))
             });
         let note = Some(
             div()
@@ -479,12 +473,12 @@ impl Launcher {
                     .h(px(6.))
                     .w_full()
                     .rounded_full()
-                    .overflow_hidden()
                     .bg(ui::white(0.12))
                     .child(
                         div()
                             .h_full()
                             .w(relative(f))
+                            .when(f > 0., |d| d.min_w(px(6.)))
                             .rounded_full()
                             .bg(ui::color(ui::look().accent_soft)),
                     ),
@@ -721,7 +715,7 @@ impl Launcher {
     }
 
     /// A strip of every hue: a click or a drag picks any of them, the swatches being shortcuts.
-    fn hue_strip(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn hue_strip(&self, r: f32, t: &Theme, cx: &mut Context<Self>) -> Div {
         let current = self.settings.accent.hue();
         let area = self.hue_area.clone();
         let ink = t.ink;
@@ -742,28 +736,28 @@ impl Launcher {
                     move |bounds, _, window, _| {
                         let width: f32 = bounds.size.width.into();
                         let step = width / STEPS as f32;
+                        // Each colour is the whole strip seen through its own piece, so the end
+                        // ones are round where the strip is.
+                        let piece = |left: Pixels, w: Pixels, colour: Hsla, window: &mut Window| {
+                            let seen = Bounds::new(
+                                point(bounds.left() + left, bounds.top()),
+                                size(w, bounds.size.height),
+                            );
+                            let mask = gpui::ContentMask { bounds: seen };
+                            window.with_content_mask(Some(mask), |window| {
+                                window.paint_quad(fill(bounds, colour).corner_radii(px(r)));
+                            });
+                        };
                         for i in 0..STEPS {
                             let left = px(step * i as f32);
                             let colour: Hsla =
                                 gpui::rgb(themes::hue_colour(i as f32 * 360. / STEPS as f32))
                                     .into();
-                            window.paint_quad(fill(
-                                Bounds::new(
-                                    point(bounds.left() + left, bounds.top()),
-                                    size(px(step), bounds.size.height),
-                                ),
-                                colour,
-                            ));
+                            piece(left, px(step), colour, window);
                         }
                         if let Some(hue) = current {
                             let at = px(width * hue / 360.);
-                            window.paint_quad(fill(
-                                Bounds::new(
-                                    point(bounds.left() + at - px(1.5), bounds.top()),
-                                    size(px(3.), bounds.size.height),
-                                ),
-                                ink,
-                            ));
+                            piece(at - px(1.5), px(3.), ink, window);
                         }
                     },
                 )

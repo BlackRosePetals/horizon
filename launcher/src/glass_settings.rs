@@ -893,7 +893,7 @@ impl Launcher {
             .h(px(40.))
             .pl(px(12.))
             .pr(px(6.))
-            .overflow_hidden()
+            .cut_straight()
             .rounded(px(radius::ROW))
             .bg(white(if focused { 0.11 } else { 0.06 }))
             .child(ui::back_edge(radius::ROW, 0.))
