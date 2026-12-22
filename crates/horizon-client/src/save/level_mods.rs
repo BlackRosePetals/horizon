@@ -29,13 +29,28 @@ pub struct ModRecord {
 /// The code mods this process loaded, once the game's start said which.
 static LOADED: RwLock<Option<Vec<ModRecord>>> = RwLock::new(None);
 
-/// The code mods loaded now, in load order, each with its version (`""` when unknown): what
-/// every `level.dat` written from here on records. The game's start says it once. Returns the
-/// list it replaced: the list is the whole process's, so a test that sets one puts that back.
+/// Loaded code mod ids that `level.dat`'s `fml.LoadingModList` leaves out: built-in client
+/// mods, which ship with a client executable and are not world content.
+static UNRECORDED: RwLock<Option<Vec<String>>> = RwLock::new(None);
+
+/// The code mods loaded now, in load order, each with its version (`""` when unknown). Every
+/// `level.dat` written from here on records them except the ids [`set_unrecorded`] names. The
+/// game's start says it once. Returns the list it replaced: the list is the whole process's, so
+/// a test that sets one puts that back.
 pub fn set_loaded(mods: Option<Vec<ModRecord>>) -> Option<Vec<ModRecord>> {
     std::mem::replace(
         &mut *LOADED.write().unwrap_or_else(|e| e.into_inner()),
         mods,
+    )
+}
+
+/// The loaded code mod ids to leave out of `fml.LoadingModList` when a world is saved. They
+/// stay in [`loaded`], so a world already saved with one still finds it loaded. Returns the list
+/// it replaced.
+pub fn set_unrecorded(ids: Option<Vec<String>>) -> Option<Vec<String>> {
+    std::mem::replace(
+        &mut *UNRECORDED.write().unwrap_or_else(|e| e.into_inner()),
+        ids,
     )
 }
 
@@ -87,9 +102,22 @@ pub(super) fn list(mods: &[ModRecord]) -> Tag {
 pub(super) fn write(data: &mut Tag) {
     let had_saved_list = saved(data).is_some();
     if let Some(mods) = loaded() {
-        write_list(data, &mods);
+        let unrecorded = UNRECORDED
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_default();
+        write_list(data, &recorded_code_mods(&mods, &unrecorded));
     }
     write_horizon(data, had_saved_list);
+}
+
+/// `mods` without the `unrecorded` ids, keeping order.
+fn recorded_code_mods(mods: &[ModRecord], unrecorded: &[String]) -> Vec<ModRecord> {
+    mods.iter()
+        .filter(|m| !unrecorded.contains(&m.id))
+        .cloned()
+        .collect()
 }
 
 /// `write` with the list given. An empty list is omitted so unmodded saves do not
@@ -945,6 +973,20 @@ mod tests {
     /// before the loaded mods are known leaves the list alone, and a world without one has none.
     /// The loaded list is given to `write_list`, not set: the process-wide one would reach
     /// the level.dat other tests write meanwhile.
+    #[test]
+    fn recorded_code_mods_skips_only_unrecorded_ids() {
+        let mods = [
+            record("horizon_inventory", "0.1.0"),
+            record("user_mod", "1.2.0"),
+            record("minecraft", "26.3"),
+        ];
+        let unrecorded = ["horizon_inventory".to_owned()];
+        assert_eq!(
+            super::recorded_code_mods(&mods, &unrecorded),
+            [record("user_mod", "1.2.0"), record("minecraft", "26.3")]
+        );
+    }
+
     #[test]
     fn the_level_data_records_the_loaded_mods() {
         let dir = std::env::temp_dir().join(format!("horizon-mod-list-{}", std::process::id()));

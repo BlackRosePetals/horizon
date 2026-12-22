@@ -265,15 +265,23 @@ pub fn main_with(
             for warning in &order.warnings {
                 log::warn!("Horizon: {warning}");
             }
-            // What every level.dat this game saves records (`fml.LoadingModList`).
+            // What every level.dat this game saves records (`fml.LoadingModList`), and the
+            // built-in client mods it leaves out, which stay loaded for the missing-mod check.
+            let loaded_code: Vec<_> = order
+                .order
+                .iter()
+                .filter(|&&i| code_ids.contains(manifests[i].id.as_str()))
+                .map(|&i| manifests[i])
+                .collect();
+            horizon_client::save::level_mods::set_unrecorded(Some(unrecorded_code_mod_ids(
+                &loaded_code,
+            )));
             horizon_client::save::level_mods::set_loaded(Some(
-                order
-                    .order
+                loaded_code
                     .iter()
-                    .filter(|&&i| code_ids.contains(manifests[i].id.as_str()))
-                    .map(|&i| horizon_client::save::level_mods::ModRecord {
-                        id: manifests[i].id.clone(),
-                        version: manifests[i].version.clone(),
+                    .map(|m| horizon_client::save::level_mods::ModRecord {
+                        id: m.id.clone(),
+                        version: m.version.clone(),
                     })
                     .collect(),
             ));
@@ -344,6 +352,18 @@ pub fn main_with(
     );
 }
 
+/// The loaded code mod ids a saved world's `fml.LoadingModList` leaves out: built-in client
+/// mods. Those ship with a client executable and are not world content; a dedicated build
+/// such as `horizon-engine` does not carry them, so recording one would make a world saved by a
+/// client or another platform's build refuse to open there as missing a mod.
+fn unrecorded_code_mod_ids(manifests: &[&horizon_mod_package::Manifest]) -> Vec<String> {
+    manifests
+        .iter()
+        .filter(|m| m.builtin && m.side == horizon_mod_package::manifest::Side::Client)
+        .map(|m| m.id.clone())
+        .collect()
+}
+
 /// A mod's profiler scope is the game's span, boxed only while something would see it: with
 /// spans off and no sampler it costs one check and no allocation.
 fn install_native_profile_spans() {
@@ -373,6 +393,25 @@ mod tests {
             ("mod_tick_section", 1)
         );
         assert_eq!((recorded[1].name, recorded[1].depth), ("outer", 0));
+    }
+
+    #[test]
+    fn unrecorded_code_mod_ids_skips_builtin_client_mods_only() {
+        let parse = |text: &str| horizon_mod_package::Manifest::parse(text).unwrap();
+        let inventory = parse(
+            "id = 'horizon_inventory'\nname = 'Horizon Inventory'\nversion = '0.1.0'\napi = '0.2'\nside = 'client'\ncapabilities = ['registries']\nbuiltin = true\ndefault_enabled = false\n",
+        );
+        let user = parse(
+            "id = 'user_mod'\nname = 'User Mod'\nversion = '1.2.0'\napi = '0.2'\ncapabilities = ['registries']\n",
+        );
+        let builtin_both = parse(
+            "id = 'builtin_both'\nname = 'Builtin Both'\nversion = '2.0.0'\napi = '0.2'\nside = 'both'\ncapabilities = ['registries']\nbuiltin = true\n",
+        );
+        let manifests = [&inventory, &user, &builtin_both];
+        assert_eq!(
+            super::unrecorded_code_mod_ids(&manifests),
+            vec!["horizon_inventory".to_owned()]
+        );
     }
 
     #[test]
