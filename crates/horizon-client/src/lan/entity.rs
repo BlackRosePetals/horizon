@@ -2734,19 +2734,15 @@ mod tests {
 
     #[test]
     fn furnace_cart_sends_unpowered_metadata_when_fuel_runs_out() {
-        let mut powered = state(0.0);
-        powered.kind = "minecraft:furnace_minecart".into();
-        powered
-            .defaults
+        let mut cart = state(0.0);
+        cart.kind = "minecraft:furnace_minecart".into();
+        cart.defaults
             .push((13, serializer::BOOLEAN, Value::Bool(false)));
-        powered
-            .meta
-            .push((13, serializer::BOOLEAN, Value::Bool(true)));
-        let mut tracker = added(&powered);
-        let mut empty = powered.clone();
-        empty.meta.clear();
+        cart.meta.push((13, serializer::BOOLEAN, Value::Bool(true)));
+        let mut tracker = added(&cart);
+        cart.meta.clear();
         let mut packets = Vec::new();
-        tracker.send_dirty(&empty, true, &mut packets);
+        tracker.send_dirty(&cart, true, &mut packets);
         assert!(packets.iter().any(|packet| matches!(packet,
             play::Clientbound::SetEntityData(data)
                 if data.values.contains(&(13, serializer::BOOLEAN, Value::Bool(false)))
