@@ -438,72 +438,6 @@ impl Enchantment {
 #[path = "loot/holder_sets.rs"]
 mod holder_sets;
 
-/// Entity type and block entity type ids registered by the root, from
-/// `entity-types.json` and `registries.json` (which hold content mods'), then
-/// `command-registries.json`'s `by_registry`. A registry with no export is absent:
-/// its tag members are then kept without filtering.
-fn known_tag_members(root: &Path) -> HashMap<String, HashSet<String>> {
-    #[derive(serde::Deserialize)]
-    struct Registry {
-        #[serde(default)]
-        entries: HashMap<String, serde::de::IgnoredAny>,
-    }
-    let qualify = |id: &str| {
-        if id.contains(':') {
-            id.to_owned()
-        } else {
-            format!("minecraft:{id}")
-        }
-    };
-    let mut known = HashMap::new();
-    if let Ok(bytes) = fs::read(root.join("entity-types.json"))
-        && let Ok(rows) = serde_json::from_slice::<HashMap<String, serde::de::IgnoredAny>>(&bytes)
-    {
-        known.insert(
-            "entity_type".to_owned(),
-            rows.keys().map(|id| qualify(id)).collect(),
-        );
-    }
-    if let Ok(bytes) = fs::read(root.join("registries.json"))
-        && let Ok(rows) = serde_json::from_slice::<HashMap<String, Registry>>(&bytes)
-    {
-        if !known.contains_key("entity_type")
-            && let Some(registry) = rows.get("minecraft:entity_type")
-        {
-            known.insert(
-                "entity_type".to_owned(),
-                registry.entries.keys().map(|id| qualify(id)).collect(),
-            );
-        }
-        if let Some(registry) = rows.get("minecraft:block_entity_type") {
-            known.insert(
-                "block_entity_type".to_owned(),
-                registry.entries.keys().map(|id| qualify(id)).collect(),
-            );
-        }
-    }
-    if let Ok(bytes) = fs::read(root.join("command-registries.json"))
-        && let Ok(report) = serde_json::from_slice::<Value>(&bytes)
-        && let Some(by_registry) = report["by_registry"].as_object()
-    {
-        for (kind, registry) in [
-            ("entity_type", "minecraft:entity_type"),
-            ("block_entity_type", "minecraft:block_entity_type"),
-        ] {
-            if known.contains_key(kind) {
-                continue;
-            }
-            if let Some(ids) = by_registry.get(registry).and_then(|r| r["ids"].as_array()) {
-                known.insert(
-                    kind.to_owned(),
-                    ids.iter().filter_map(Value::as_str).map(&qualify).collect(),
-                );
-            }
-        }
-    }
-    known
-}
-
 /// Loot tables, items, enchantments and the tags they reference.
 pub struct LootData {
     holder_sets: holder_sets::Binding,
@@ -518,10 +452,10 @@ pub struct LootData {
     enchantments: Vec<Enchantment>,
     support_answers: crate::enchantment_answers::EnchantmentAnswerTable,
     primary_answers: crate::enchantment_answers::EnchantmentAnswerTable,
-    /// Tag files' layers by (registry, tag id).
-    tags: HashMap<(String, String), crate::tag_layers::TagLayers>,
-    /// Entity type and block entity type ids `tag` filters members against.
-    tag_members_known: HashMap<String, HashSet<String>>,
+    /// Bound members in insertion order, by registry and tag id.
+    tags: loot_tags::Bound,
+    /// The registries whose export bound their tags' members.
+    frozen_tag_registries: HashSet<&'static str>,
     /// Frozen registry and resolved tag membership for this load.
     damage_types: Option<crate::damage_source::Catalog>,
     /// Smelting recipes in recipe id order: (ingredient, result, result count).
@@ -1943,46 +1877,8 @@ impl LootData {
                 }
             })
             .collect();
-        let mut tags = HashMap::new();
-        for registry in [
-            "item",
-            "block",
-            "fluid",
-            "enchantment",
-            "instrument",
-            "entity_type",
-            "block_entity_type",
-            "damage_type",
-            // What a `villager/variant` predicate's holder set names.
-            "villager_type",
-            // What `location_check`'s `biomes` names.
-            "worldgen/biome",
-            // What `location_check`'s `structures` names.
-            "worldgen/structure",
-            // What a `minecraft:loot_table` entry's `#tag` value names.
-            "loot_table",
-            // What `set_random_potion`'s `options` names.
-            "potion",
-        ] {
-            let mut raw = HashMap::new();
-            load_kind(&all, &format!("tags/{registry}"), &mut raw, overlay)?;
-            for (name, value) in raw {
-                let layers = crate::tag_layers::TagLayers::from_file(&value);
-                tags.insert((registry.to_owned(), name), layers);
-            }
-            // The packs' entries join the game's own, in pack order; a
-            // `replace` file drops what the lower sources put in and `remove`
-            // takes entries out (`TagLoader.load` walks the stack the same way).
-            for (id, files) in overlay.tag_kind(registry) {
-                for bytes in files {
-                    let Ok(v) = serde_json::from_slice::<Value>(bytes) else {
-                        continue;
-                    };
-                    let slot = tags.entry((registry.to_owned(), id.clone())).or_default();
-                    slot.push(&v);
-                }
-            }
-        }
+        let binding = holder_sets::Binding::load(root, overlay, &items, &enchantments)?;
+        let (tags, frozen_tag_registries) = loot_tags::bind(root, overlay, &binding)?;
         let mut recipes = HashMap::new();
         load_kind(&all, "recipe", &mut recipes, overlay)?;
         overlay_map(overlay, "recipe", &mut recipes);
@@ -1998,8 +1894,6 @@ impl LootData {
                 Some((canonical_ingredient(&r["ingredient"]), result, count))
             })
             .collect();
-        let binding = holder_sets::Binding::load(root, overlay, &items, &enchantments)?;
-        let tag_members_known = known_tag_members(root);
         let mut loaded = Self {
             holder_sets: Default::default(),
             tables,
@@ -2011,7 +1905,7 @@ impl LootData {
             support_answers: Default::default(),
             primary_answers: Default::default(),
             tags,
-            tag_members_known,
+            frozen_tag_registries,
             damage_types,
             smelting,
         };
@@ -2075,7 +1969,7 @@ impl LootData {
     }
     /// Whether a registry tag (`entity_type`, `damage_type`, `item`...) holds `id`.
     pub fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
-        self.tag(registry, tag).iter().any(|m| m == id)
+        loot_tags::members(&self.tags, registry, tag).any(|m| m == id)
     }
     /// Whether `damage_type` is in the damage type tag `tag`. `None` for an unknown damage type
     /// or when no damage types were loaded.
@@ -2150,23 +2044,18 @@ impl LootData {
         chance
     }
     /// Tag members in tag order (nested tags expanded in place, duplicates
-    /// dropped). Entity type and block entity type members outside the loaded
-    /// registry are absent, like `ElementLookup`.
+    /// dropped).
     fn tag(&self, registry: &str, name: &str) -> Vec<String> {
-        let mut members = loot_tags::members(&self.tags, registry, name);
-        if let Some(known) = self.tag_members_known.get(registry) {
-            members.retain(|member| known.contains(member));
-        }
-        members
+        loot_tags::members(&self.tags, registry, name)
+            .cloned()
+            .collect()
     }
-    /// The tag names of `registry` the tag files declare, sorted.
+    /// The successfully bound tag names of `registry`, sorted.
     fn tag_names_of(&self, registry: &str) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .tags
-            .keys()
-            .filter(|(r, _)| r == registry)
-            .map(|(_, name)| name.clone())
-            .collect();
+        let Some(tags) = self.tags.get(registry) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = tags.keys().cloned().collect();
         names.sort_unstable();
         names
     }
@@ -4482,18 +4371,18 @@ mod namespace_tests {
         assert!(present.contains_key("demo:replaced"));
         assert!(!present.contains_key("demo:unknown"));
         assert!(Arc::ptr_eq(&absent, &shared_tables(&root, &off).unwrap()));
-        fs::write(root.join("items.json"), "{}").unwrap();
+        fs::write(
+            root.join("items.json"),
+            r#"{"minecraft:bread":{},"minecraft:stone":{}}"#,
+        )
+        .unwrap();
         let defaults = crate::item_defaults::read(&root).unwrap();
         let loot = LootData::load(&root, &off, &defaults).unwrap();
-        assert_eq!(
-            loot.tags[&("item".into(), "demo:food".into())],
-            crate::tag_layers::TagLayers::from_file(
-                &serde_json::json!({"values": ["minecraft:stone"]})
-            )
-        );
+        assert_eq!(loot.tag("item", "demo:food"), ["minecraft:stone"]);
         assert!(
-            loot.tags
-                .contains_key(&("item".into(), "demo:absent".into()))
+            loot.tag_names_of("item")
+                .iter()
+                .any(|name| name == "demo:absent")
         );
         fs::remove_dir_all(root).unwrap();
     }
@@ -4620,6 +4509,48 @@ mod namespace_tests {
         fs::write(dir.join("dirt.json"), r#"{"pools": [}"#).unwrap();
         assert!(shared_tables(&root, &PackOverlay::NONE).is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn empty_registries_reject_required_members_but_keep_optional_tags_empty() {
+        let root = std::env::temp_dir().join(format!("loot-empty-tags-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let data = root.join("data/minecraft");
+        fs::create_dir_all(data.join("enchantment")).unwrap();
+        fs::write(root.join("items.json"), "{}").unwrap();
+        fs::write(data.join("enchantment/sharpness.json"), "{}").unwrap();
+        for (kind, member) in [("enchantment", "sharpness"), ("item", "stone")] {
+            let tags = data.join("tags").join(kind);
+            fs::create_dir_all(&tags).unwrap();
+            fs::write(
+                tags.join("required.json"),
+                serde_json::json!({"values": [member]}).to_string(),
+            )
+            .unwrap();
+            fs::write(
+                tags.join("optional.json"),
+                serde_json::json!({"values": [{"id": member, "required": false}]}).to_string(),
+            )
+            .unwrap();
+        }
+        let defaults = crate::item_defaults::read(&root).unwrap();
+        let base = LootData::load(&root, &PackOverlay::NONE, &defaults).unwrap();
+        assert!(base.in_tag("enchantment", "minecraft:required", "minecraft:sharpness"));
+        let filter = crate::pack_filter::PackFilter::from_meta(
+            "file/no_enchantments",
+            &serde_json::json!({"filter":{"block":[{"path":"^enchantment/"}]}}),
+        )
+        .unwrap();
+        let overlay = PackOverlay {
+            hidden: &[filter],
+            ..PackOverlay::NONE
+        };
+        let filtered = LootData::load(&root, &overlay, &defaults).unwrap();
+        for kind in ["item", "enchantment"] {
+            assert_eq!(filtered.tag_names_of(kind), ["minecraft:optional"]);
+            assert!(filtered.members(kind, "minecraft:optional").is_empty());
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     /// A content mod's enchantments (`data/<ns>/enchantment/`) load beside
@@ -5247,7 +5178,11 @@ mod namespace_tests {
         let root = std::env::temp_dir().join(format!("horizon-loot-tag-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("data/minecraft/tags/item")).unwrap();
-        fs::write(root.join("items.json"), "{}").unwrap();
+        fs::write(
+            root.join("items.json"),
+            r#"{"minecraft:bread":{},"minecraft:cookie":{},"minecraft:kelp":{},"minecraft:apple":{}}"#,
+        )
+        .unwrap();
         fs::write(
             root.join("data/minecraft/tags/item/food.json"),
             r#"{"values": ["minecraft:bread", "minecraft:cookie"]}"#,

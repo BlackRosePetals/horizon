@@ -178,22 +178,73 @@ pub struct Context {
     /// (`SculkShriekerBlockEntity.tryGetPlayer`).
     pub player: bool,
 }
-/// `VibrationSystem.User.isValidVibration` without the tag test.
-pub fn valid_vibration(listens: bool, event: &str, ctx: &Context) -> bool {
-    if !listens {
-        return false;
+/// `VibrationSystem.User.getListenableEvents` for the four vibration users.
+#[derive(Clone, Copy)]
+pub enum Listener {
+    Sensor,
+    Shrieker,
+    Warden,
+    Allay,
+}
+
+/// The two event-tag answers from the same world snapshot. Only the
+/// registry-free simulation probes use the built-in membership functions.
+pub struct VibrationEvent {
+    pub event: &'static str,
+    listens: bool,
+    ignore_sneaking: bool,
+}
+
+impl Listener {
+    pub fn bind(
+        self,
+        event: &'static str,
+        tags: Option<&std::collections::HashMap<String, std::collections::HashSet<String>>>,
+    ) -> VibrationEvent {
+        let member = |tag: &str, vanilla: fn(&str) -> bool| match tags {
+            Some(tags) => tags.get(tag).is_some_and(|members| members.contains(event)),
+            None => vanilla(event),
+        };
+        let listens = match self {
+            Self::Sensor => member("minecraft:vibrations", is_vibration),
+            Self::Shrieker => member("minecraft:shrieker_can_listen", shrieker_can_listen),
+            Self::Warden => member("minecraft:warden_can_listen", warden_can_listen),
+            Self::Allay => member("minecraft:allay_can_listen", allay_can_listen),
+        };
+        VibrationEvent {
+            event,
+            listens,
+            ignore_sneaking: listens
+                && member(
+                    "minecraft:ignore_vibrations_sneaking",
+                    ignored_when_sneaking,
+                ),
+        }
     }
-    if ctx.source.is_some() {
-        if ctx.spectator {
+}
+
+impl VibrationEvent {
+    pub fn avoided(&self, ctx: &Context) -> bool {
+        self.ignore_sneaking
+            && ctx.source == Some(Who::Player.into())
+            && !ctx.spectator
+            && ctx.stepping_carefully
+    }
+
+    /// `VibrationSystem.User.isValidVibration`: the listener handles the
+    /// `avoid_vibration` trigger via `avoided`; `dampening_state` is the
+    /// affected block's `dampens_vibrations` tag result.
+    pub fn valid(&self, ctx: &Context) -> bool {
+        if !self.listens
+            || ctx.source.is_some()
+                && (ctx.spectator || ctx.stepping_carefully && self.ignore_sneaking)
+        {
             return false;
         }
-        if ctx.stepping_carefully && ignored_when_sneaking(event) {
-            return false;
-        }
+        // Nonliving sources have no Who handle, but ItemEntity still carries its
+        // stack's dampensVibrations flag (including after Entity.kill removes it).
+        !ctx.dampens && !ctx.dampening_state
     }
-    // Nonliving sources have no Who handle, but ItemEntity still carries its
-    // stack's dampensVibrations flag (including after Entity.kill removes it).
-    !ctx.dampens && !ctx.dampening_state
 }
 /// The context a sensor relays a vibration it `heard` with
 /// (`SculkSensorBlock.activate`: `tryResonateVibration`'s resonance and
@@ -985,29 +1036,26 @@ mod tests {
             stepping_carefully: true,
             ..Context::default()
         };
-        assert!(!valid_vibration(true, "minecraft:step", &sneaking));
-        assert!(!valid_vibration(true, "minecraft:hit_ground", &sneaking));
-        assert!(valid_vibration(true, "minecraft:entity_damage", &sneaking));
+        let sensor = |event| Listener::Sensor.bind(event, None);
+        assert!(!sensor("minecraft:step").valid(&sneaking));
+        assert!(!sensor("minecraft:hit_ground").valid(&sneaking));
+        assert!(sensor("minecraft:entity_damage").valid(&sneaking));
         let wardenish = Context {
             source: Some(Who::Mob(1).into()),
             dampens: true,
             ..Context::default()
         };
-        assert!(!valid_vibration(
-            true,
-            "minecraft:entity_damage",
-            &wardenish
-        ));
+        assert!(!sensor("minecraft:entity_damage").valid(&wardenish));
         let on_wool = Context {
             dampening_state: true,
             ..Context::default()
         };
-        assert!(!valid_vibration(true, "minecraft:block_place", &on_wool));
-        assert!(!valid_vibration(
-            false,
-            "minecraft:step",
-            &Context::default()
-        ));
+        assert!(!sensor("minecraft:block_place").valid(&on_wool));
+        assert!(
+            !Listener::Shrieker
+                .bind("minecraft:step", None)
+                .valid(&Context::default())
+        );
     }
 
     /// A sensor relays with `Context.of(sourceEntity)`, the entity it heard: the

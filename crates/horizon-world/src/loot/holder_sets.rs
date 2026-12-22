@@ -3,7 +3,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Binding {
-    universes: HashMap<&'static str, Vec<String>>,
+    pub(super) universes: HashMap<&'static str, Vec<String>>,
 }
 impl Binding {
     pub(super) fn load(
@@ -69,7 +69,7 @@ impl Binding {
         owner: &str,
         registry: &str,
         value: &mut Value,
-        tags: &HashMap<(String, String), crate::tag_layers::TagLayers>,
+        tags: &loot_tags::Bound,
     ) -> io::Result<bool> {
         if !value.is_object() {
             return Ok(false);
@@ -77,7 +77,7 @@ impl Binding {
         struct LootLookup<'a> {
             registry: &'a str,
             universe: Option<&'a [String]>,
-            tags: &'a HashMap<(String, String), crate::tag_layers::TagLayers>,
+            tags: &'a loot_tags::Bound,
         }
         impl crate::holder_set::HolderLookup for LootLookup<'_> {
             type Id = String;
@@ -88,7 +88,9 @@ impl Binding {
                 Ok(vec![id.to_owned()])
             }
             fn tag(&self, tag: &str) -> Result<Vec<String>, String> {
-                Ok(loot_tags::members(self.tags, self.registry, tag))
+                Ok(loot_tags::members(self.tags, self.registry, tag)
+                    .cloned()
+                    .collect())
             }
             fn all(&self) -> Result<Vec<String>, String> {
                 self.universe
@@ -100,13 +102,16 @@ impl Binding {
             }
             fn tag_keys(&self, tag: &str) -> Result<Vec<String>, String> {
                 let key = horizon_core::identifier::parse_or_keep(tag);
-                if !self
+                if self
                     .tags
-                    .contains_key(&(self.registry.to_owned(), key.clone()))
+                    .get(self.registry)
+                    .is_none_or(|tags| !tags.contains_key(&key))
                 {
                     return Err(format!("Missing tag: '{key}' in '{}'", self.registry_key()));
                 }
-                Ok(loot_tags::members(self.tags, self.registry, &key))
+                Ok(loot_tags::members(self.tags, self.registry, &key)
+                    .cloned()
+                    .collect())
             }
             fn entry_key(&self, id: &str) -> Result<String, String> {
                 let key = horizon_core::identifier::parse_or_keep(id);
@@ -130,12 +135,7 @@ impl Binding {
         *value = Value::Array(ids.into_iter().map(Value::String).collect());
         Ok(true)
     }
-    fn item(
-        &self,
-        owner: &str,
-        value: &mut Value,
-        tags: &HashMap<(String, String), crate::tag_layers::TagLayers>,
-    ) -> io::Result<bool> {
+    fn item(&self, owner: &str, value: &mut Value, tags: &loot_tags::Bound) -> io::Result<bool> {
         let mut changed = false;
         if let Some(items) = value.get_mut("items") {
             changed |= self.field(&format!("{owner}.items"), "item", items, tags)?;
@@ -157,12 +157,7 @@ impl Binding {
         }
         Ok(changed)
     }
-    fn entity(
-        &self,
-        owner: &str,
-        value: &mut Value,
-        tags: &HashMap<(String, String), crate::tag_layers::TagLayers>,
-    ) -> io::Result<bool> {
+    fn entity(&self, owner: &str, value: &mut Value, tags: &loot_tags::Bound) -> io::Result<bool> {
         let mut changed = false;
         if let Some(equipment) = value
             .get_mut("minecraft:equipment")
@@ -182,7 +177,7 @@ impl Binding {
         &self,
         owner: &str,
         value: &mut Value,
-        tags: &HashMap<(String, String), crate::tag_layers::TagLayers>,
+        tags: &loot_tags::Bound,
     ) -> io::Result<bool> {
         if let Value::Array(values) = value {
             let mut changed = false;

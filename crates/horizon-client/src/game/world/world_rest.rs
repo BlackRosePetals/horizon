@@ -71,6 +71,9 @@ pub(super) fn load_world_rest(
                 (&sources, &recipes),
             )
         });
+        Arc::get_mut(&mut stations.professions)
+            .expect("new station table")
+            .bind_poi_tags(root, overlay)?;
         stations.trades.professions = stations.professions.clone();
         Ok((
             items,

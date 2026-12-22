@@ -26,8 +26,15 @@ pub struct ResolvedProfessions {
     custom_poi: std::collections::HashMap<String, usize>,
     by_poi: [Option<u8>; 13],
     pub pois: horizon_world::poi::PoiSnapshot,
+    poi_tags: Option<PoiTags>,
     pub workstation_pois: Vec<Option<horizon_world::poi::PoiIdentity>>,
 }
+#[derive(Debug)]
+struct PoiTags {
+    jobs: Vec<horizon_world::poi::PoiIdentity>,
+    bee_homes: Vec<horizon_world::poi::PoiIdentity>,
+}
+
 impl ResolvedProfessions {
     pub fn vanilla() -> Self {
         use horizon_world::poi::PoiType as P;
@@ -92,9 +99,49 @@ impl ResolvedProfessions {
             by_name,
             custom_poi: Default::default(),
             pois: Default::default(),
+            poi_tags: None,
             workstation_pois: Vec::new(),
         }
     }
+    /// `VillagerProfession.ALL_ACQUIRABLE_JOBS` and `BeeLocateHiveGoal` read
+    /// the world POI registry, after custom workstation identities are known.
+    pub fn bind_poi_tags(
+        &mut self,
+        root: &std::path::Path,
+        overlay: &horizon_world::loot::PackOverlay,
+    ) -> std::io::Result<()> {
+        let tags = horizon_world::tag_layers::load_with_overlay(
+            root,
+            "point_of_interest_type",
+            overlay,
+            |id| self.pois.resolve(id).is_some(),
+        )?;
+        let members = |tag: &str| {
+            tags.get(tag)
+                .into_iter()
+                .flatten()
+                .filter_map(|id| self.pois.resolve(id))
+                .collect()
+        };
+        self.poi_tags = Some(PoiTags {
+            jobs: members("minecraft:acquirable_job_site"),
+            bee_homes: members("minecraft:bee_home"),
+        });
+        Ok(())
+    }
+
+    pub(in crate::mobs) fn bee_home(
+        &self,
+        state: &horizon_world::chunk::BlockState,
+    ) -> Option<bool> {
+        let tags = self.poi_tags.as_ref()?;
+        Some(
+            self.pois
+                .classify(state)
+                .is_some_and(|poi| tags.bee_homes.contains(&poi)),
+        )
+    }
+
     pub fn entries(&self) -> &[Profession] {
         &self.entries
     }
@@ -124,7 +171,9 @@ impl ResolvedProfessions {
     }
     pub(in crate::mobs) fn acquirable(&self, index: u8, poi: horizon_world::poi::PoiType) -> bool {
         if index == NONE {
-            poi.is_job()
+            self.poi_tags
+                .as_ref()
+                .map_or_else(|| poi.is_job(), |tags| tags.jobs.contains(&poi.into()))
         } else {
             self.entries
                 .get(usize::from(index))

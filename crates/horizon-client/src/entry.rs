@@ -244,7 +244,7 @@ pub fn start<G>(
     }
     // Tank-only fluids a mod declared are in no registry export; the
     // engine's fluid tag check asks here for the ids it may name (#22352).
-    horizon_items::items::install_declared_fluids(mod_api::__private::declared_fluid_ids);
+    horizon_world::tag_layers::install_declared_fluids(mod_api::__private::declared_fluid_ids);
     install_client_hooks();
     raise_open_file_limit();
     if let Err(error) = game::run_with(options, native, packages) {

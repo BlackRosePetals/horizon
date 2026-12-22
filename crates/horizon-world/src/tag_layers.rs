@@ -6,9 +6,10 @@
 use serde_json::Value;
 use std::{
     borrow::Cow,
-    collections::HashMap,
-    io,
+    collections::{HashMap, HashSet},
+    fs, io,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 mod resolve;
@@ -59,6 +60,26 @@ pub fn entry_id(entry: &Value) -> Option<&str> {
 }
 
 impl TagLayers {
+    /// One flat layer of successfully bound members, in registry tag order.
+    /// The ids are already qualified, deduplicated and free of tag references.
+    pub(crate) fn bound(members: Vec<String>) -> Self {
+        Self(
+            members
+                .into_iter()
+                .map(|id| Entry {
+                    id,
+                    remove: false,
+                    required: true,
+                })
+                .collect(),
+        )
+    }
+
+    /// Read a flat layer without rebuilding it or cloning its members.
+    pub(crate) fn bound_ids(&self) -> impl ExactSizeIterator<Item = &String> {
+        self.0.iter().map(|entry| &entry.id)
+    }
+
     /// The layers of one file.
     pub fn from_file(file: &Value) -> Self {
         let mut layers = Self::default();
@@ -157,6 +178,106 @@ impl TagLayers {
     }
 }
 
+/// Tank-only fluids declared by loaded mods have no registry export.
+static DECLARED_FLUIDS: OnceLock<fn() -> Vec<String>> = OnceLock::new();
+
+pub fn install_declared_fluids(source: fn() -> Vec<String>) {
+    let _ = DECLARED_FLUIDS.set(source);
+}
+
+/// `TagLoader.ElementLookup.fromFrozenRegistry`: read just the registries
+/// requested by this load. A missing export is distinct from an empty one.
+pub fn frozen_registry_ids<'a>(
+    root: &Path,
+    kinds: &[&'a str],
+) -> HashMap<&'a str, HashSet<String>> {
+    #[derive(serde::Deserialize)]
+    struct Export<'a> {
+        #[serde(borrow, default)]
+        by_registry: HashMap<String, &'a serde_json::value::RawValue>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Registry {
+        #[serde(default)]
+        entries: HashMap<String, serde::de::IgnoredAny>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Ids {
+        ids: Vec<String>,
+    }
+    fn qualify(id: String) -> String {
+        if id.contains(':') {
+            id
+        } else {
+            format!("minecraft:{id}")
+        }
+    }
+    let mut result = HashMap::new();
+    if kinds.contains(&"potion") {
+        // The potion registry is frozen at bootstrap (`Potions.bootstrap`):
+        // a tag entry naming no registered potion is omitted when optional
+        // and fails its tag when required, as for the other frozen kinds.
+        result.insert(
+            "potion",
+            crate::loot::VANILLA_POTIONS
+                .iter()
+                .copied()
+                .map(str::to_owned)
+                .collect(),
+        );
+    }
+    if kinds.contains(&"entity_type")
+        && let Ok(bytes) = fs::read(root.join("entity-types.json"))
+        && let Ok(rows) = serde_json::from_slice::<HashMap<String, serde::de::IgnoredAny>>(&bytes)
+            .inspect_err(|e| log::warn!("Horizon: entity-types.json is unreadable: {e}"))
+    {
+        result.insert("entity_type", rows.into_keys().map(qualify).collect());
+    }
+    // `registries.json` holds content mods' block entity types too.
+    if let Ok(bytes) = fs::read(root.join("registries.json"))
+        && let Ok(mut rows) = serde_json::from_slice::<HashMap<String, Registry>>(&bytes)
+            .inspect_err(|e| log::warn!("Horizon: registries.json is unreadable: {e}"))
+    {
+        for &kind in kinds {
+            if matches!(kind, "entity_type" | "block_entity_type")
+                && !result.contains_key(kind)
+                && let Some(registry) = rows.remove(&format!("minecraft:{kind}"))
+            {
+                result.insert(kind, registry.entries.into_keys().map(qualify).collect());
+            }
+        }
+    }
+    if result.len() == kinds.len() {
+        return result;
+    }
+    let Ok(bytes) = fs::read(root.join("command-registries.json")) else {
+        return result;
+    };
+    let Ok(export) = serde_json::from_slice::<Export>(&bytes)
+        .inspect_err(|e| log::warn!("Horizon: command-registries.json is unreadable: {e}"))
+    else {
+        return result;
+    };
+    for &kind in kinds {
+        if result.contains_key(kind) {
+            continue;
+        }
+        let Some(row) = export.by_registry.get(&format!("minecraft:{kind}")) else {
+            continue;
+        };
+        if let Ok(Ids { ids }) = serde_json::from_str(row.get()) {
+            let mut ids: HashSet<_> = ids.into_iter().map(qualify).collect();
+            if kind == "fluid"
+                && let Some(declared) = DECLARED_FLUIDS.get()
+            {
+                ids.extend(declared());
+            }
+            result.insert(kind, ids);
+        }
+    }
+    result
+}
+
 /// Every loose `.json` tag file of `kind` across every namespace under
 /// `root/data/<ns>/tags/<kind>` (including nested paths), in sorted path order.
 pub fn paths(root: &Path, kind: &str) -> io::Result<Vec<PathBuf>> {
@@ -187,6 +308,17 @@ pub fn load(
     kind: &str,
     known: impl Fn(&str) -> bool,
 ) -> io::Result<HashMap<String, Vec<String>>> {
+    load_with_overlay(root, kind, &crate::loot::PackOverlay::NONE, known)
+}
+
+/// `TagLoader.loadTagsForRegistry`: the prepared files and the world's
+/// resource stacks, bound against the registry of this load.
+pub fn load_with_overlay(
+    root: &Path,
+    kind: &str,
+    overlay: &crate::loot::PackOverlay,
+    known: impl Fn(&str) -> bool,
+) -> io::Result<HashMap<String, Vec<String>>> {
     let mut raw: HashMap<String, TagLayers> = HashMap::new();
     for namespace in crate::json_folder::namespaces(&root.join("data")) {
         let dir = root.join("data").join(&namespace).join("tags").join(kind);
@@ -196,6 +328,11 @@ pub fn load(
             Err(e) => return Err(e),
         };
         for file in &folder.files {
+            if !overlay.hidden.is_empty()
+                && overlay.hides(&namespace, &format!("tags/{kind}/{}.json", file.name))
+            {
+                continue;
+            }
             let bytes = match file.bytes() {
                 Ok(bytes) => bytes,
                 Err(e) => {
@@ -221,7 +358,27 @@ pub fn load(
                 .push(&v);
         }
     }
-    Ok(TagLayers::resolve_all(raw, known))
+    Ok(resolve_with_overlay(raw, kind, overlay, known))
+}
+
+/// `TagLoader.load`: append the selected packs in priority order before
+/// resolving dependencies. Callers with their own source supply the lower
+/// layers after applying the stack's filters.
+pub fn resolve_with_overlay(
+    mut raw: HashMap<String, TagLayers>,
+    kind: &str,
+    overlay: &crate::loot::PackOverlay,
+    known: impl Fn(&str) -> bool,
+) -> HashMap<String, Vec<String>> {
+    for (id, files) in overlay.tag_kind(kind) {
+        for bytes in files {
+            match serde_json::from_slice::<Value>(bytes) {
+                Ok(v) => raw.entry(id.clone()).or_default().push(&v),
+                Err(e) => log::warn!("Horizon: tag {id} from a data pack skipped: {e}"),
+            }
+        }
+    }
+    TagLayers::resolve_all(raw, known)
 }
 
 #[cfg(test)]

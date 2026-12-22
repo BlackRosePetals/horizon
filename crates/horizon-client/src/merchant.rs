@@ -395,17 +395,12 @@ impl Trades {
     /// (`SimpleJsonResourceReloadListener`, `TagLoader`).
     pub fn load(root: &Path, overlay: &horizon_world::loot::PackOverlay) -> Self {
         let data = root.join("data/minecraft");
-        let (mut trades, mut raw_tags, mut sets) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let (mut trades, mut sets) = (HashMap::new(), HashMap::new());
         walk(&data.join("villager_trade"), &mut trades);
-        walk(&data.join("tags/villager_trade"), &mut raw_tags);
         walk(&data.join("trade_set"), &mut sets);
-        let mut raw_potions = HashMap::new();
-        walk(&data.join("tags/potion"), &mut raw_potions);
         // A pack's filter hides the game's own files (`FallbackResourceManager`).
         trades.retain(|id, _| !overlay.hides_id("villager_trade", id));
-        raw_tags.retain(|id, _| !overlay.hides_id("tags/villager_trade", id));
         sets.retain(|id, _| !overlay.hides_id("trade_set", id));
-        raw_potions.retain(|id, _| !overlay.hides_id("tags/potion", id));
         // The packs' trade files: a trade or set's top pack file replaces
         // the game's own (`SimpleJsonResourceReloadListener` sees one
         // resource per id), a tag's entries join in pack order with a
@@ -420,78 +415,25 @@ impl Trades {
                 sets.insert(id.to_owned(), v);
             }
         }
-        let values = |v: Value| -> Vec<String> {
-            v["values"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|e| e.as_str().map(str::to_owned))
-                .collect()
-        };
-        let mut raw_potions: HashMap<String, Vec<String>> = raw_potions
-            .into_iter()
-            .map(|(k, v)| (k, values(v)))
-            .collect();
-        let mut raw: HashMap<String, Vec<String>> = raw_tags
-            .into_iter()
-            .map(|(k, v)| {
-                (
-                    k,
-                    v["values"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|e| e.as_str().map(str::to_owned))
-                        .collect(),
-                )
+        let tags =
+            horizon_world::tag_layers::load_with_overlay(root, "villager_trade", overlay, |id| {
+                trades.contains_key(id)
             })
-            .collect();
-        for (registry, raw) in [("villager_trade", &mut raw), ("potion", &mut raw_potions)] {
-            for (id, files) in overlay.tag_kind(registry) {
-                let slot = raw.entry(id).or_default();
-                for bytes in files {
-                    let Ok(v) = serde_json::from_slice::<Value>(bytes) else {
-                        continue;
-                    };
-                    if v["replace"].as_bool() == Some(true) {
-                        slot.clear();
-                    }
-                    if let Some(vs) = v["values"].as_array() {
-                        slot.extend(vs.iter().filter_map(|e| e.as_str().map(str::to_owned)));
-                    }
-                }
-            }
-        }
-        fn expand(
-            name: &str,
-            raw: &HashMap<String, Vec<String>>,
-            out: &mut Vec<String>,
-            depth: u32,
-        ) {
-            for v in raw.get(name).into_iter().flatten() {
-                match v.strip_prefix('#') {
-                    Some(t) if depth < 16 => expand(t, raw, out, depth + 1),
-                    Some(_) => {}
-                    None if !out.contains(v) => out.push(v.clone()),
-                    None => {}
-                }
-            }
-        }
-        let expand_all = |raw: &HashMap<String, Vec<String>>| {
-            raw.keys()
-                .map(|k| {
-                    let mut v = Vec::new();
-                    expand(k, raw, &mut v, 0);
-                    (k.clone(), v)
-                })
-                .collect()
-        };
+            .unwrap_or_else(|e| {
+                log::warn!("villager trade tags: {e}");
+                HashMap::new()
+            });
+        let potion_tags =
+            crate::items::load_tag_lists(root, "potion", overlay).unwrap_or_else(|e| {
+                log::warn!("potion tags: {e}");
+                HashMap::new()
+            });
         Self {
             trades,
-            tags: expand_all(&raw),
+            tags,
             professions: std::sync::Arc::new(crate::mobs::villager::ResolvedProfessions::vanilla()),
             sets,
-            potion_tags: expand_all(&raw_potions),
+            potion_tags,
         }
     }
     /// The random sequence of a trade set (`TradeSet.randomSequence`).
@@ -1195,6 +1137,67 @@ mod tests {
         update_special_prices(&mut offers, 0, None);
         assert_eq!(offers[0].special_price_diff, 0);
     }
+    #[test]
+    fn trade_and_potion_tags_bind_the_world_stack_in_offer_order() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("command-registries.json"),
+            r#"{"by_registry":{"minecraft:potion":{"ids":["water","awkward","mundane"]}}}"#,
+        )
+        .unwrap();
+        let mut files = Vec::new();
+        for (registry, first, second, third) in [
+            ("villager_trade", "test:a", "test:b", "test:c"),
+            (
+                "potion",
+                "minecraft:water",
+                "minecraft:awkward",
+                "minecraft:mundane",
+            ),
+        ] {
+            let folder = root.path().join(format!("data/minecraft/tags/{registry}"));
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("offers.json"), r##"{"values":["#broken"]}"##).unwrap();
+            let mut add = |name, layers: Vec<Value>| {
+                files.push((
+                    format!("tags/minecraft:{registry}/{name}"),
+                    layers
+                        .into_iter()
+                        .map(|v| v.to_string().into_bytes())
+                        .collect(),
+                ));
+            };
+            add(
+                "offers",
+                vec![
+                    json!({"replace":true, "values":[first, "#nested", second]}),
+                    json!({"values":[third], "remove":[first]}),
+                    json!({"values":[first]}),
+                ],
+            );
+            add(
+                "nested",
+                vec![json!({"values":[{"id":second, "required":false},
+                {"id":"test:missing","required":false}, {"id":"#gone","required":false}]})],
+            );
+            add("invalid", vec![json!({"values":[first, "test:missing"]})]);
+        }
+        for id in ["test:a", "test:b", "test:c"] {
+            files.push((format!("villager_trade/{id}"), vec![b"{}".to_vec()]));
+        }
+        let trades = Trades::load(root.path(), &PackOverlay::new(&files));
+        assert_eq!(
+            trades.tags["minecraft:offers"],
+            ["test:b", "test:c", "test:a"]
+        );
+        assert_eq!(
+            trades.potion_tags["minecraft:offers"],
+            ["minecraft:awkward", "minecraft:mundane", "minecraft:water"]
+        );
+        assert!(!trades.tags.contains_key("minecraft:invalid"));
+        assert!(!trades.potion_tags.contains_key("minecraft:invalid"));
+    }
+
     #[test]
     fn offers_follow_the_trade_data() {
         let items = items();

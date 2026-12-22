@@ -691,23 +691,13 @@ mod tests {
             eprintln!("skipping: no prepared data");
             return;
         };
-        let tags = root.join("data/minecraft/tags/timeline");
-        fn expand(dir: &Path, tag: &str, out: &mut Vec<String>) {
-            let name = tag.strip_prefix("minecraft:").unwrap_or(tag);
-            let json = read(&dir.join(format!("{name}.json")));
-            for value in json["values"].as_array().expect("values") {
-                let value = value.as_str().expect("id");
-                match value.strip_prefix('#') {
-                    Some(inner) => expand(dir, inner, out),
-                    None => out.push(value.to_owned()),
-                }
-            }
-        }
-        let timeline_tag = |tag: &str| {
-            let mut out = Vec::new();
-            expand(&tags, tag, &mut out);
-            out
-        };
+        let tags = crate::tag_layers::load(&root, "timeline", |id| {
+            let (namespace, name) = id.split_once(':').unwrap();
+            root.join(format!("data/{namespace}/timeline/{name}.json"))
+                .is_file()
+        })
+        .unwrap();
+        let timeline_tag = |tag: &str| tags[tag].clone();
         for id in VANILLA_TYPES {
             let file = id.strip_prefix("minecraft:").unwrap();
             let json = read(&root.join(format!("data/minecraft/dimension_type/{file}.json")));

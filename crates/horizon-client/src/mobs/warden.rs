@@ -669,7 +669,7 @@ pub fn can_receive_vibration(
 pub fn listen(
     m: &mut Mob,
     now: i64,
-    event: &'static str,
+    vibration: sculk::VibrationEvent,
     pos: [f64; 3],
     ctx: &Context,
     border: Option<&BorderGeometry>,
@@ -689,13 +689,8 @@ pub fn listen(
         return false;
     }
     // isValidVibration: the warden can trigger avoid vibration.
-    let listens = sculk::warden_can_listen(event);
-    if listens
-        && ctx.source == Some(Who::Player.into())
-        && !ctx.spectator
-        && ctx.stepping_carefully
-        && sculk::ignored_when_sneaking(event)
-    {
+    let event = vibration.event;
+    if vibration.avoided(ctx) {
         return true;
     }
     let at = [
@@ -703,10 +698,7 @@ pub fn listen(
         pos[1].floor() as i32,
         pos[2].floor() as i32,
     ];
-    if !sculk::valid_vibration(listens, event, ctx)
-        || !can_receive_vibration(m, border, at, ctx)
-        || occluded(pos, eye)
-    {
+    if !vibration.valid(ctx) || !can_receive_vibration(m, border, at, ctx) || occluded(pos, eye) {
         return false;
     }
     let d = [pos[0] - eye[0], pos[1] - eye[1], pos[2] - eye[2]];
@@ -760,15 +752,23 @@ pub fn hear_mob_events(
             who.is_some_and(|s| warden_brain::box_within_border(w.border, s.bounds()));
         for m in mobs.iter_mut().filter(|m| m.extra.warden.is_some()) {
             let ctx = warden_brain::heard_by(ctx, &w.teams, m.id, source_in_border);
-            listen(m, w.game_time, event, at, &ctx, w.border, |a, b| {
-                sculk::is_occluded(a, b, |p| {
-                    let block = w.world.block(p.x, p.y, p.z);
-                    w.has_tag(
-                        "minecraft:occludes_vibration_signals",
-                        &w.facts.get(block).name,
-                    )
-                })
-            });
+            listen(
+                m,
+                w.game_time,
+                sculk::Listener::Warden.bind(event, None),
+                at,
+                &ctx,
+                w.border,
+                |a, b| {
+                    sculk::is_occluded(a, b, |p| {
+                        let block = w.world.block(p.x, p.y, p.z);
+                        w.has_tag(
+                            "minecraft:occludes_vibration_signals",
+                            &w.facts.get(block).name,
+                        )
+                    })
+                },
+            );
         }
     }
 }

@@ -1268,7 +1268,21 @@ impl Game<'_> {
             self.state_is(&self.sculk.tables.occludes, self.world.block(p.x, p.y, p.z))
         })
     }
+    fn vibration_event(
+        &self,
+        listener: sculk::Listener,
+        event: &'static str,
+    ) -> sculk::VibrationEvent {
+        listener.bind(
+            event,
+            self.world_tables
+                .as_ref()
+                .and_then(|tables| tables.pack_tags.get("game_event")),
+        )
+    }
     /// `VibrationSystem.Listener.handleGameEvent` for a sculk block.
+    /// A tag match still has to pass `SculkSensorBlockEntity.VibrationUser.canReceiveVibration`
+    /// (own placement, frequency and sensor state).
     fn sculk_listen(
         &mut self,
         key: (i32, i32, i32),
@@ -1293,23 +1307,18 @@ impl Game<'_> {
         if dist_sqr(source_block, key) > i64::from(radius * radius) {
             return;
         }
-        let listens = match kind {
-            SculkKind::Shrieker => sculk::shrieker_can_listen(event),
-            _ => sculk::is_vibration(event),
+        let listener = match kind {
+            SculkKind::Shrieker => sculk::Listener::Shrieker,
+            _ => sculk::Listener::Sensor,
         };
+        let vibration = self.vibration_event(listener, event);
         // VibrationSystem.User.isValidVibration: a player sneaking past a
         // sensor, whose step it ignores, is AVOID_VIBRATION (sensors only;
         // a shrieker cannot trigger it).
-        if listens
-            && matches!(kind, SculkKind::Sensor | SculkKind::Calibrated)
-            && ctx.source == Some(Who::Player.into())
-            && !ctx.spectator
-            && ctx.stepping_carefully
-            && sculk::ignored_when_sneaking(event)
-        {
+        if matches!(listener, sculk::Listener::Sensor) && vibration.avoided(ctx) {
             self.trigger_player("minecraft:avoid_vibration");
         }
-        if !sculk::valid_vibration(listens, event, ctx) {
+        if !vibration.valid(ctx) {
             return;
         }
         let state = self.world.block(key.0, key.1, key.2);
@@ -1424,10 +1433,11 @@ impl Game<'_> {
             source_in_border,
         );
         let (occludes, world) = (&self.sculk.tables.occludes, &self.world);
+        let vibration = self.vibration_event(sculk::Listener::Warden, event);
         let avoided = warden::listen(
             &mut self.mobs[index],
             now,
-            event,
+            vibration,
             pos,
             &ctx,
             Some(geometry),
@@ -1449,10 +1459,11 @@ impl Game<'_> {
         let now = self.world.game_time;
         let (occludes, world) = (&self.sculk.tables.occludes, &self.world);
         let dimension = self.dim.id();
+        let vibration = self.vibration_event(sculk::Listener::Allay, event);
         allay::listen(
             &mut self.mobs[index],
             now,
-            event,
+            vibration,
             pos,
             ctx,
             dimension,
@@ -1519,10 +1530,7 @@ impl Game<'_> {
     /// first appears between ticks. A remote copy keeps its tracking, as
     /// its events are not posted from here.
     pub(super) fn sculk_prime_if_listening(&mut self) {
-        if self.remote.is_none()
-            && !self.sculk.trackers_primed
-            && !self.sculk_no_listeners()
-        {
+        if self.remote.is_none() && !self.sculk.trackers_primed && !self.sculk_no_listeners() {
             self.sculk_prime_entity_trackers();
             self.sculk.trackers_primed = true;
         }
@@ -3964,6 +3972,139 @@ mod tests {
 
     #[test]
     #[ignore = "daily"]
+    fn world_tag_reload_changes_sensor_events_and_loot_membership() {
+        use horizon_client::chunk::Chunk;
+        use horizon_world::loot::{LootData, LootTags};
+        use serde_json::json;
+        use std::{fs, sync::Arc};
+
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            let temp = tempfile::tempdir().unwrap();
+            game.options.dedicated = Some(Vec::new());
+            game.world_root = temp.path().to_owned();
+            let write = |path: &str, value: serde_json::Value| {
+                let file = temp.path().join(path);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, value.to_string()).unwrap();
+            };
+            for pack in ["base", "upper"] {
+                write(
+                    &format!("datapacks/{pack}/pack.mcmeta"),
+                    json!({"pack":{"description":"tag fixture"}}),
+                );
+            }
+            write(
+                "datapacks.json",
+                json!({"enabled":["file/base", "file/upper"],"disabled":[]}),
+            );
+            let loot_kinds = [
+                ("block", "stone", "dirt"),
+                ("fluid", "water", "lava"),
+                ("entity_type", "pig", "parrot"),
+                ("enchantment", "silk_touch", "sharpness"),
+                ("instrument", "sing_goat_horn", "ponder_goat_horn"),
+                ("damage_type", "cramming", "drown"),
+                ("worldgen/biome", "desert", "plains"),
+                ("worldgen/structure", "fortress", "stronghold"),
+                ("item", "apple", "stick"),
+            ];
+            for (kind, removed, kept) in
+                loot_kinds
+                    .into_iter()
+                    .chain([("game_event", "step", "swim")])
+            {
+                let tag = if kind == "game_event" {
+                    "vibrations"
+                } else {
+                    "sample"
+                };
+                write(
+                    &format!("datapacks/base/data/minecraft/tags/{kind}/{tag}.json"),
+                    json!({"replace":true,"values":[removed,"#fixture:nested"]}),
+                );
+                write(
+                    &format!("datapacks/base/data/fixture/tags/{kind}/nested.json"),
+                    json!({"values":[{"id":kept,"required":false},{"id":"fixture:unknown","required":false}]}),
+                );
+                write(
+                    &format!("datapacks/upper/data/minecraft/tags/{kind}/{tag}.json"),
+                    json!({"remove":[removed],"values":[{"id":"#fixture:missing","required":false}]}),
+                );
+                write(
+                    &format!("datapacks/upper/data/fixture/tags/{kind}/broken.json"),
+                    json!({"values":[kept,"#fixture:missing"]}),
+                );
+            }
+            game.open_world_datapacks(&[]).unwrap();
+            let loot = LootData::load(
+                &game.options.resources,
+                &game.pack_files(),
+                game.res.item_defaults(),
+            )
+            .unwrap();
+            for (kind, _, kept) in loot_kinds {
+                assert_eq!(
+                    loot.members(kind, "minecraft:sample"),
+                    [format!("minecraft:{kept}")],
+                    "{kind}"
+                );
+                assert!(loot.members(kind, "fixture:broken").is_empty(), "{kind}");
+            }
+            game.sculk_prepare();
+            game.world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let sensor = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:sculk_sensor")
+                .unwrap();
+            game.world.set(1, 64, 1, sensor).unwrap();
+            game.sculk_sync_index();
+            let pos = [3.5, 64.0, 1.5];
+            for event in ["minecraft:step", "minecraft:block_place"] {
+                game.post_game_event(event, pos, Context::default());
+                assert!(
+                    game.sculk_entity((1, 64, 1))
+                        .unwrap()
+                        .vibration
+                        .selector
+                        .current
+                        .is_none()
+                );
+            }
+            game.post_game_event("minecraft:swim", pos, Context::default());
+            let selected = &mut game
+                .sculk_entity((1, 64, 1))
+                .unwrap()
+                .vibration
+                .selector
+                .current;
+            assert_eq!(selected.take().unwrap().0.event, "minecraft:swim");
+            write(
+                "datapacks/upper/data/minecraft/tags/game_event/vibrations.json",
+                json!({"replace":true,"values":["step"]}),
+            );
+            game.reload_datapacks(true, &[]).unwrap();
+            game.post_game_event("minecraft:step", pos, Context::default());
+            assert_eq!(
+                game.sculk_entity((1, 64, 1))
+                    .unwrap()
+                    .vibration
+                    .selector
+                    .current
+                    .as_ref()
+                    .unwrap()
+                    .0
+                    .event,
+                "minecraft:step"
+            );
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
     fn dropped_wool_dampens_its_own_vibrations() {
         use crate::game::native_entity_refs::tests::with_game;
         use horizon_client::{chunk::Chunk, items::ItemStack};
@@ -4053,10 +4194,11 @@ mod tests {
             game.score.board.add_team("red");
             let player_name = game.acting_player_name().to_owned();
             assert!(game.score.board.add_to_team(&player_name, "red"));
-            assert!(game
-                .score
-                .board
-                .add_to_team(&crate::save::uuid_text(words), "red"));
+            assert!(
+                game.score
+                    .board
+                    .add_to_team(&crate::save::uuid_text(words), "red")
+            );
             let at = [0.5, 64.0, 0.5];
             game.apply_darkness(at, 20.0, Some(77));
             assert!(
@@ -4257,8 +4399,9 @@ mod tests {
             let mut other = SculkState::default();
             for tick in 0..10 {
                 game.sculk_prime_if_listening();
-                game.carts
-                    .update(0, |c| c.position = Vec3::new(0.5 + 0.4 * f64::from(tick), 64.0625, 1.5));
+                game.carts.update(0, |c| {
+                    c.position = Vec3::new(0.5 + 0.4 * f64::from(tick), 64.0625, 1.5)
+                });
                 game.tick_entity_events();
                 game.sculk.swap_level(&mut other);
                 game.sculk_prime_if_listening();
@@ -4453,7 +4596,8 @@ mod tests {
             game.sculk_prime_if_listening();
             assert!(game.sculk.trackers_primed, "activation primes the trackers");
             assert_eq!(
-                game.sculk.steps[&Who::Mob(1)].move_dist, 0.9,
+                game.sculk.steps[&Who::Mob(1)].move_dist,
+                0.9,
                 "primed from the pig's own counter, before it moves"
             );
             assert_eq!(
@@ -4522,8 +4666,14 @@ mod tests {
             let mut pig = Mob::new(1, pig_kind, Vec3::new(2.5, 65.0, 2.5), 0.0);
             pig.on_ground = true;
             game.mobs.push(pig);
-            assert!(game.sculk.index.set.is_empty(), "no sculk listener anywhere");
-            assert_eq!(game.state_property(game.world.block(2, 64, 2), "lit"), Some("false"));
+            assert!(
+                game.sculk.index.set.is_empty(),
+                "no sculk listener anywhere"
+            );
+            assert_eq!(
+                game.state_property(game.world.block(2, 64, 2), "lit"),
+                Some("false")
+            );
 
             game.tick_sculk_entities();
             assert_eq!(

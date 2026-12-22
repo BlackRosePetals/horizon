@@ -1024,7 +1024,13 @@ fn hives_with_space(m: &Mob, w: &MobWorld) -> Vec<[i32; 3]> {
             _ => None,
         })
         .filter(|p| {
-            dist(p) <= 20 * 20 && w.has_tag("minecraft:beehives", w.block_name(p[0], p[1], p[2]))
+            dist(p) <= 20 * 20
+                && w.registry
+                    .state(w.world.block(p[0], p[1], p[2]))
+                    .and_then(|state| w.professions.bee_home(state))
+                    .unwrap_or_else(|| {
+                        w.has_tag("minecraft:beehives", w.block_name(p[0], p[1], p[2]))
+                    })
         })
         .collect();
     hives.sort_by_key(|p| (dist(p), *p));

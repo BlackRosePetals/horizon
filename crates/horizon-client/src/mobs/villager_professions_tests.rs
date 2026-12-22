@@ -3,6 +3,50 @@ use mod_api::{
     Identifier, PoiKey, ProfessionDefinition, ProfessionKey, ProfessionRegistrationError as E,
     TradeSetKey,
 };
+#[test]
+fn layered_poi_tags_filter_unemployed_jobs_and_bee_homes() {
+    use horizon_world::{chunk::BlockState, loot::PackOverlay, poi::PoiType};
+    let root = tempfile::tempdir().unwrap();
+    let mut files = Vec::new();
+    for (tag, remove, keep) in [
+        ("acquirable_job_site", "farmer", "cleric"),
+        ("bee_home", "bee_nest", "beehive"),
+    ] {
+        files.push((
+            format!("tags/minecraft:point_of_interest_type/{tag}"),
+            vec![
+                br#"{"values":["unknown"]}"#.to_vec(),
+                serde_json::json!({"replace":true,"values":[remove,format!("#test:{tag}")]})
+                    .to_string()
+                    .into_bytes(),
+                serde_json::json!({"values":[],"remove":[remove]})
+                    .to_string()
+                    .into_bytes(),
+            ],
+        ));
+        files.push((format!("tags/test:point_of_interest_type/{tag}"), vec![
+            serde_json::json!({"values":[{"id":keep,"required":false},{"id":"missing","required":false}]}).to_string().into_bytes(),
+        ]));
+    }
+    let mut table = ResolvedProfessions::vanilla();
+    table
+        .bind_poi_tags(root.path(), &PackOverlay::new(&files))
+        .unwrap();
+    assert!(!table.accepts(0, PoiType::Farmer.into(), false));
+    assert!(table.accepts(0, PoiType::Cleric.into(), false));
+    assert!(table.accepts(5, PoiType::Farmer.into(), false));
+    let home = |name: &str| {
+        table
+            .bee_home(&BlockState {
+                name: name.into(),
+                properties: Default::default(),
+            })
+            .unwrap()
+    };
+    assert!(!home("minecraft:bee_nest"));
+    assert!(home("minecraft:beehive"));
+}
+
 fn engineer() -> ProfessionDefinition {
     let id = |s| Identifier::parse(s).unwrap();
     ProfessionDefinition {

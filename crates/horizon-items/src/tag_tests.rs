@@ -443,7 +443,7 @@ fn pack_fluid_tag_may_name_a_declared_tank_fluid() {
             vec![json!({"values": ["test_code:missing"]})],
         ),
     ];
-    crate::items::install_declared_fluids(|| vec!["test_code:gas".to_owned()]);
+    horizon_world::tag_layers::install_declared_fluids(|| vec!["test_code:gas".to_owned()]);
     let loaded = load_tag_lists(&root, "fluid", &PackOverlay::new(&files)).unwrap();
     fs::remove_dir_all(&root).unwrap();
     assert_eq!(loaded["test_mod:gases"], ["test_code:gas"]);

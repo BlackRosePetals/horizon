@@ -83,7 +83,12 @@ fn bare_smelting_ingredient_names_minecrafts() {
         )
         .unwrap();
     }
-    std::fs::write(root.join("items.json"), "{}").unwrap();
+    std::fs::write(
+        root.join("items.json"),
+        r#"{"minecraft:iron_ore":{}, "minecraft:iron_ingot":{},
+            "minecraft:copper_ore":{}, "minecraft:copper_ingot":{}}"#,
+    )
+    .unwrap();
     let defaults = crate::item_defaults::read(&root).unwrap();
     let data = LootData::load(&root, &PackOverlay::NONE, &defaults).unwrap();
     let drops = data.roll(

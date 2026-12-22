@@ -27,6 +27,9 @@ pub trait LootTags {
 }
 
 impl LootTags for super::LootData {
+    fn contains(&self, registry: &str, tag: &str, id: &str) -> bool {
+        self.in_tag(registry, tag, id)
+    }
     fn members(&self, registry: &str, tag: &str) -> Vec<String> {
         self.tag(registry, tag)
     }
@@ -35,7 +38,7 @@ impl LootTags for super::LootData {
         // lookups cannot tell a real type from an absent one: report them as
         // unavailable instead of exposing unfiltered members.
         if matches!(registry, "entity_type" | "block_entity_type")
-            && !self.tag_members_known.contains_key(registry)
+            && !self.frozen_tag_registries.contains(registry)
         {
             return None;
         }
@@ -46,65 +49,116 @@ impl LootTags for super::LootData {
     }
 }
 
-#[cfg(test)]
-thread_local! { static STEP_BUDGET: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; }
+use crate::tag_layers::TagLayers;
+use std::collections::{HashMap, HashSet};
 
-/// Build a requested tag iteratively, each tag it names (adding or removing)
-/// built once before it, without a depth limit. A cycle builds nothing.
-pub(super) fn members(
-    tags: &std::collections::HashMap<(String, String), crate::tag_layers::TagLayers>,
+/// The loot snapshot keeps one normalized layer per successful tag. Only
+/// direct entries remain, so lookups never walk the dependency graph again.
+pub(super) type Bound = HashMap<&'static str, HashMap<String, TagLayers>>;
+
+fn bound_layers(tags: HashMap<String, Vec<String>>) -> HashMap<String, TagLayers> {
+    tags.into_iter()
+        .map(|(name, members)| (name, TagLayers::bound(members)))
+        .collect()
+}
+
+pub(super) fn members<'a>(
+    tags: &'a Bound,
     registry: &str,
     name: &str,
-) -> Vec<String> {
-    enum Step<'a> {
-        Enter(&'a str),
-        Exit(&'a str),
-    }
-    let layers = |name: &str| tags.get(&(registry.to_owned(), name.to_owned()));
-    let mut pending = vec![Step::Enter(name)];
-    let mut active = std::collections::HashSet::new();
-    let mut built: std::collections::HashMap<&str, Vec<String>> = Default::default();
-    while let Some(step) = pending.pop() {
-        #[cfg(test)]
-        STEP_BUDGET.with(|budget| {
-            if let Some(remaining) = budget.get() {
-                budget.set(Some(
-                    remaining
-                        .checked_sub(1)
-                        .expect("tag traversal repeated a completed subgraph"),
-                ));
+) -> impl Iterator<Item = &'a String> {
+    tags.get(registry)
+        .and_then(|tags| tags.get(name))
+        .into_iter()
+        .flat_map(TagLayers::bound_ids)
+}
+
+/// Bind once before walking holder sets, so predicate reads, tag entries,
+/// smelting recipes and native loot functions see exactly the same members.
+pub(super) fn bind(
+    root: &std::path::Path,
+    overlay: &super::PackOverlay,
+    binding: &super::holder_sets::Binding,
+) -> std::io::Result<(Bound, HashSet<&'static str>)> {
+    let mut ids = crate::tag_layers::frozen_registry_ids(
+        root,
+        &[
+            "block",
+            "fluid",
+            "entity_type",
+            "block_entity_type",
+            "damage_type",
+            "villager_type",
+            "worldgen/structure",
+            "potion",
+        ],
+    );
+    // These two data-driven registries are not among the holder-set universes.
+    for kind in ["damage_type", "worldgen/structure"] {
+        if let Some(known) = ids.get_mut(kind) {
+            known.retain(|name| !overlay.hides_id(kind, name));
+        }
+        for ns in crate::json_folder::namespaces(&root.join("data")) {
+            let dir = root.join("data").join(&ns).join(kind);
+            if !dir.is_dir() {
+                continue;
             }
-        });
-        match step {
-            Step::Enter(name) => {
-                if built.contains_key(name) {
-                    continue;
+            for (name, _) in crate::json_folder::list(&dir)? {
+                let id = format!("{ns}:{name}");
+                if !overlay.hides_id(kind, &id) {
+                    ids.entry(kind).or_default().insert(id);
                 }
-                if !active.insert(name) {
-                    return Vec::new();
-                }
-                pending.push(Step::Exit(name));
-                if let Some(layers) = layers(name) {
-                    pending.extend(layers.tags().map(Step::Enter));
-                }
-            }
-            Step::Exit(name) => {
-                active.remove(name);
-                let members = layers(name).map_or_else(Vec::new, |layers| {
-                    layers.build(|tag| built.get(tag).cloned().unwrap_or_default())
-                });
-                built.insert(name, members);
             }
         }
+        for (id, _) in overlay.kind(kind) {
+            ids.entry(kind).or_default().insert(id.to_owned());
+        }
     }
-    built.remove(name).unwrap_or_default()
+    let mut bound = Bound::new();
+    for kind in [
+        "item",
+        "block",
+        "fluid",
+        "enchantment",
+        "instrument",
+        "entity_type",
+        "block_entity_type",
+        "damage_type",
+        "villager_type",
+        "worldgen/biome",
+        "worldgen/structure",
+        "loot_table",
+        "potion",
+    ] {
+        // Item and enchantment lists are sorted by identifier. Instrument and
+        // biome lists have file order (path first), not identifier order.
+        let universe = binding.universes.get(kind);
+        let by_name = universe
+            .filter(|_| matches!(kind, "instrument" | "worldgen/biome"))
+            .map(|names| names.iter().map(String::as_str).collect::<HashSet<_>>());
+        let frozen = ids.get(kind);
+        let tags = crate::tag_layers::load_with_overlay(root, kind, overlay, |id| {
+            if let Some(names) = &by_name {
+                names.contains(id)
+            } else if let Some(names) = universe {
+                names.binary_search_by(|name| name.as_str().cmp(id)).is_ok()
+            } else {
+                frozen.is_none_or(|names| names.contains(id))
+            }
+        })?;
+        bound.insert(kind, bound_layers(tags));
+    }
+    Ok((bound, ids.into_keys().collect()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tag_layers::TagLayers;
     use serde_json::json;
+
+    fn resolved(tags: HashMap<String, TagLayers>) -> Bound {
+        HashMap::from([("item", bound_layers(TagLayers::resolve_all(tags, |_| true)))])
+    }
 
     fn layers(values: Vec<serde_json::Value>) -> TagLayers {
         TagLayers::from_file(&json!({ "values": values }))
@@ -115,39 +169,33 @@ mod tests {
         let mut tags = std::collections::HashMap::new();
         let mut things = layers(vec![json!("minecraft:stone"), json!("#test:other")]);
         things.push(&json!({"values": [], "remove": ["minecraft:stone"]}));
-        tags.insert(("item".into(), "test:things".into()), things);
+        tags.insert("test:things".into(), things);
         tags.insert(
-            ("item".into(), "test:other".into()),
+            "test:other".into(),
             layers(vec![json!("minecraft:dirt"), json!("minecraft:sand")]),
         );
         let mut gone = layers(vec![json!("#test:things")]);
         gone.push(&json!({"values": [], "remove": ["#test:other"]}));
-        tags.insert(("item".into(), "test:gone".into()), gone);
+        tags.insert("test:gone".into(), gone);
+        let tags = resolved(tags);
         assert_eq!(
-            members(&tags, "item", "test:things"),
+            members(&tags, "item", "test:things").collect::<Vec<_>>(),
             ["minecraft:dirt", "minecraft:sand"]
         );
-        assert!(members(&tags, "item", "test:gone").is_empty());
+        assert!(members(&tags, "item", "test:gone").next().is_none());
     }
     #[test]
     fn repeated_shared_subtags_are_visited_once_without_exponential_work() {
         let mut tags = std::collections::HashMap::new();
         for index in 0..128 {
             let next = json!(format!("#test:{}", index + 1));
-            tags.insert(
-                ("item".into(), format!("test:{index}")),
-                layers(vec![next.clone(), next]),
-            );
+            tags.insert(format!("test:{index}"), layers(vec![next.clone(), next]));
         }
-        tags.insert(
-            ("item".into(), "test:128".into()),
-            layers(vec![json!("minecraft:stick")]),
-        );
+        tags.insert("test:128".into(), layers(vec![json!("minecraft:stick")]));
         // A deterministic test-only work budget kills repeated traversal without a
         // timing assertion or allowing an exponential mutant to hang the suite.
-        STEP_BUDGET.with(|budget| budget.set(Some(4096)));
-        let result = members(&tags, "item", "test:0");
-        STEP_BUDGET.with(|budget| budget.set(None));
+        let bound = crate::tag_layers::work_budget::with_limit(4096, || resolved(tags));
+        let result = members(&bound, "item", "test:0").collect::<Vec<_>>();
         assert_eq!(result, ["minecraft:stick"]);
     }
 
@@ -156,27 +204,25 @@ mod tests {
         let mut tags = std::collections::HashMap::new();
         for index in 0..64 {
             tags.insert(
-                ("item".into(), format!("test:{index}")),
+                format!("test:{index}"),
                 layers(vec![json!(format!("#test:{}", index + 1))]),
             );
         }
         tags.insert(
-            ("item".into(), "test:64".into()),
+            "test:64".into(),
             layers(vec![
                 json!("minecraft:stick"),
                 json!({"id":"minecraft:potion"}),
                 json!("minecraft:stick"),
             ]),
         );
+        let bound = resolved(tags.clone());
         assert_eq!(
-            members(&tags, "item", "test:0"),
+            members(&bound, "item", "test:0").collect::<Vec<_>>(),
             ["minecraft:stick", "minecraft:potion"]
         );
-        assert!(members(&tags, "item", "test:missing").is_empty());
-        tags.insert(
-            ("item".into(), "test:64".into()),
-            layers(vec![json!("#test:0")]),
-        );
-        assert!(members(&tags, "item", "test:0").is_empty());
+        assert!(members(&bound, "item", "test:missing").next().is_none());
+        tags.insert("test:64".into(), layers(vec![json!("#test:0")]));
+        assert!(members(&resolved(tags), "item", "test:0").next().is_none());
     }
 }
