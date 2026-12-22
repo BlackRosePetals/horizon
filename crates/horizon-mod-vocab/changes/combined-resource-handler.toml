@@ -1,0 +1,5 @@
+ids = [
+    "type:CombinedResourceHandler",
+]
+why = "CombinedResourceHandler composes several ResourceHandlers into one handler with indices concatenated in declaration order, routing each indexed call to the part that owns the index and walking parts in declaration order for insert_any and extract_any, with the caller's transaction handed to every part unchanged."
+migrate = "Additive. Wrap existing handlers in CombinedResourceHandler::new(vec![...]) to expose them as one handler; single-handler behaviour is unchanged."
