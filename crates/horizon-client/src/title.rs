@@ -1130,10 +1130,21 @@ impl Title {
     /// Applies `mode` now, with no gating and no preparation: the tail of
     /// `set_mode`, for the game settling a gated request it approved, and
     /// for a fresh `Title`'s opening mode.
-    pub fn apply_mode(&mut self, mode: Mode) {
+    pub fn apply_mode(&mut self, mut mode: Mode) {
         self.requested = None;
         self.pending_realms_create = None;
         if mode.id() != self.mode.id() {
+            if let Mode::Optimize { world } = &self.mode {
+                // OptimizeWorldScreen.removed: dropping the upgrader joins its workers
+                // before the session lock is released. A veto never reaches this point.
+                self.optimize = None;
+                // The requested list was read while we held this world's lock.
+                if let Mode::Select { worlds, .. } = &mut mode
+                    && let Some(row) = worlds.iter_mut().find(|row| row.folder == world.folder)
+                {
+                    row.locked = SessionLock::is_locked(&self.saves.join(&world.folder));
+                }
+            }
             self.clear_removed_children();
         }
         self.mode = mode;
@@ -2458,9 +2469,6 @@ impl Title {
             return;
         };
         let folder = world.folder.clone();
-        if let Some((mut upgrader, _lock)) = self.optimize.take() {
-            upgrader.cancel();
-        }
         self.return_to_list(Some(&folder));
     }
     /// `OptimizeWorldScreen.extractRenderState`.

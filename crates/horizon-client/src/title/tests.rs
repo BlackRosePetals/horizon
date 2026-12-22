@@ -2863,8 +2863,7 @@ fn optimizing_after_a_backup_starts_when_the_backup_is_done() {
     assert_eq!(chunk_version(&file), horizon_world::WORLD_DATA_VERSION);
 }
 
-#[test]
-fn cancel_stops_the_optimization() {
+fn optimizing_world() -> Fixture {
     let mut f = Fixture::new();
     f.world("World", "World");
     f.select();
@@ -2872,6 +2871,12 @@ fn cancel_stops_the_optimization() {
     f.click("Optimize World");
     f.click("I Know What I'm Doing!");
     assert!(matches!(f.title.mode, Mode::Optimize { .. }));
+    f
+}
+
+#[test]
+fn cancel_stops_the_optimization() {
+    let mut f = optimizing_world();
     assert_eq!(f.title.buttons(480.0, 262.0)[0].y, 65.0 + 150.0);
     f.click("Cancel");
     assert!(matches!(f.title.mode, Mode::Select { .. }));
@@ -2879,6 +2884,34 @@ fn cancel_stops_the_optimization() {
     assert!(!crate::save::SessionLock::is_locked(
         &f.title.saves.join("World")
     ));
+}
+
+#[test]
+fn vetoing_the_return_keeps_the_optimizer_and_lock_until_exit() {
+    let mut f = optimizing_world();
+    let world = f.title.saves.join("World");
+    f.title.gated = true;
+    f.click("Cancel");
+    let (_, pending) = f.title.take_requested().expect("return to world list");
+    f.title.reject_requested(pending);
+    assert!(matches!(f.title.mode, Mode::Optimize { .. }));
+    assert!(f.title.optimize.is_some());
+    assert!(SessionLock::is_locked(&world));
+
+    f.click("Cancel");
+    let (mode, pending) = f.title.take_requested().expect("retry");
+    f.title.apply_requested(mode, pending);
+    assert!(f.title.optimize.is_none());
+    assert!(!SessionLock::is_locked(&world));
+    let Mode::Select {
+        worlds,
+        selected: Some(i),
+    } = &f.title.mode
+    else {
+        panic!("expected the optimized world to be selected");
+    };
+    assert_eq!(worlds[*i].folder, "World");
+    assert!(!worlds[*i].locked);
 }
 
 #[test]
