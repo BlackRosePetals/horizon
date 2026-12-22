@@ -1092,6 +1092,11 @@ impl Items for FullItems {
         Ok(self.items.lock().unwrap().remove(key).is_some())
     }
 }
+impl SeenItems for FullItems {
+    fn holds(&self, key: &str) -> Result<bool, String> {
+        Ok(self.items.lock().unwrap().contains_key(key))
+    }
+}
 
 #[test]
 fn a_secret_the_keychain_cant_finish_keeps_the_old_one() {
@@ -1133,9 +1138,14 @@ fn a_split_secret_folds_into_one_item() {
         items: Mutex::default(),
         room: 99,
     };
-    let secret = "s".repeat(2 * PIECE + 1);
+    let secret = format!("{{\"refresh_token\":\"{}\"}}", "s".repeat(2 * PIECE));
     set_pieces(&items, UUID, &secret).unwrap();
     assert_eq!(items.items.lock().unwrap().len(), 3);
+    // Without its last piece it isn't written over the others: another launcher is at work on it.
+    let last = items.items.lock().unwrap().remove(&piece_key(UUID, 2));
+    get_item(&items, UUID).unwrap();
+    assert_eq!(items.items.lock().unwrap().len(), 2);
+    items.write(&piece_key(UUID, 2), &last.unwrap()).unwrap();
     // The first read answers the whole secret and leaves a single item behind.
     assert_eq!(get_item(&items, UUID).unwrap(), Some(secret.clone()));
     assert_eq!(items.items.lock().unwrap().len(), 1);
@@ -1144,8 +1154,72 @@ fn a_split_secret_folds_into_one_item() {
     set_item(&items, UUID, "short").unwrap();
     assert_eq!(items.items.lock().unwrap().len(), 1);
     assert_eq!(get_item(&items, UUID).unwrap(), Some("short".into()));
-    delete_pieces(&items, UUID).unwrap();
+    delete_item(&items, UUID).unwrap();
     assert_eq!(get_item(&items, UUID).unwrap(), None);
+}
+
+/// The first reader to reach the last piece gives the other reader half a second to
+/// finish, which it can't while this one holds the lock.
+struct Interleaved {
+    items: FullItems,
+    waited: std::sync::atomic::AtomicBool,
+    finished: (Mutex<bool>, std::sync::Condvar),
+}
+impl Items for Interleaved {
+    fn read(&self, key: &str) -> Result<Option<String>, String> {
+        if key == piece_key(UUID, 2) && !self.waited.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            let (finished, told) = &self.finished;
+            let _ = told
+                .wait_timeout_while(
+                    finished.lock().unwrap(),
+                    Duration::from_millis(500),
+                    |finished| !*finished,
+                )
+                .unwrap();
+        }
+        self.items.read(key)
+    }
+    fn write(&self, key: &str, piece: &str) -> Result<(), String> {
+        self.items.write(key, piece)
+    }
+    fn remove(&self, key: &str) -> Result<bool, String> {
+        self.items.remove(key)
+    }
+}
+impl SeenItems for Interleaved {
+    fn holds(&self, key: &str) -> Result<bool, String> {
+        self.items.holds(key)
+    }
+}
+
+#[test]
+fn two_readers_at_the_start_both_get_a_split_sign_in_whole() {
+    let items = Interleaved {
+        items: FullItems {
+            items: Mutex::default(),
+            room: 99,
+        },
+        waited: false.into(),
+        finished: Default::default(),
+    };
+    let secret = format!("{{\"refresh_token\":\"{}\"}}", "s".repeat(2 * PIECE));
+    set_pieces(&items.items, UUID, &secret).unwrap();
+    std::thread::scope(|readers| {
+        for _ in 0..2 {
+            readers.spawn(|| {
+                let read = get_item(&items, UUID).unwrap();
+                *items.finished.0.lock().unwrap() = true;
+                items.finished.1.notify_all();
+                assert!(read.as_ref() == Some(&secret), "a sign-in cut short");
+            });
+        }
+    });
+    assert!(
+        items.items.read(UUID).unwrap() == Some(secret),
+        "kept cut short"
+    );
+    assert_eq!(items.items.items.lock().unwrap().len(), 1);
 }
 
 /// Items that answer `left` removals, then refuse them, as a keychain denying a delete does.
@@ -1171,37 +1245,176 @@ impl Items for RefusedDeletes {
     }
 }
 
+/// A login keychain as macOS keeps it for apps without a Developer ID: an item is readable only by
+/// the build that made it, and any build may remove it (measured on macOS 15 and 26 with two ad hoc
+/// signed builds). Adding an item that is there is an error.
+struct BuildItems<'a> {
+    build: u32,
+    /// The build that made each item, and its secret.
+    items: &'a Mutex<HashMap<String, (u32, String)>>,
+    /// Changes still allowed before `refuses` more are refused.
+    allows: std::cell::Cell<usize>,
+    refuses: std::cell::Cell<usize>,
+}
+impl<'a> BuildItems<'a> {
+    fn new(build: u32, items: &'a Mutex<HashMap<String, (u32, String)>>) -> Self {
+        Self {
+            build,
+            items,
+            allows: usize::MAX.into(),
+            refuses: 0.into(),
+        }
+    }
+    fn change(&self) -> Result<(), String> {
+        if let Some(left) = self.allows.get().checked_sub(1) {
+            self.allows.set(left);
+        } else if let Some(left) = self.refuses.get().checked_sub(1) {
+            self.refuses.set(left);
+            return Err("the keychain refused".into());
+        }
+        Ok(())
+    }
+}
+impl Items for BuildItems<'_> {
+    fn read(&self, key: &str) -> Result<Option<String>, String> {
+        match self.items.lock().unwrap().get(key) {
+            Some((build, _)) if *build != self.build => Err(macos_keychain_refused().into()),
+            item => Ok(item.map(|(_, piece)| piece.clone())),
+        }
+    }
+    fn write(&self, key: &str, piece: &str) -> Result<(), String> {
+        self.change()?;
+        let mut items = self.items.lock().unwrap();
+        if items.contains_key(key) {
+            return Err("the item already exists".into());
+        }
+        items.insert(key.into(), (self.build, piece.into()));
+        Ok(())
+    }
+    fn remove(&self, key: &str) -> Result<bool, String> {
+        self.change()?;
+        Ok(self.items.lock().unwrap().remove(key).is_some())
+    }
+}
+impl SeenItems for BuildItems<'_> {
+    fn holds(&self, key: &str) -> Result<bool, String> {
+        Ok(self.items.lock().unwrap().contains_key(key))
+    }
+}
+
+/// The old build's sign-in "old": in one item, or in the pieces of a launcher from before #4912.
+fn old_sign_in(old: &BuildItems, split: bool) {
+    if split {
+        old.write(UUID, "o").unwrap();
+        old.write(&piece_key(UUID, 1), "l").unwrap();
+        old.write(&piece_key(UUID, 2), "d").unwrap();
+    } else {
+        old.write(UUID, "old").unwrap();
+    }
+}
+
+#[test]
+fn a_new_sign_in_replaces_one_macos_wont_let_an_updated_launcher_read() {
+    for split in [false, true] {
+        let items = Mutex::default();
+        let old = BuildItems::new(1, &items);
+        let updated = BuildItems::new(2, &items);
+        old_sign_in(&old, split);
+        // The refused read is an error, not a missing sign-in, and loses nothing.
+        assert_eq!(
+            get_item(&updated, UUID).unwrap_err(),
+            macos_keychain_refused()
+        );
+        assert_eq!(items.lock().unwrap().len(), if split { 3 } else { 1 });
+        set_item(&updated, UUID, "new").unwrap();
+        assert_eq!(get_item(&updated, UUID).unwrap(), Some("new".into()));
+        assert_eq!(items.lock().unwrap().len(), 1);
+        // Signing out needs no read either.
+        delete_item(&old, UUID).unwrap();
+        assert_eq!(get_item(&updated, UUID).unwrap(), None);
+    }
+}
+
+#[test]
+fn a_keychain_refusing_any_step_of_a_sign_in_never_loses_both_secrets() {
+    // `build` 1 renews its own sign-in, 2 replaces another build's. One refusal, or a keychain
+    // that refuses everything from some step on (it locked meanwhile).
+    for (build, split, refuses, allows) in [1, 2]
+        .into_iter()
+        .flat_map(|build| [false, true].map(|split| (build, split)))
+        .flat_map(|(build, split)| [1, usize::MAX].map(|refuses| (build, split, refuses)))
+        .flat_map(|(build, split, refuses)| {
+            (0..9).map(move |allows| (build, split, refuses, allows))
+        })
+    {
+        let case = format!("build {build}, split {split}, {refuses} refused after {allows}");
+        let items = Mutex::default();
+        let old = BuildItems::new(1, &items);
+        old_sign_in(&old, split);
+        let writer = BuildItems::new(build, &items);
+        writer.allows.set(allows);
+        writer.refuses.set(refuses);
+        match set_item(&writer, UUID, "new") {
+            Ok(()) => assert_eq!(get_item(&writer, UUID), Ok(Some("new".into())), "{case}"),
+            Err(_) => assert_eq!(get_item(&old, UUID), Ok(Some("old".into())), "{case}"),
+        }
+        // Whatever it left behind, the next sign-in and sign-out work.
+        writer.refuses.set(0);
+        set_item(&writer, UUID, "newer").unwrap();
+        assert_eq!(get_item(&writer, UUID), Ok(Some("newer".into())), "{case}");
+        delete_item(&writer, UUID).unwrap();
+        assert_eq!(get_item(&writer, UUID), Ok(None), "{case}");
+    }
+}
+
+#[test]
+fn a_sign_out_the_keychain_refuses_never_brings_an_older_sign_in_back() {
+    let items = Mutex::default();
+    let launcher = BuildItems::new(1, &items);
+    // A sign-in that only got as far as the spare, beside a whole older one.
+    launcher.write(UUID, "current").unwrap();
+    launcher.write(&spare_key(UUID), "stale").unwrap();
+    for allows in 0..3 {
+        launcher.allows.set(allows);
+        launcher.refuses.set(1);
+        assert!(delete_item(&launcher, UUID).is_err());
+        let read = get_item(&launcher, UUID).unwrap();
+        assert!(
+            matches!(read.as_deref(), None | Some("current")),
+            "{read:?}"
+        );
+    }
+    delete_item(&launcher, UUID).unwrap();
+    assert!(items.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_refused_keychain_read_tells_the_player_what_to_do() {
+    struct Refused;
+    impl SecretStore for Refused {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
+            Err(macos_keychain_refused().into())
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), String> {
+            unreachable!("a status read writes nothing")
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            unreachable!("a status read removes nothing")
+        }
+        fn persistent(&self) -> bool {
+            true
+        }
+    }
+    let status = session::status(&Refused, UUID);
+    assert_eq!(status.state, session::State::Retry);
+    assert_eq!(status.message, macos_keychain_refused());
+}
+
 #[test]
 fn a_refused_delete_puts_the_split_secret_back() {
-    // The layout launchers before #4912 wrote, in memory.
     let old = "o".repeat(2 * PIECE + 1);
     let pieces: Vec<String> = split_secret(&old).iter().map(|p| p.to_string()).collect();
-    for left in [0, 1] {
-        let items = RefusedDeletes {
-            items: Mutex::new(
-                pieces
-                    .iter()
-                    .enumerate()
-                    .map(|(n, p)| (piece_key(UUID, n), p.clone()))
-                    .collect(),
-            ),
-            left: Mutex::new(left),
-        };
-        // The fold's clean-up is refused, halfway or at once: the read still answers the whole
-        // secret, and every old item is back behind it.
-        assert_eq!(get_item(&items, UUID).unwrap(), Some(old.clone()));
-        assert_eq!(items.items.lock().unwrap().len(), pieces.len());
-        assert_eq!(get_item(&items, UUID).unwrap(), Some(old.clone()));
-        // A writer's set over the split layout fails the same way, and reads back the same.
-        *items.left.lock().unwrap() = left;
-        assert_eq!(
-            set_item(&items, UUID, "new").unwrap_err(),
-            "the keychain refused the delete"
-        );
-        assert_eq!(get_item(&items, UUID).unwrap(), Some(old.clone()));
-        assert_eq!(items.items.lock().unwrap().len(), pieces.len());
-    }
-    // Windows' set_pieces rolls a refused leftover delete back the same way.
+    // Windows' set_pieces rolls a refused leftover delete back.
     let items = RefusedDeletes {
         items: Mutex::new(
             pieces
@@ -1278,7 +1491,7 @@ fn macos_removed_executable_error_requests_a_restart_and_new_sign_in() {
     assert_eq!(said, MACOS_LAUNCHER_RESTART);
     assert!(said.contains("Restart the launcher"));
     assert!(said.contains("sign in with Microsoft again"));
-    for code in [0, 2, -25300, -25293, -25291, 100001, 100003] {
+    for code in [0, 2, -25300, -25291, 100001, 100003] {
         assert_eq!(macos_keychain_says(code), None, "OSStatus {code}");
     }
 }
@@ -1290,20 +1503,22 @@ fn only_the_typed_macos_removed_executable_failure_gets_the_restart_message() {
     let failure = |code| {
         keyring::Error::PlatformFailure(Box::new(security_framework::base::Error::from_code(code)))
     };
-    assert_eq!(write_error(failure(100002)), MACOS_LAUNCHER_RESTART);
-    for code in [-25300, -25293, -25291, 100003] {
+    assert_eq!(keyring_error(failure(100002)), MACOS_LAUNCHER_RESTART);
+    assert_eq!(keyring_error(failure(-67068)), MACOS_LAUNCHER_RESTART);
+    assert_eq!(keyring_error(failure(-25293)), macos_keychain_refused());
+    for code in [-25300, -25291, 100003] {
         let error = failure(code);
         let original = error.to_string();
         assert_ne!(original, MACOS_LAUNCHER_RESTART);
-        assert_eq!(write_error(error), original);
+        assert_eq!(keyring_error(error), original);
     }
     let unrelated = keyring::Error::PlatformFailure(Box::new(std::io::Error::other(
         "OSStatus 100002: unrelated provider",
     )));
     let original = unrelated.to_string();
-    assert_eq!(write_error(unrelated), original, "not a string match");
+    assert_eq!(keyring_error(unrelated), original, "not a string match");
     assert_eq!(
-        write_error(keyring::Error::NoEntry),
+        keyring_error(keyring::Error::NoEntry),
         keyring::Error::NoEntry.to_string()
     );
 }

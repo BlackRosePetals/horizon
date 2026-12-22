@@ -1710,6 +1710,7 @@
   "magic": "magic",
   "management": "management",
   "minigame": "minigame",
+  "macOS didn't let the launcher read your saved sign-in, which can happen after a launcher update. Try again, enter the password that unlocks your Mac (not your Microsoft password) and choose Always Allow. Or sign in with Microsoft again.": "macOS didn't let the launcher read your saved sign-in, which can happen after a launcher update. Try again, enter the password that unlocks your Mac (not your Microsoft password) and choose Always Allow. Or sign in with Microsoft again.",
   "missing SDK assets for build {commit}: {archives}": "missing SDK assets for build {commit}: {archives}",
   "missing SDK assets: {archives}": "missing SDK assets: {archives}",
   "mobs": "mobs",

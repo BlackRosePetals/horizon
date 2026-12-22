@@ -1916,6 +1916,7 @@
   "its index names build {commit}, not {version}'s": "其索引指向构建 {commit}，而非 {version}",
   "its package doesn't say what it uses": "其包没有说明它使用什么",
   "its release lists no checksum for it": "其发布版本没有为它列出校验和",
+  "macOS didn't let the launcher read your saved sign-in, which can happen after a launcher update. Try again, enter the password that unlocks your Mac (not your Microsoft password) and choose Always Allow. Or sign in with Microsoft again.": "macOS 不允许启动器读取你保存的登录信息，启动器更新后可能会出现这种情况。请重试，输入用于解锁 Mac 的密码（不是你的 Microsoft 密码），然后选择“始终允许”。也可以重新使用 Microsoft 登录。",
   "missing SDK assets for build {commit}: {archives}": "构建 {commit} 缺少 SDK 文件：{archives}",
   "missing SDK assets: {archives}": "缺少 SDK 文件：{archives}",
   "mod_api::{path} is no longer exported under that path": "mod_api::{path} 不再通过该路径导出",
