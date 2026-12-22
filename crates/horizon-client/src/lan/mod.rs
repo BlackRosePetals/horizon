@@ -2210,6 +2210,10 @@ fn probe_wildcard(address: SocketAddr) -> io::Result<TcpListener> {
     Ok(socket.into())
 }
 
+fn parse_lan_port(value: &str) -> Option<u16> {
+    value.parse::<u16>().ok().filter(|p| *p >= 1024)
+}
+
 /// `WorldOptionsScreen.tryParsePort`: a blank box takes a fresh
 /// `HttpUtil.getAvailablePort`, a number in range takes itself when
 /// `HttpUtil.isPortAvailable` (or it is the port the screen opened
@@ -2223,12 +2227,8 @@ pub fn valid_port(
     if value.trim().is_empty() {
         return Some(fresh());
     }
-    let port = value.parse::<u16>().ok().filter(|p| *p >= 1024)?;
-    if port == initial_port || available(port) {
-        Some(port)
-    } else {
-        None
-    }
+    let port = parse_lan_port(value)?;
+    (port == initial_port || available(port)).then_some(port)
 }
 
 /// `WorldOptionsScreen.tryParsePort`'s error text: an invalid value (not a
@@ -2238,15 +2238,10 @@ pub fn port_error(value: &str, available: impl Fn(u16) -> bool) -> Option<&'stat
     if value.trim().is_empty() {
         return None;
     }
-    match value.parse::<u32>() {
-        Ok(port) if (1024..=65535).contains(&port) => {
-            if available(port as u16) {
-                None
-            } else {
-                Some("lanServer.port.unavailable")
-            }
-        }
-        _ => Some("lanServer.port.invalid"),
+    match parse_lan_port(value) {
+        None => Some("lanServer.port.invalid"),
+        Some(port) if available(port) => None,
+        Some(_) => Some("lanServer.port.unavailable"),
     }
 }
 
