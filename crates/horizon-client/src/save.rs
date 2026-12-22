@@ -7962,6 +7962,24 @@ fn lod_face_light(light: &[u8], x: usize, y: usize, z: usize) -> u16 {
     }
     u16::from(sky) << 4 | u16::from(block) << 12
 }
+fn classify_lod_state(
+    state: BlockStateId,
+    name: &str,
+    properties: &crate::assets::Properties,
+    water_state: Option<BlockStateId>,
+) -> (BlockStateId, bool, bool) {
+    let facts = properties.heightmap_state(state);
+    let fluid = matches!(name, "minecraft:water" | "minecraft:lava");
+    // Chorus is thin and non-solid but still far-End detail.
+    let chorus = matches!(name, "minecraft:chorus_plant" | "minecraft:chorus_flower");
+    let solid = facts.blocks_motion_in_heightmap();
+    // Kelp and seagrass: the water they hold. Left out, the
+    // water stopped short where they reach the surface.
+    match water_state {
+        Some(water) if !fluid && !solid && facts.has_fluid() => (water, true, true),
+        _ => (state, fluid, fluid || solid || chorus),
+    }
+}
 fn decode_lod_surfaces(
     root: &NamedTag,
     assets: &crate::assets::Assets,
@@ -7969,10 +7987,27 @@ fn decode_lod_surfaces(
     layout: ColumnLayout,
     sky_light: bool,
 ) -> Option<LodSurfaces> {
+    decode_lod_surfaces_with(
+        root,
+        assets.registry,
+        &assets.properties,
+        biomes,
+        layout,
+        sky_light,
+    )
+}
+fn decode_lod_surfaces_with(
+    root: &NamedTag,
+    registry: &BlockRegistry,
+    properties: &crate::assets::Properties,
+    biomes: &Biomes,
+    layout: ColumnLayout,
+    sky_light: bool,
+) -> Option<LodSurfaces> {
     let Tag::List(sections) = root.tag.get("sections")? else {
         return None;
     };
-    let water_state = assets.registry.default_state("minecraft:water");
+    let water_state = registry.default_state("minecraft:water");
     let mut sections: Vec<_> = sections
         .iter()
         .filter_map(|section| {
@@ -8004,31 +8039,12 @@ fn decode_lod_surfaces(
                 .map(|entry| {
                     let descriptor = BlockState::from_nbt(entry).ok()?;
                     let state = *states.entry(descriptor.clone()).or_insert_with(|| {
-                        assets
-                            .registry
+                        registry
                             .id(&descriptor)
-                            .or_else(|| assets.registry.default_state(&descriptor.name))
+                            .or_else(|| registry.default_state(&descriptor.name))
                     });
                     Some(state.map(|state| {
-                        let properties = assets.properties.heightmap_state(state);
-                        let fluid = matches!(
-                            descriptor.name.as_str(),
-                            "minecraft:water" | "minecraft:lava"
-                        );
-                        // Chorus is thin and non-solid but still far-End detail.
-                        let chorus = matches!(
-                            descriptor.name.as_str(),
-                            "minecraft:chorus_plant" | "minecraft:chorus_flower"
-                        );
-                        let solid = properties.blocks_motion_in_heightmap();
-                        // Kelp and seagrass: the water they hold. Left out, the
-                        // water stopped short where they reach the surface.
-                        match water_state {
-                            Some(water) if !fluid && !solid && properties.has_fluid() => {
-                                (water, true, true)
-                            }
-                            _ => (state, fluid, fluid || solid || chorus),
-                        }
+                        classify_lod_state(state, &descriptor.name, properties, water_state)
                     }))
                 })
                 .collect::<Option<_>>()?;
