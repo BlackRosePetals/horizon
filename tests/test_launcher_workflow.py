@@ -297,7 +297,8 @@ class BranchBuilds(unittest.TestCase):
         ("workflow_dispatch", "refs/tags/launcher@0.2.99", {"dry_run": False, "force": True}),
         ("workflow_dispatch", "refs/tags/launcher-v9.9.9", {"dry_run": False, "force": False}),
     ]
-    MAIN_RELEASES = [("push", None), ("schedule", None), ("workflow_dispatch", {"dry_run": False, "force": True})]
+    MAIN_RELEASES = [("push", None), ("schedule", None),
+                     ("workflow_dispatch", {"dry_run": False, "force": True, "hosted_macos": False})]
 
     def assert_safe(self, jobs):
         """Hosted, unsigned (throwaway key only), no protected environment, no cache saved, nothing published, and
@@ -367,8 +368,13 @@ class BranchBuilds(unittest.TestCase):
                 by_name = {job["job"]: job for job in jobs}
                 for leg in ("build macos", "build macos-x64"):
                     mac = by_name[leg]
-                    self.assertEqual(mac["runs_on"], VARS["MAC_RUNNER"])
                     names = [step["name"] for step in mac["steps"]]
+                    if event != "workflow_dispatch":
+                        # Nobody chose the signing Mac: a release never waits for one that may not be there.
+                        self.assertEqual(mac["runs_on"], "macos-15")
+                        self.assertNotIn("The signing keychain, unlocked", names)
+                        continue
+                    self.assertEqual(mac["runs_on"], VARS["MAC_RUNNER"])
                     self.assertIn("The signing keychain, unlocked", names)
                     self.assertIn("The signing keychain, locked again", names)
                     package = next(step for step in mac["steps"] if step["name"] == "Package")
@@ -399,7 +405,8 @@ class BranchBuilds(unittest.TestCase):
         self.assertNotIn("Overlay signed Windows binaries", [s["name"] for s in by_name["publish"]["steps"]])
 
     def test_a_dry_run_on_main_builds_main_on_its_runner_and_publishes_nothing(self):
-        outputs, jobs = run("workflow_dispatch", "refs/heads/main", {"dry_run": True, "force": False})
+        inputs = {"dry_run": True, "force": False, "hosted_macos": False}
+        outputs, jobs = run("workflow_dispatch", "refs/heads/main", inputs)
         self.assertEqual((outputs["main"], outputs["dry_run"]), ("true", "true"))
         by_name = {job["job"]: job for job in jobs}
         self.assertEqual(by_name["build macos"]["runs_on"], VARS["MAC_RUNNER"])
@@ -522,9 +529,9 @@ class BranchBuilds(unittest.TestCase):
         self.assertEqual(set(triggers["push"]), {"branches", "paths"})
         inputs = triggers["workflow_dispatch"]["inputs"]
         self.assertEqual(set(inputs), {"dry_run", "force", "hosted_macos", "macos_on_intel"})
-        for name in ("hosted_macos", "macos_on_intel"):
+        for name, default in (("hosted_macos", True), ("macos_on_intel", False)):
             self.assertEqual(inputs[name]["type"], "boolean")
-            self.assertIs(inputs[name]["default"], False)
+            self.assertIs(inputs[name]["default"], default)
         for job in workflow["jobs"].values():
             self.assertNotIn("uses", job, "a called workflow is not evaluated here")
 

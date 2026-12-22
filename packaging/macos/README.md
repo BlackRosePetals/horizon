@@ -29,8 +29,8 @@ in Settings › About, takes the link and the line away.
 ### Launcher
 
 The [launcher workflow](../../.github/workflows/launcher.yml) uses Developer ID only for builds
-on `main` on the signing Mac with the repository variable `MACOS_SIGN_IDENTITY` set. A build off
-`main`, a run without that variable, or a manual run with `hosted_macos` enabled uses
+on `main` on the signing Mac with the repository variable `MACOS_SIGN_IDENTITY` set. That Mac is
+gone since December 2026, so a run goes there only by hand with `-f hosted_macos=false`. Any other run uses
 [ad hoc signing](#gatekeeper-with-an-ad-hoc-build) for the app and skips notarization.
 This includes hosted runs on `main` even when the repository has a signing identity.
 
