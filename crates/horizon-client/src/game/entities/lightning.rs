@@ -644,6 +644,114 @@ impl Game<'_> {
     /// `CHANNELED_LIGHTNING` counts them. Boats, minecarts and experience
     /// orbs are hit too (`VehicleEntity.hurtServer` adds 5 x 10 > 40 and
     /// destroys them; an orb has 5 health).
+    /// `Entity.thunderHit` for the living mob `id` as hit by bolt `bolt`
+    /// striking at `at`: None when the entity is not live before or after
+    /// `entity_struck_by_lightning`, Some(false) when that hook cancelled the
+    /// hit, Some(true) when the hit ran. `converted` and `powered` hold the
+    /// bolt's once-per-bolt conversions and charged creepers; with `burn`
+    /// false, fire ticks the base hit added are restored.
+    pub(in crate::game) fn thunder_hit_mob(
+        &mut self,
+        id: u32,
+        bolt: u32,
+        at: [f64; 3],
+        converted: &mut Vec<u32>,
+        powered: &mut Vec<u32>,
+        burn: bool,
+    ) -> Option<bool> {
+        self.mobs.iter().position(|m| m.id == id && m.alive())?;
+        if !self.lightning_may_strike(id, bolt) {
+            return Some(false);
+        }
+        let index = self.mobs.iter().position(|m| m.id == id && m.alive())?;
+        let peaceful = self.ui.difficulty == 0;
+        // LivingConversionEvent.Pre: a canceled conversion leaves the mob to
+        // the lightning's fire and damage, as `super.thunderHit`.
+        let outcome = match self.mobs[index].species() {
+            Species::Pig if !peaceful => Some("minecraft:zombified_piglin"),
+            Species::Villager if !peaceful => Some("minecraft:witch"),
+            _ => None,
+        };
+        if let Some(outcome) = outcome {
+            let old = self.mobs[index].clone();
+            let params = horizon_client::mobs::conversion::Params {
+                keep_equipment: false,
+                preserve_can_pick_up_loot: old.species() == Species::Pig,
+            };
+            if let Some(new_id) = self.convert_to(&old, outcome, params, false, |_, _| {}) {
+                if !burn && let Some(new) = self.mobs.iter_mut().find(|m| m.id == new_id) {
+                    new.fire_ticks = old.fire_ticks;
+            }
+                return Some(true);
+        }
+        }
+        let index = self.mobs.iter().position(|m| m.id == id && m.alive())?;
+        let damage = Damage {
+            kind: DamageKind::LightningBolt,
+            attacker: None,
+            from: Some(at),
+            attacker_species: None,
+            direct: false,
+            direct_on_fire: false,
+        };
+        let m = &mut self.mobs[index];
+        let mob_at = [m.position.x, m.position.y, m.position.z];
+        match m.species() {
+            Species::Mooshroom => {
+                if !converted.contains(&m.id) {
+                    converted.push(m.id);
+                    m.extra.variant = 1 - m.extra.variant.min(1);
+                    self.audio
+                        .play("minecraft:entity.mooshroom.convert", Some(mob_at), 2.0, 1.0);
+                }
+                return Some(true);
+            }
+            Species::Turtle => {
+                m.damage(
+                    crate::game::entity::damage_level_of!(self),
+                    f32::MAX,
+                    damage,
+                );
+                return Some(true);
+            }
+            Species::Creeper => {
+                m.extra.charged = true;
+                powered.push(m.id);
+            }
+            // CopperGolem.thunderHit (after Entity.thunderHit's fire and
+            // damage): once per bolt, an oxidized golem goes back one step
+            // and its weathering timer (or wax, -2) is reset to -1.
+            Species::CopperGolem if !converted.contains(&m.id) => {
+                converted.push(m.id);
+                if m.extra.variant > 0 {
+                    m.extra.vector[0] = -1.0;
+                    m.extra.variant =
+                        horizon_client::mobs::copper_golem::weather_previous(m.extra.variant);
+                    self.persist.force_meta(m.id, 16);
+                }
+            }
+            _ => {}
+        }
+        // Entity.thunderHit: burning (8 seconds) and 5 lightning damage.
+        let fire_ticks = m.fire_ticks;
+        m.fire_ticks += 1;
+        if m.fire_ticks == 0 {
+            m.ignite_for_ticks(160);
+        }
+        m.damage(crate::game::entity::damage_level_of!(self), 5.0, damage);
+        self.settle_creaking_hurt(id);
+        if !burn && let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
+            m.fire_ticks = fire_ticks;
+        }
+        Some(true)
+    }
+
+    /// `thunderHit` for entities whose box meets the strike box, 3 blocks
+    /// around and up to 9 above (`getEntities(this, AABB)` tests boxes, not
+    /// positions). Returns the mobs in that box before the hit, as
+    /// `CHANNELED_LIGHTNING` counts them. Boats, minecarts and experience
+    /// orbs are hit too (`VehicleEntity.hurtServer` adds 5 x 10 > 40 and
+    /// destroys them; an orb has 5 health).
     pub(in crate::game) fn thunder_hit(&mut self, b: &mut Bolt) -> Vec<EntityView> {
         let at = b.at;
         let strike = Aabb::new(
@@ -658,18 +766,9 @@ impl Game<'_> {
                 Vec3::new(p[0] + w, p[1] + h, p[2] + w),
             ))
         };
-        let damage = Damage {
-            kind: DamageKind::Generic,
-            attacker: None,
-            from: Some(b.at),
-            attacker_species: None,
-            direct: false,
-            direct_on_fire: false,
-        };
         let bolt = b.id;
         let mut struck = Vec::new();
         let mut powered = Vec::new();
-        let peaceful = self.ui.difficulty == 0;
         let mut left = self.thunder_count(strike, ThunderHit::Mob);
         for h in self.entity_handles() {
             if left == 0 {
@@ -680,78 +779,10 @@ impl Game<'_> {
                 continue;
             }
             left -= 1;
+            let id = self.mobs[i].id;
             struck.push(self.mob_entity(&self.mobs[i]));
-            // LivingConversionEvent.Pre: a canceled conversion leaves the
-            // mob to the lightning's fire and damage, as `super.thunderHit`.
-            let outcome = match self.mobs[i].species() {
-                Species::Pig if !peaceful => Some("minecraft:zombified_piglin"),
-                Species::Villager if !peaceful => Some("minecraft:witch"),
-                _ => None,
-            };
-            b.hit.push(self.mobs[i].id);
-            if !self.lightning_may_strike(self.mobs[i].id, bolt) {
-                continue;
-            }
-            if let Some(outcome) = outcome {
-                let old = self.mobs[i].clone();
-                let params = horizon_client::mobs::conversion::Params {
-                    keep_equipment: false,
-                    preserve_can_pick_up_loot: old.species() == Species::Pig,
-                };
-                if self
-                    .convert_to(&old, outcome, params, false, |_, _| {})
-                    .is_some()
-                {
-                    continue;
-                }
-            }
-            let m = &mut self.mobs[i];
-            let at = [m.position.x, m.position.y, m.position.z];
-            match m.species() {
-                Species::Mooshroom => {
-                    if !b.converted.contains(&m.id) {
-                        b.converted.push(m.id);
-                        m.extra.variant = 1 - m.extra.variant.min(1);
-                        self.audio
-                            .play("minecraft:entity.mooshroom.convert", Some(at), 2.0, 1.0);
-                    }
-                    continue;
-                }
-                Species::Turtle => {
-                    m.damage(
-                        crate::game::entity::damage_level_of!(self),
-                        f32::MAX,
-                        damage,
-                    );
-                    continue;
-                }
-                Species::Creeper => {
-                    m.extra.charged = true;
-                    powered.push(m.id);
-                }
-                // CopperGolem.thunderHit (after Entity.thunderHit's fire and
-                // damage): once per bolt, an oxidized golem goes back one step
-                // and its weathering timer (or wax, -2) is reset to -1.
-                Species::CopperGolem if !b.converted.contains(&m.id) => {
-                    b.converted.push(m.id);
-                    if m.extra.variant > 0 {
-                        m.extra.vector[0] = -1.0;
-                        m.extra.variant =
-                            horizon_client::mobs::copper_golem::weather_previous(m.extra.variant);
-                        self.persist.force_meta(m.id, 16);
-                    }
-                }
-                _ => {}
-            }
-            // Entity.thunderHit: burning (8 seconds) and 5 lightning damage.
-            m.fire_ticks += 1;
-            if m.fire_ticks == 0 {
-                m.ignite_for_ticks(160);
-            }
-
-            let id = m.id;
-            m.damage(crate::game::entity::damage_level_of!(self), 5.0, damage);
-            self.settle_creaking_hurt(id);
+            b.hit.push(id);
+            let _ = self.thunder_hit_mob(id, bolt, at, &mut b.converted, &mut powered, true);
         }
         for entity in powered {
             self.native_creeper_power(entity, [at[0], at[1], at[2]]);
@@ -913,7 +944,7 @@ impl Game<'_> {
     /// `EntityStruckByLightningEvent`, before `thunderHit` on entity `entity`
     /// from bolt `bolt`: false when a mod cancelled the hit. The entity still
     /// counts as struck (`hitEntities`).
-    fn lightning_may_strike(&mut self, entity: u32, bolt: u32) -> bool {
+    pub(in crate::game) fn lightning_may_strike(&mut self, entity: u32, bolt: u32) -> bool {
         if !self.native_authoritative()
             || !mod_api::__private::listened(mod_api::HookId::EntityStruckByLightning)
         {

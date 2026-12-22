@@ -345,7 +345,7 @@ For mods that run where the world is simulated: a dedicated server, a LAN host, 
   (NeoForge's `EntityStruckByLightningEvent`), asked before vanilla's `Entity.thunderHit`, once per strike for each mob, player,
   item, vehicle or other entity whose box meets the strike box. Set `cancel` to spare it: no fire, damage or
   conversion, and `creeper_power` is not called. It still counts as struck for Channeling's advancement, as
-  in NeoForge. A visual-only bolt asks nothing. With no listener the cost is one `listened` check per struck entity.
+  in NeoForge. A visual-only bolt asks nothing; `EntityRef::thunder_hit` asks it once for its target with a synthetic visual-only bolt handle. With no listener the cost is one `listened` check per struck entity.
 - **`time_skip(dimension, from, to, cause, cancel)`**: the server clock is about to jump after enough players
   sleep or through `/time set`, `/time add`, or `/time set <marker>`. Set `cancel` to keep the old time.
 - **`sleep_finished_time(dimension, current, new_time, adjustment)`**: enough players slept and `advance_time`

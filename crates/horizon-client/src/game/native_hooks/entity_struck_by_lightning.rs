@@ -9,7 +9,8 @@ impl Game<'_> {
     /// `cancel` to spare the entity: no fire or damage, and no conversion
     /// (pig, villager, mooshroom, creeper, copper golem). It still counts
     /// as struck for Channeling's advancement. Not asked for a visual-only
-    /// bolt, which hits nothing. Server-side.
+    /// bolt, which hits nothing; `EntityRef::thunder_hit` asks it once for its
+    /// target with a synthetic visual-only bolt handle. Server-side.
     pub(in crate::game) fn native_entity_struck_by_lightning(
         &mut self,
         entity: EntityRef,

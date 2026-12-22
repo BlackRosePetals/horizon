@@ -1,0 +1,3 @@
+ids = ["handle:EntityRef::thunder_hit"]
+why = "Adds EntityRef::thunder_hit, applying Entity.thunderHit to one entity with a harmless visual-only bolt: the entity_struck_by_lightning hook sees a synthetic bolt handle, the target's vanilla lightning effect runs (base fire and damage or a mob's conversion), and burn false restores the entity's fire ticks."
+migrate = "Additive. Call thunder_hit(host, burn) on a server host; None means a stale or unsupported handle, Some(false) means entity_struck_by_lightning cancelled the hit, and Some(true) means the target's thunderHit ran. Use burn false for conversions or effects that must not leave the target burning."

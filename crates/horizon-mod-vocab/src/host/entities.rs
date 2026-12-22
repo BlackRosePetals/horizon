@@ -1457,6 +1457,21 @@ pub trait EntitiesBackendMut {
     #[access(WorldOnly)]
     fn entity_extinguish_fire(&mut self, entity: EntityRef) -> bool;
     /// Side: server.
+    /// `Entity.thunderHit` for one entity, as if a harmless visual-only bolt
+    /// struck it alone: asks `entity_struck_by_lightning` first with `entity`
+    /// and a synthetic bolt handle (no LightningBolt is added to the level and
+    /// nothing flashes or sounds), then applies the target's lightning effect.
+    /// Mobs follow their override (`Pig`, `Villager`, `MushroomCow`, `Creeper`,
+    /// `Turtle`, `CopperGolem`), and the base hit adds 8 seconds of fire and 5
+    /// lightning damage. With `burn` false the entity's fire ticks are put back
+    /// as they were before the hit; true keeps the hit's fire ticks. Supports
+    /// players, guests, living mobs, dropped items, boats, minecarts,
+    /// experience orbs and cushions, and never hits another entity. `None` for
+    /// a stale or unsupported handle; `Some(false)` when the hook cancelled the
+    /// hit; `Some(true)` when the target's `thunderHit` ran.
+    #[access(WorldOnly)]
+    fn entity_thunder_hit(&mut self, entity: EntityRef, burn: bool) -> Option<bool>;
+    /// Side: server.
     /// Sets the entity's air (`Entity.setAirSupply`).
     #[access(WorldOnly)]
     fn entity_set_air_supply(&mut self, entity: EntityRef, air: i32) -> bool;

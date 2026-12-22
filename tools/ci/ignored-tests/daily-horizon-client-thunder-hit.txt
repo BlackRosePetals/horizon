@@ -1,0 +1,4 @@
+# EntityRef::thunder_hit: single-entity vanilla thunderHit through a synthetic bolt.
+horizon-client game::native_entity_thunder_hit::tests::thunder_hit_converts_only_its_target_and_leaves_no_bolt lib daily resources
+horizon-client game::native_entity_thunder_hit::tests::thunder_hit_hook_cancels_and_burn_controls_fire_ticks lib daily resources
+horizon-client game::native_entity_thunder_hit::tests::thunder_hit_refuses_stale_and_unsupported_handles lib daily resources
