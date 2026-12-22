@@ -52,6 +52,7 @@
               vulkan-loader
               alsa-lib
               udev
+              aws-lc
             ];
 
             doCheck = false;
