@@ -65,3 +65,33 @@ fn wire_loopback_long_energy_provider_carries_amounts_past_u32() {
     assert_eq!(energy.amount(&mut World), PAST_U32);
     assert_eq!(energy.capacity(&mut World), u64::MAX);
 }
+
+/// The SDK of c666da0ce8, revision 3, has no `LongEnergyHandler`: its mod gets such a provider as
+/// one of an unknown type, which its lookups pass over, and every other as before.
+#[test]
+fn an_older_mod_gets_a_long_energy_provider_as_an_unknown_one() {
+    use mod_api::{EnergyHandler, ItemPlace, ItemProviderOf, LongEnergyHandler, ServerHost};
+    let sent = |provider: ItemProviderOf| -> ItemProviderOf {
+        let mut out = Writer::for_revision(3);
+        {
+            let _scope = guest::resource_scope();
+            out.put(&provider);
+        }
+        assert!(out.error().is_none());
+        let mut cx = boundary::Cx::default();
+        let module = WasmMod::default();
+        cx.module = &module;
+        let _scope = unsafe { boundary::resource_scope(&mut cx, true) };
+        Reader::for_revision(out.bytes(), 3).take().unwrap()
+    };
+    let long = |_: &mut dyn ServerHost, _: &ItemPlace| None::<Box<dyn LongEnergyHandler>>;
+    let short = |_: &mut dyn ServerHost, _: &ItemPlace| None::<Box<dyn EnergyHandler>>;
+    assert!(matches!(
+        sent(ItemProviderOf::LongEnergyHandler(Arc::new(long))),
+        ItemProviderOf::Own(_)
+    ));
+    assert!(matches!(
+        sent(ItemProviderOf::EnergyHandler(Arc::new(short))),
+        ItemProviderOf::EnergyHandler(_)
+    ));
+}

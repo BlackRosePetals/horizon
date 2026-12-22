@@ -34,6 +34,17 @@ pub struct OwnProvider {
     pub(crate) handler: Arc<str>,
 }
 
+impl OwnProvider {
+    /// What a mod whose SDK has no such handler type gets: no lookup takes it.
+    #[cold]
+    fn unknown(handler: &str) -> Self {
+        Self {
+            provider: crate::wire::Unsupported::shared(),
+            handler: handler.into(),
+        }
+    }
+}
+
 /// The registrar's table, as the game reads it.
 pub(crate) struct InstalledProviders {
     _identity: u8,
@@ -481,3 +492,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "capabilities/revision_tests.rs"]
+mod revision_tests;

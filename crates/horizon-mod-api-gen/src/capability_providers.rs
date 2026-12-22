@@ -98,6 +98,11 @@ impl KeyShape {
     }
 }
 
+/// The handler types a published SDK's provider enums lack, by the wire revision that added each.
+/// A mod of such an SDK can't ask for one, so it gets the provider as [`OwnProvider`], which its
+/// lookups pass over. A new key with a handler type of its own needs a line here.
+const ADDED: &[(&str, u32)] = &[("KineticHandler", 3), ("LongEnergyHandler", 4)];
+
 /// The provider enums (`BlockProviderOf` and the item and entity forms): one case per key shape,
 /// and `Own` for a mod's own handler type. `mod_api` includes them.
 fn providers_code(shapes: &[KeyShape]) -> String {
@@ -109,7 +114,14 @@ fn providers_code(shapes: &[KeyShape]) -> String {
         let mine: Vec<&KeyShape> = shapes.iter().filter(|s| s.by == by).collect();
         let cases: String = mine
             .iter()
-            .map(|s| format!("{}({}),\n", s.case(), of(s)))
+            .map(|s| {
+                let mark = (ADDED.iter())
+                    .find(|(handler, _)| *handler == s.handler)
+                    .map(|(handler, since)| {
+                        format!("#[wire(since = {since}, absent = Self::Own(OwnProvider::unknown(\"{handler}\")))]\n")
+                    });
+                format!("{}{}({}),\n", mark.unwrap_or_default(), s.case(), of(s))
+            })
             .collect();
         let tries: String = mine
             .iter()
