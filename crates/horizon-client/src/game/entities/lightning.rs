@@ -105,6 +105,9 @@ fn players_to_strike(
 
 #[cfg(test)]
 impl Bolt {
+    pub(in crate::game) fn life(&self) -> i32 {
+        self.life
+    }
     /// A spent bolt at `at`, for tests that call `thunder_hit` directly.
     pub(in crate::game) fn struck_at(id: u32, at: [f64; 3]) -> Self {
         Self {
@@ -158,68 +161,72 @@ impl Game<'_> {
         self.thunder_pass(&chunks);
     }
     /// `ServerChunkCache.tickSpawningChunk`'s thunder rolls over `chunks`
-    /// (the spawning pass's shuffled candidates, already filtered to
-    /// random-ticking chunks), drawing from the level random in chunk
-    /// order, so a strike and its trap draw take their vanilla place in
-    /// that stream and land before the pass's spawns. The per-chunk
-    /// interleave with spawning itself stays grouped: the pass's spawns
-    /// run as one loop after every chunk's roll here.
+    /// (already filtered to random-ticking chunks), drawing from the level
+    /// random in chunk order. Used when no serial spawn attempts interleave
+    /// with the rolls (`spawn_mobs` off, the parallel pass, or a region game).
     pub(super) fn thunder_pass(&mut self, chunks: &[(i32, i32)]) {
         let spawned_from = self.bolts.len();
         for &(cx, cz) in chunks {
             if self.world.random.next_int_bound(100_000).unwrap_or(1) != 0 {
                 continue;
             }
-            // getBlockRandomPos(minX, 0, minZ, 15)
-            let (x, z) = thunder_strike_column(&mut self.block_ticks, cx, cz);
-            let Some(pos) = self.lightning_target(x, z) else {
-                continue;
-            };
-            let p = BlockPos::new(pos[0], pos[1], pos[2]);
-            if !self.with_level(|b, level, _| b.is_raining_at(level, p)) {
-                continue;
-            }
-            // Skeleton trap: the local effective difficulty / 100
-            // (`getCurrentDifficultyAt(pos)`).
-            let difficulty = f64::from(
-                self.local_difficulty([f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])])
-                    .effective,
-            );
-            let below = &self
-                .res
-                .facts()
-                .get(self.world.block(pos[0], pos[1] - 1, pos[2]))
-                .name;
-            let trap = self
-                .ui
-                .rules
-                .bool_at(horizon_client::gamerules::vanilla::SPAWN_MOBS)
-                && self.world.random.next_double() < difficulty * 0.01
-                && !below.ends_with("lightning_rod");
-            if !self.lightning_strike_allowed(None, pos, "weather") {
-                continue;
-            }
-            if trap {
-                let at = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
-                // ServerLevel.tickChunk: a trap horse waits for a player.
-                if let Some(id) = self.spawn_mob_raw("minecraft:skeleton_horse", at, false)
-                    && let Some(h) = self.mobs.iter_mut().find(|m| m.id == id)
-                {
-                    h.extra.trap = true;
-                    h.extra.age = 0;
-                }
-            }
-            let at = [
-                f64::from(pos[0]) + 0.5,
-                f64::from(pos[1]),
-                f64::from(pos[2]) + 0.5,
-            ];
-            self.spawn_bolt(at, trap);
+            self.thunder_strike_chunk(cx, cz);
         }
-        // A weather bolt joins before this tick's entity ticks, so its
-        // first tick (sound, fire, rod) is this tick's, not the next:
-        // tick the bolts this pass spawned now, under the same lease
-        // `tick_bolts` takes.
+        self.tick_fresh_bolts(spawned_from);
+    }
+    /// The strike half of `ServerLevel.tickThunder` after the 1-in-100,000
+    /// roll for chunk `(cx, cz)` succeeds.
+    pub(super) fn thunder_strike_chunk(&mut self, cx: i32, cz: i32) {
+        // getBlockRandomPos(minX, 0, minZ, 15)
+        let (x, z) = thunder_strike_column(&mut self.block_ticks, cx, cz);
+        let Some(pos) = self.lightning_target(x, z) else {
+            return;
+        };
+        let p = BlockPos::new(pos[0], pos[1], pos[2]);
+        if !self.with_level(|b, level, _| b.is_raining_at(level, p)) {
+            return;
+        }
+        // Skeleton trap: the local effective difficulty / 100
+        // (`getCurrentDifficultyAt(pos)`).
+        let difficulty = f64::from(
+            self.local_difficulty([f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])])
+                .effective,
+        );
+        let below = &self
+            .res
+            .facts()
+            .get(self.world.block(pos[0], pos[1] - 1, pos[2]))
+            .name;
+        let trap = self
+            .ui
+            .rules
+            .bool_at(horizon_client::gamerules::vanilla::SPAWN_MOBS)
+            && self.world.random.next_double() < difficulty * 0.01
+            && !below.ends_with("lightning_rod");
+        if !self.lightning_strike_allowed(None, pos, "weather") {
+            return;
+        }
+        if trap {
+            let at = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
+            // ServerLevel.tickChunk: a trap horse waits for a player.
+            if let Some(id) = self.spawn_mob_raw("minecraft:skeleton_horse", at, false)
+                && let Some(h) = self.mobs.iter_mut().find(|m| m.id == id)
+            {
+                h.extra.trap = true;
+                h.extra.age = 0;
+            }
+        }
+        let at = [
+            f64::from(pos[0]) + 0.5,
+            f64::from(pos[1]),
+            f64::from(pos[2]) + 0.5,
+        ];
+        self.spawn_bolt(at, trap);
+    }
+    /// A weather bolt joins before this tick's entity ticks, so its first
+    /// tick (sound, fire, rod) is this tick's, not the next: tick the bolts
+    /// spawned since `spawned_from`, under the same lease `tick_bolts` takes.
+    pub(super) fn tick_fresh_bolts(&mut self, spawned_from: usize) {
         if self.bolts.len() > spawned_from {
             let _save_lease = horizon_client::join_seq::visibility::PassLease::enter();
             let mut fresh: Vec<Bolt> = self.bolts.drain(spawned_from..).collect();
