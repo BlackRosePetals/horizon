@@ -7634,6 +7634,45 @@ pub(super) mod tests {
         });
     }
 
+    fn dropped_item(
+        id: u32,
+        pos: horizon_core::geometry::Vec3,
+        item: &str,
+    ) -> crate::game::ItemEntity {
+        crate::game::ItemEntity {
+            attachment_lifetime: Default::default(),
+            fall_distance: 0.0,
+            random: horizon_core::random::EntityRandom::own(
+                horizon_core::random::LegacyRandom::new(0),
+            ),
+            rotation: [0.0, 0.0],
+            join: horizon_client::join_seq::JoinSeq::UNJOINED,
+            section_order: 0,
+            no_gravity: true,
+            id,
+            thrower: None,
+            target: None,
+            stack: horizon_client::items::ItemStack::new(item, 1),
+            health: 5,
+            fire_ticks: 0,
+            position: pos,
+            previous: pos,
+            velocity: horizon_core::geometry::Vec3::ZERO,
+            on_ground: false,
+            vertical_collision: false,
+            horizontal_collision: false,
+            age: 0,
+            pickup_delay: 40,
+            bob_offset: 0.0,
+            ticks: 0,
+            needs_sync: false,
+            stuck: horizon_core::geometry::Vec3::ZERO,
+            was_touching_water: false,
+            support: Default::default(),
+            size_answer: None,
+        }
+    }
+
     #[test]
     #[ignore = "daily"]
     fn region_handoff_preserves_join_lifecycle_dragon_live_and_gateway_arrivals() {
@@ -7663,41 +7702,6 @@ pub(super) mod tests {
             }
         }
 
-        fn make_item(id: u32, pos: Vec3) -> crate::game::ItemEntity {
-            crate::game::ItemEntity {
-                attachment_lifetime: Default::default(),
-                fall_distance: 0.0,
-                random: horizon_core::random::EntityRandom::own(
-                    horizon_core::random::LegacyRandom::new(0),
-                ),
-                rotation: [0.0, 0.0],
-                join: horizon_client::join_seq::JoinSeq::UNJOINED,
-                section_order: 0,
-                no_gravity: true,
-                id,
-                thrower: None,
-                target: None,
-                stack: horizon_client::items::ItemStack::new("minecraft:diamond", 1),
-                health: 5,
-                fire_ticks: 0,
-                position: pos,
-                previous: pos,
-                velocity: Vec3::ZERO,
-                on_ground: false,
-                vertical_collision: false,
-                horizontal_collision: false,
-                age: 0,
-                pickup_delay: 40,
-                bob_offset: 0.0,
-                ticks: 0,
-                needs_sync: false,
-                stuck: Vec3::ZERO,
-                was_touching_water: false,
-                support: Default::default(),
-                size_answer: None,
-            }
-        }
-
         crate::game::region_teleport_tests::on_server_stack(|| {
             let joins = Arc::new(Mutex::new(Vec::new()));
             let leaves = Arc::new(Mutex::new(Vec::new()));
@@ -7721,7 +7725,11 @@ pub(super) mod tests {
                     let mut b = a.region_topology().born.into_iter().next().unwrap().game;
 
                     // 1. Spawn item 801 in `a` and announce it via `native_joins_flush`.
-                    a.dropped.push(make_item(801, Vec3::new(4.5, 65.0, 4.5)));
+                    a.dropped.push(dropped_item(
+                        801,
+                        Vec3::new(4.5, 65.0, 4.5),
+                        "minecraft:diamond",
+                    ));
                     a.native_joins_flush(false, 0);
                     assert_eq!(
                         joins
@@ -7736,7 +7744,11 @@ pub(super) mod tests {
 
                     // 2. Spawn item 802 in `a` (unannounced), then flush `b` so `b.persist.joined_seq`
                     // advances past 802's `join_seq` via the process-global `JoinSeq::latest()`.
-                    a.dropped.push(make_item(802, Vec3::new(4.5, 65.0, 4.5)));
+                    a.dropped.push(dropped_item(
+                        802,
+                        Vec3::new(4.5, 65.0, 4.5),
+                        "minecraft:diamond",
+                    ));
                     let seq_802 = a
                         .dropped
                         .iter()
@@ -7879,39 +7891,11 @@ pub(super) mod tests {
                 // Higher-block transferred item & projectile already present before the pass.
                 let higher_item_id = block_end + 10_001;
                 let higher_proj_id = block_end + 10_002;
-                let make_item = |id: u32, x: f64| crate::game::ItemEntity {
-                    attachment_lifetime: Default::default(),
-                    fall_distance: 0.0,
-                    random: horizon_core::random::EntityRandom::own(
-                        horizon_core::random::LegacyRandom::new(0),
-                    ),
-                    rotation: [0.0, 0.0],
-                    join: horizon_client::join_seq::JoinSeq::UNJOINED,
-                    section_order: 0,
-                    no_gravity: true,
-                    id,
-                    thrower: None,
-                    target: None,
-                    stack: horizon_client::items::ItemStack::new("minecraft:diamond", 1),
-                    health: 5,
-                    fire_ticks: 0,
-                    position: Vec3::new(x, 65.0, 4.5),
-                    previous: Vec3::new(x, 65.0, 4.5),
-                    velocity: Vec3::ZERO,
-                    on_ground: false,
-                    vertical_collision: false,
-                    horizontal_collision: false,
-                    age: 0,
-                    pickup_delay: 40,
-                    bob_offset: 0.0,
-                    ticks: 0,
-                    needs_sync: false,
-                    stuck: Vec3::ZERO,
-                    was_touching_water: false,
-                    support: Default::default(),
-                    size_answer: None,
-                };
-                a.dropped.push(make_item(higher_item_id, 4.5));
+                a.dropped.push(dropped_item(
+                    higher_item_id,
+                    Vec3::new(4.5, 65.0, 4.5),
+                    "minecraft:diamond",
+                ));
                 let mut higher_proj =
                     Projectile::new(ProjectileKind::Snowball, Vec3::new(6.5, 68.0, 4.5), None);
                 higher_proj.id = higher_proj_id;
@@ -7923,7 +7907,11 @@ pub(super) mod tests {
                 a.ticked_entities_through = a.next_entity;
                 let mid_item_id = a.take_entity_id();
                 let mid_proj_id = a.take_entity_id();
-                a.dropped.push(make_item(mid_item_id, 8.5));
+                a.dropped.push(dropped_item(
+                    mid_item_id,
+                    Vec3::new(8.5, 65.0, 4.5),
+                    "minecraft:diamond",
+                ));
                 let mut mid_proj =
                     Projectile::new(ProjectileKind::Snowball, Vec3::new(10.5, 68.0, 4.5), None);
                 mid_proj.id = mid_proj_id;
@@ -8157,39 +8145,6 @@ pub(super) mod tests {
                 let mut b = a.region_topology().born.into_iter().next().unwrap().game;
                 b.build_registries();
 
-                let make_item = |id: u32, pos: Vec3| crate::game::ItemEntity {
-                    attachment_lifetime: Default::default(),
-                    fall_distance: 0.0,
-                    random: horizon_core::random::EntityRandom::own(
-                        horizon_core::random::LegacyRandom::new(0),
-                    ),
-                    rotation: [0.0, 0.0],
-                    join: horizon_client::join_seq::JoinSeq::UNJOINED,
-                    section_order: 0,
-                    no_gravity: true,
-                    id,
-                    thrower: None,
-                    target: None,
-                    stack: horizon_client::items::ItemStack::new("minecraft:ender_pearl", 1),
-                    health: 5,
-                    fire_ticks: 0,
-                    position: pos,
-                    previous: pos,
-                    velocity: Vec3::ZERO,
-                    on_ground: false,
-                    vertical_collision: false,
-                    horizontal_collision: false,
-                    age: 0,
-                    pickup_delay: 40,
-                    bob_offset: 0.0,
-                    ticks: 0,
-                    needs_sync: false,
-                    stuck: Vec3::ZERO,
-                    was_touching_water: false,
-                    support: Default::default(),
-                    size_answer: None,
-                };
-
                 // 1. Unowned distant exit [10000, 70, 0] (chunk (625, 0)): routes to SERVER.
                 let gateway = a
                     .pack
@@ -8208,7 +8163,11 @@ pub(super) mod tests {
                         },
                     ),
                 );
-                a.dropped.push(make_item(901, Vec3::new(4.5, 70.5, 4.5)));
+                a.dropped.push(dropped_item(
+                    901,
+                    Vec3::new(4.5, 70.5, 4.5),
+                    "minecraft:ender_pearl",
+                ));
                 a.find_end_gateway_portals();
                 a.handle_end_gateway_portals();
                 a.resolve_end_gateway_arrivals().unwrap();
@@ -8253,7 +8212,11 @@ pub(super) mod tests {
                         },
                     ),
                 );
-                a.dropped.push(make_item(902, Vec3::new(6.5, 70.5, 4.5)));
+                a.dropped.push(dropped_item(
+                    902,
+                    Vec3::new(6.5, 70.5, 4.5),
+                    "minecraft:ender_pearl",
+                ));
                 a.find_end_gateway_portals();
                 a.handle_end_gateway_portals();
                 a.resolve_end_gateway_arrivals().unwrap();
@@ -8338,38 +8301,11 @@ pub(super) mod tests {
                         },
                     ),
                 );
-                a.dropped.push(crate::game::ItemEntity {
-                    attachment_lifetime: Default::default(),
-                    fall_distance: 0.0,
-                    random: horizon_core::random::EntityRandom::own(
-                        horizon_core::random::LegacyRandom::new(0),
-                    ),
-                    rotation: [0.0, 0.0],
-                    join: horizon_client::join_seq::JoinSeq::UNJOINED,
-                    section_order: 0,
-                    no_gravity: true,
-                    id: 905,
-                    thrower: None,
-                    target: None,
-                    stack: horizon_client::items::ItemStack::new("minecraft:ender_pearl", 1),
-                    health: 5,
-                    fire_ticks: 0,
-                    position: Vec3::new(4.5, 70.5, 0.5),
-                    previous: Vec3::new(4.5, 70.5, 0.5),
-                    velocity: Vec3::ZERO,
-                    on_ground: false,
-                    vertical_collision: false,
-                    horizontal_collision: false,
-                    age: 0,
-                    pickup_delay: 40,
-                    bob_offset: 0.0,
-                    ticks: 0,
-                    needs_sync: false,
-                    stuck: Vec3::ZERO,
-                    was_touching_water: false,
-                    support: Default::default(),
-                    size_answer: None,
-                });
+                a.dropped.push(dropped_item(
+                    905,
+                    Vec3::new(4.5, 70.5, 0.5),
+                    "minecraft:ender_pearl",
+                ));
 
                 a.find_end_gateway_portals();
                 a.handle_end_gateway_portals();
