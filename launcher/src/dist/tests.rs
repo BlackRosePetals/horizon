@@ -89,6 +89,7 @@ impl Keys {
             releases: Some(Record::Current(list)),
             registry: None,
             refused: Vec::new(),
+            failed: Vec::new(),
         }
     }
 }

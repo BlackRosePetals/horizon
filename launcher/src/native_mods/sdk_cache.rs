@@ -123,11 +123,11 @@ impl std::fmt::Display for Refusal {
                 &[("build", build)],
             ),
             Self::Offline { build, bytes: Some(bytes) } => trf(
-                "The launcher is offline and the mod tools for {build} aren't downloaded yet ({size}). Connect to the internet and try again.",
+                "Horizon's download server can't be reached, and the mod tools for {build} aren't downloaded yet ({size}). Check your internet connection, then try again.",
                 &[("build", build), ("size", &megabytes(*bytes))],
             ),
             Self::Offline { build, bytes: None } => trf(
-                "The launcher is offline and the mod tools for {build} aren't downloaded yet. Connect to the internet and try again.",
+                "Horizon's download server can't be reached, and the mod tools for {build} aren't downloaded yet. Check your internet connection, then try again.",
                 &[("build", build)],
             ),
             Self::Unsigned { build, .. } => trf(
@@ -270,8 +270,11 @@ enum Source {
     Url(String),
     /// `<folder>/<tag>/<file>`.
     Folder(PathBuf),
-    /// No network request at all: `HORIZON_DIST` is invalid, and this is why.
+    /// No network request at all: `HORIZON_DIST` is invalid, or the releases list that names the
+    /// bases can't be used, and this is why.
     Refused(String),
+    /// No download host has answered with the releases list yet, so no base is known.
+    Unreachable,
 }
 
 /// Why a file couldn't be read from a base.
@@ -285,16 +288,43 @@ enum Unread {
 
 impl Source {
     /// An `http://` or `https://` value is a URL (`<url>/<tag>/<file>`); any other value a
-    /// folder; nothing, or an empty value, `bases`.
-    fn parse(value: Option<std::ffi::OsString>, bases: Vec<String>) -> Self {
+    /// folder; nothing, or an empty value, `listed`.
+    fn parse(value: Option<std::ffi::OsString>, listed: Self) -> Self {
         let Some(value) = value.filter(|value| !value.is_empty()) else {
-            return Self::Listed(bases);
+            return listed;
         };
         match value.to_str() {
             Some(text) if text.starts_with("https://") || text.starts_with("http://") => {
                 Self::Url(format!("{}/{{tag}}/{{file}}", text.trim_end_matches('/')))
             }
             _ => Self::Folder(PathBuf::from(value)),
+        }
+    }
+
+    /// The bases the releases list in `lists` names. Without a usable list there is nowhere to
+    /// ask, which says nothing about whether a build has an SDK (#26794).
+    fn of_lists(lists: &Result<crate::dist::Snapshot, String>) -> Self {
+        // What became of another list says nothing about this one.
+        let of_releases = |(kind, _): &&(horizon_release_sign::dist::Kind, String)| {
+            *kind == horizon_release_sign::dist::Kind::Releases
+        };
+        match lists {
+            Err(why) => Self::Refused(why.clone()),
+            Ok(snapshot) => match snapshot.releases() {
+                Ok(releases) => Self::Listed(releases.bases.clone()),
+                Err(_)
+                    if snapshot.releases.is_none()
+                        && !snapshot.refused.iter().any(|r| of_releases(&r)) =>
+                {
+                    // A host that answered with an error was reached: that is why.
+                    let mut failed = snapshot.failed.iter().filter(of_releases);
+                    match failed.find(|(_, why)| why.contains(" answered ")) {
+                        Some((_, why)) => Self::Refused(why.clone()),
+                        None => Self::Unreachable,
+                    }
+                }
+                Err(why) => Self::Refused(why),
+            },
         }
     }
 
@@ -327,6 +357,7 @@ impl Source {
                 &horizon_release_sign::dist::fill(template, tag, name),
             )),
             Self::Refused(why) => Err(Unread::Failed(why.clone())),
+            Self::Unreachable => Err(Unread::Offline),
             Self::Folder(folder) => {
                 let path = folder.join(tag).join(name);
                 match fs::File::open(&path) {
@@ -437,10 +468,7 @@ pub(super) fn reader() -> Base {
     let lists = super::lists();
     let snapshot = lists.as_ref().as_ref().ok();
     let releases = snapshot.and_then(|s| s.releases().ok());
-    let from = Source::parse(
-        std::env::var_os(BASE_VAR),
-        releases.map(|r| r.bases.clone()).unwrap_or_default(),
-    );
+    let from = Source::parse(std::env::var_os(BASE_VAR), Source::of_lists(&lists));
     Base {
         // An invalid `HORIZON_DIST` sends nothing, not even to an SDK address of its own.
         from: match crate::dist::built_in_bases() {

@@ -167,24 +167,27 @@ fn fetch_capped(url: &str, cap: usize) -> Result<Vec<u8>, String> {
     Ok(body)
 }
 
-/// What the last refresh refused, by state folder: the records are read again after it
-/// ([`snapshot`]), and a list that arrived and was refused must not read as no host answering.
-static REFUSED: std::sync::Mutex<Option<(PathBuf, Refused)>> = std::sync::Mutex::new(None);
+/// What the last refresh couldn't get, by state folder: the records are read again after it
+/// ([`snapshot`]), and a list that was refused, or a host's own refusal, must not read as no host
+/// answering.
+static MISSED: std::sync::Mutex<Option<(PathBuf, Missed, Missed)>> = std::sync::Mutex::new(None);
 
-/// A refresh's refused list copies: of which kind, and why ([`Snapshot::refused`]).
-type Refused = Vec<(dist::Kind, String)>;
+/// List copies a refresh didn't get: of which kind, and why ([`Snapshot::refused`],
+/// [`Snapshot::failed`]).
+type Missed = Vec<(dist::Kind, String)>;
 
-/// Keeps what `refreshed` refused for the snapshots read after it; a failed refresh forgets it.
+/// Keeps what `refreshed` missed for the snapshots read after it; a failed refresh forgets it.
 fn remember(refreshed: Option<&Snapshot>) {
-    *REFUSED.lock().unwrap_or_else(|e| e.into_inner()) =
-        refreshed.map(|s| (s.dir.clone(), s.refused.clone()));
+    *MISSED.lock().unwrap_or_else(|e| e.into_inner()) =
+        refreshed.map(|s| (s.dir.clone(), s.refused.clone(), s.failed.clone()));
 }
 
-/// `snapshot` with what the last refresh of its folder refused.
+/// `snapshot` with what the last refresh of its folder missed.
 fn recall(mut snapshot: Snapshot) -> Snapshot {
-    if let Some((dir, refused)) = &*REFUSED.lock().unwrap_or_else(|e| e.into_inner()) {
+    if let Some((dir, refused, failed)) = &*MISSED.lock().unwrap_or_else(|e| e.into_inner()) {
         if *dir == snapshot.dir {
             snapshot.refused = refused.clone();
+            snapshot.failed = failed.clone();
         }
     }
     snapshot
@@ -211,7 +214,7 @@ pub fn with_snapshot<T>(then: impl FnOnce(Result<Snapshot, String>) -> T) -> T {
     }
 }
 
-/// [`dist_store::with_snapshot`] on `dir`, with what the last refresh of it refused ([`recall`]).
+/// [`dist_store::with_snapshot`] on `dir`, with what the last refresh of it missed ([`recall`]).
 fn with_snapshot_in<T>(
     dir: &Path,
     anchor: &Anchor,
