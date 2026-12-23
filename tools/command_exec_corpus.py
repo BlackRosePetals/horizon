@@ -7679,6 +7679,8 @@ def end_crystal_saved_motion():
     # The chunk saves and drops its entities, then loads them back.
     ops += [cmd(f'/forceload remove {x0} {z0}', False), {'op': 'tick', 'n': 60},
             {**cmd(f'/execute unless loaded {x0} {y0} {z0}', expect_result=1), 'guard': True},
+            *(gone(f'{TAG_CRYSTAL:08x}-0000-0000-0000-{n:04x}00000001')
+              for n in range(1, len(subjects) + 1)),
             cmd(f'/forceload add {x0} {z0}', False), {'op': 'wait_chunks', 'chunks': ring}]
     reads()
     return ops + setup(f'/kill @e[type=end_crystal,x={x0},y={y0 - 8},z={z0},dx=16,dy=32,dz=16]',
@@ -8826,6 +8828,8 @@ def primed_tnt_base_fields():
     reads()
     ops.extend([cmd(f'/forceload remove {x0} {z0}', False), {'op': 'tick', 'n': 60},
                 cmd(f'/execute unless loaded {x0} {y0} {z0}', expect_result=1),
+                *(gone(f'00004092-0000-0000-0000-{n:04x}00000001')
+                  for n in range(1, len(cases) + 1)),
                 cmd(f'/forceload add {x0} {z0}', False), {'op': 'wait_chunks', 'chunks': chunk}])
     reads()
     return ops + setup(f'/kill @e[type=tnt,x={x0},y={y0 - 8},z={z0},dx=16,dy=24,dz=16]',
