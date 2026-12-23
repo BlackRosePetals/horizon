@@ -656,9 +656,55 @@ fn window_on_wayland(window: &winit::window::Window) -> bool {
     )
 }
 
+/// A display mode as [`keeps_desktop_mode`] compares it: its size in physical pixels and its
+/// refresh rate in millihertz.
+type PixelMode = (winit::dpi::PhysicalSize<u32>, u32);
+
+/// A monitor's size and, where the system tells it, its refresh rate.
+type DesktopMode = (winit::dpi::PhysicalSize<u32>, Option<u32>);
+
+/// The desktop's mode on `monitor`. `live` is what the monitor reports now, which while the
+/// window holds an exclusive mode is that mode, so the one `seen` before then stands.
+fn desktop_mode<M: PartialEq>(
+    seen: &mut Option<(M, DesktopMode)>,
+    monitor: M,
+    live: DesktopMode,
+    holds_exclusive: bool,
+) -> DesktopMode {
+    match seen {
+        Some((of, desktop)) if holds_exclusive && *of == monitor => *desktop,
+        _ => {
+            *seen = Some((monitor, live));
+            live
+        }
+    }
+}
+
+/// Whether exclusive fullscreen on a Mac leaves the display in the mode it is in, so that the
+/// window takes the screen as borderless fullscreen does (#16768): with no mode `wanted`, or
+/// with one the `desktop` already shows.
+///
+/// Why: a Mac's Retina display lists two modes of the same pixel size. A 5K iMac's desktop
+/// can be 2048x1152 points drawn at 2x, 4096x2304 pixels; its twin is 4096x2304 points at 1x.
+/// winit lists modes with `CGDisplayCopyAllDisplayModes` and no options, which leaves the
+/// Retina one out, and tells sizes in pixels. So the only mode that looked like the desktop's
+/// was the 1x twin, and "stay in the desktop's mode" switched the display to it. Everything
+/// measured in points then covered half the width and height it had: the game sat in the
+/// bottom left (AppKit's origin) under a black area, and the pointer couldn't reach its menus.
+///
+/// `desktop` is the monitor's size with its refresh rate, `None` where the system doesn't tell
+/// the rate: then the size alone decides, as a mode of the same size can't be told from the
+/// desktop's.
+fn keeps_desktop_mode(wanted: Option<PixelMode>, desktop: DesktopMode) -> bool {
+    wanted.is_none_or(|(size, rate)| {
+        size == desktop.0 && desktop.1.is_none_or(|desktop_rate| desktop_rate == rate)
+    })
+}
+
 /// `Window.applyFullscreen`: the fullscreen the window asks for. Exclusive fullscreen takes
 /// `Monitor.getPreferredVideoMode` (the preferred mode if the monitor has it, else the desktop
-/// mode); a monitor with no usable mode falls back to borderless, as vanilla does.
+/// mode); a monitor with no usable mode falls back to borderless, as vanilla does. On a Mac the
+/// desktop mode is kept rather than set ([`keeps_desktop_mode`]).
 pub fn fullscreen_request(
     window: &winit::window::Window,
     exclusive: bool,
@@ -679,6 +725,30 @@ pub fn fullscreen_request(
             .video_modes()
             .find(|m| VideoMode::from_winit(m) == *p)
     });
+    // Only macOS lists the Retina twin's pixel size without the Retina mode itself; elsewhere a
+    // mode of the desktop's size is the desktop's, and setting it changes nothing on screen.
+    if cfg!(target_os = "macos") && {
+        thread_local! {
+            static SEEN: std::cell::RefCell<Option<(winit::monitor::MonitorHandle, DesktopMode)>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let desktop = SEEN.with_borrow_mut(|seen| {
+            desktop_mode(
+                seen,
+                monitor.clone(),
+                (monitor.size(), monitor.refresh_rate_millihertz()),
+                matches!(window.fullscreen(), Some(Fullscreen::Exclusive(_))),
+            )
+        });
+        keeps_desktop_mode(
+            wanted
+                .as_ref()
+                .map(|m| (m.size(), m.refresh_rate_millihertz())),
+            desktop,
+        )
+    } {
+        return Fullscreen::Borderless(Some(monitor));
+    }
     match wanted.or_else(|| monitor_current_mode(&monitor)) {
         Some(mode) => Fullscreen::Exclusive(mode),
         None => Fullscreen::Borderless(Some(monitor)),
@@ -778,6 +848,51 @@ pub fn display(window: &winit::window::Window) -> Option<Display> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #16768, with the modes a 5K iMac lists: its desktop is 4096x2304 pixels at 59 Hz (2048x1152
+    /// points at 2x), and the listed mode of that size is the 1x one.
+    #[test]
+    fn a_mac_keeps_its_desktop_mode_in_exclusive_fullscreen() {
+        let size = winit::dpi::PhysicalSize::<u32>::new;
+        let desktop = (size(4096, 2304), Some(59_000));
+        assert!(keeps_desktop_mode(None, desktop), "no mode picked");
+        assert!(
+            keeps_desktop_mode(Some((size(4096, 2304), 59_000)), desktop),
+            "the desktop's own size, whose listed mode is the 1x twin"
+        );
+        assert!(
+            !keeps_desktop_mode(Some((size(1920, 1080), 59_000)), desktop),
+            "another resolution is still set"
+        );
+        assert!(
+            !keeps_desktop_mode(Some((size(4096, 2304), 30_000)), desktop),
+            "another refresh rate is still set"
+        );
+        assert!(
+            keeps_desktop_mode(Some((size(4096, 2304), 59_000)), (size(4096, 2304), None)),
+            "a display that doesn't tell its rate is judged by size"
+        );
+    }
+
+    /// While an exclusive mode is set, the monitor reports that mode as its own: the desktop's
+    /// is still the one seen before, so asking for the set mode again doesn't drop it.
+    #[test]
+    fn an_exclusive_mode_is_not_taken_for_the_desktop() {
+        let size = winit::dpi::PhysicalSize::<u32>::new;
+        let (desktop, set) = (
+            (size(4096, 2304), Some(59_000)),
+            (size(1920, 1080), Some(59_000)),
+        );
+        let mut seen = None;
+        assert_eq!(desktop_mode(&mut seen, 1, desktop, false), desktop);
+        assert_eq!(desktop_mode(&mut seen, 1, set, true), desktop);
+        assert_eq!(
+            desktop_mode(&mut seen, 2, set, true),
+            set,
+            "another monitor"
+        );
+        assert_eq!(desktop_mode(&mut seen, 2, desktop, false), desktop);
+    }
 
     #[test]
     fn shared_gui_size_applies_unicode_and_rounds_up() {
