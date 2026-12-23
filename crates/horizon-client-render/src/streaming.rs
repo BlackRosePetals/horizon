@@ -4246,7 +4246,7 @@ impl Streaming {
         deadline: std::time::Instant,
     ) -> SaveStep {
         if !wait {
-            let written: Vec<(i32, i32)> = self.written.drain().collect();
+            let written = take_free(&mut self.written, &self.protos);
             return SaveStep::Protos(self.checkout_protos(written));
         }
         while self.save_waits() {
@@ -4281,7 +4281,7 @@ impl Streaming {
                 None => {}
             }
         }
-        let written: Vec<_> = self.written.drain().collect();
+        let written = take_free(&mut self.written, &self.protos);
         SaveStep::Protos(self.checkout_protos(written))
     }
 
@@ -4343,7 +4343,7 @@ impl Streaming {
         if self.save_waits() {
             return SaveStep::Pending;
         }
-        let written: Vec<_> = self.written.drain().collect();
+        let written = take_free(&mut self.written, &self.protos);
         SaveStep::Protos(self.checkout_protos(written))
     }
     fn in_range(&self, x: i32, z: i32, margin: i32) -> bool {
@@ -6055,6 +6055,20 @@ fn drop_unsaved_protos(
     to_save
 }
 
+/// Takes the marks of the written proto chunks a save can check out now. One that a job holds
+/// (`None`) keeps its mark for the next save: a light view gives its chunk back without marking
+/// it, so a mark taken here would be lost, and the chunk dropped unsaved with what its neighbours'
+/// decoration put into it.
+fn take_free(
+    written: &mut FxHashSet<(i32, i32)>,
+    protos: &FxHashMap<(i32, i32), Option<Proto>>,
+) -> Vec<(i32, i32)> {
+    let (held, free): (Vec<_>, Vec<_>) =
+        (written.drain()).partition(|key| matches!(protos.get(key), Some(None)));
+    written.extend(held);
+    free
+}
+
 /// Take save ownership before dispatch, so no generation job can mutate the view.
 fn checkout_protos(
     protos: &mut FxHashMap<(i32, i32), Option<Proto>>,
@@ -6073,6 +6087,28 @@ fn checkout_protos(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A save while a light view holds a written proto chunk leaves that chunk out and keeps its
+    /// mark, so the save after the chunk is back has it; marks of chunks that are gone go.
+    #[test]
+    fn a_save_keeps_the_mark_of_a_proto_chunk_a_job_holds() {
+        let proto = || Some(Box::new(()) as Proto);
+        let mut protos: FxHashMap<(i32, i32), Option<Proto>> =
+            FxHashMap::from_iter([((0, 0), proto()), ((1, 0), None)]);
+        let mut written = FxHashSet::from_iter([(0, 0), (1, 0), (9, 9)]);
+        let mut views = FxHashMap::default();
+        let mut save = |written: &mut _, protos: &mut _| -> Vec<(i32, i32)> {
+            let free = take_free(written, protos);
+            let saved = checkout_protos(protos, &mut views, free);
+            saved.into_iter().map(|save| save.pos).collect()
+        };
+        assert_eq!(save(&mut written, &mut protos), [(0, 0)]);
+        assert_eq!(written, FxHashSet::from_iter([(1, 0)]));
+        // The light view's chunk is back as it was (`receive_light_view`).
+        protos.insert((1, 0), proto());
+        assert_eq!(save(&mut written, &mut protos), [(1, 0)]);
+        assert!(written.is_empty());
+    }
 
     /// The queue hands out the wanted chunks in the order the full sort did
     /// (every chunk measured, sorted by distance, the new ones ranked in that
