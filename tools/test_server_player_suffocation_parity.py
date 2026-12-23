@@ -112,6 +112,8 @@ def run_side(label, server_command, client_command, build, world):
                 # No slime from the flat world's slime chunks attacks the player in a case (it did on vanilla's
                 # side): peaceful still hurts a player in a wall.
                 server.console('difficulty peaceful')
+                # Dry farmland turns to dirt at a random tick, a full block the player suffocates in (hosted, 2026-12).
+                server.console('gamerule random_tick_speed 0')
                 server.console('fill -3 -61 -3 3 -61 3 minecraft:stone')
                 server.console('fill -3 -60 -3 3 -56 3 minecraft:air')
                 for lines in CASES.values():
