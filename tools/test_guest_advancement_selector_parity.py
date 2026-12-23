@@ -155,6 +155,8 @@ def run(label, command, client_command, build, world, ops, packet=True, java_sid
                 client.tell('step '+op['label'])
                 client.tell(f'send-cmd {A} '+op['cmd'])
                 client.sync([A])
+                if op['cmd'].startswith(('advancement ','gamemode ')):
+                    client.sync([B])  # B is told too: file B's copy under this command, not the next one.
             elif op['op']=='world_clock':
                 client.tell('step witness_clock_'+op['key'])
                 start=len(server.lines);server.console('save-all flush');wait_new(server,start,'Saved the game')
