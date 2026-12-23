@@ -73,3 +73,29 @@ fn the_portal_overlay_draws_the_sprite_it_is_given() {
         |d| matches!(d, GuiDraw::AtlasSprite { sprite, .. } if sprite == "block/custom_portal")
     ));
 }
+
+/// A faded frost keeps its texture at the answered opacity, and a canceled portal does not
+/// bring the nausea swirl in its place.
+#[test]
+fn camera_overlays_follow_the_answers() {
+    let overlays = CameraOverlays {
+        ticks_frozen: 1,
+        percent_frozen: 0.5,
+        portal_sprite: "block/nether_portal".to_owned(),
+        portal: [1.0, 1.0],
+        nausea: 1.0,
+        ..Default::default()
+    };
+    let mut scope = 0.5;
+    let draws = camera_overlays_asked(20, 10, &overlays, &mut scope, &mut |overlay, _, a| {
+        (overlay == CameraOverlay::PowderSnow).then_some(a / 2.0)
+    });
+    assert!(matches!(
+        draws.as_slice(),
+        [GuiDraw::Blit { color, .. }] if *color == white(0.25)
+    ));
+    let GuiDraw::Fill { color, .. } = faded_spyglass(20, 10, 1.0, 0.5)[1] else {
+        panic!("the black below the scope");
+    };
+    assert_eq!(color >> 24, white(0.5) >> 24);
+}

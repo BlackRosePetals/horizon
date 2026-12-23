@@ -12,6 +12,7 @@ use crate::{
     text::{Style, Text},
 };
 use horizon_core::color::hsv_to_argb;
+use mod_api::CameraOverlay;
 use std::{borrow::Cow, cmp::Ordering};
 
 /// `graphics.text`: dropped when fully transparent.
@@ -933,12 +934,21 @@ pub fn spyglass(w: i32, h: i32, scale: f32) -> Vec<GuiDraw> {
 
 /// `Hud.extractPortalOverlay`: `sprite` (the nether portal's particle
 /// sprite) over the screen.
-pub fn portal_overlay(w: i32, h: i32, mut alpha: f32, sprite: &str) -> GuiDraw {
+pub fn portal_overlay(w: i32, h: i32, intensity: f32, sprite: &str) -> GuiDraw {
+    portal_blit(w, h, portal_alpha(intensity), sprite)
+}
+
+/// The opacity `extractPortalOverlay` gives a portal of this intensity.
+fn portal_alpha(mut alpha: f32) -> f32 {
     if alpha < 1.0 {
         alpha *= alpha;
         alpha *= alpha;
         alpha = alpha * 0.8 + 0.2;
     }
+    alpha
+}
+
+fn portal_blit(w: i32, h: i32, alpha: f32, sprite: &str) -> GuiDraw {
     GuiDraw::AtlasSprite {
         sprite: Cow::Owned(sprite.to_owned()),
         x: 0,
@@ -1012,40 +1022,108 @@ pub fn update_scope_scale(
     }
 }
 
+/// Whether an overlay is drawn, and how opaque: given the overlay, its texture and vanilla's
+/// opacity, `None` leaves it out.
+pub type AskCameraOverlay<'a> = dyn FnMut(CameraOverlay, &str, f32) -> Option<f32> + 'a;
+
+/// `ask`'s opacity for an overlay vanilla draws at `alpha`, kept in 0 to 1; vanilla's when the
+/// answer is not a number.
+pub fn camera_overlay_alpha(
+    ask: &mut AskCameraOverlay<'_>,
+    overlay: CameraOverlay,
+    texture: &str,
+    alpha: f32,
+) -> Option<f32> {
+    ask(overlay, texture, alpha).map(|a| if a.is_nan() { alpha } else { a.clamp(0.0, 1.0) })
+}
+
+/// [`spyglass`] at `alpha` times its opacity, the black around the scope included.
+pub fn faded_spyglass(w: i32, h: i32, scale: f32, alpha: f32) -> Vec<GuiDraw> {
+    let mut draws = spyglass(w, h, scale);
+    if alpha < 1.0 {
+        for draw in &mut draws {
+            if let GuiDraw::Blit { color, .. } | GuiDraw::Fill { color, .. } = draw {
+                *color = multiply(*color, white(alpha));
+            }
+        }
+    }
+    draws
+}
+
 /// `Hud.extractCameraOverlays`. The spyglass scope draws at `scope_scale` as
 /// [`update_scope_scale`] left it.
 pub fn camera_overlays(w: i32, h: i32, i: &CameraOverlays, scope_scale: &mut f32) -> Vec<GuiDraw> {
+    camera_overlays_asked(w, h, i, scope_scale, &mut |_, _, alpha| Some(alpha))
+}
+
+/// [`camera_overlays`], asking `ask` about each overlay. The spyglass is left to whoever draws
+/// it on the HUD, and the nausea swirl is not asked about.
+pub fn camera_overlays_asked(
+    w: i32,
+    h: i32,
+    i: &CameraOverlays,
+    scope_scale: &mut f32,
+    ask: &mut AskCameraOverlay<'_>,
+) -> Vec<GuiDraw> {
     let mut out = Vec::new();
-    if let Some((brightness, warning)) = i.vignette {
-        out.push(vignette(w, h, brightness, warning));
+    if let Some((brightness, warning)) = i.vignette
+        && let Some(alpha) =
+            camera_overlay_alpha(ask, CameraOverlay::Vignette, "misc/vignette", 1.0)
+    {
+        let mut draw = vignette(w, h, brightness, warning);
+        // The vignette darkens by texture × colour, so its colour fades it, not its alpha.
+        if alpha < 1.0
+            && let GuiDraw::Blit { color, .. } = &mut draw
+        {
+            *color = multiply(*color, color_from_float(1.0, alpha, alpha, alpha));
+        }
+        out.push(draw);
     }
     if i.first_person {
         if i.scoping {
             out.extend(spyglass(w, h, *scope_scale));
         } else {
             for texture in &i.equipment {
-                out.push(screen_blit(
-                    w,
-                    h,
-                    texture.clone(),
-                    Blend::Textured,
-                    crate::hud_layout::WHITE,
-                ));
+                if let Some(alpha) =
+                    camera_overlay_alpha(ask, CameraOverlay::Equipment, texture, 1.0)
+                {
+                    out.push(screen_blit(
+                        w,
+                        h,
+                        texture.clone(),
+                        Blend::Textured,
+                        white(alpha),
+                    ));
+                }
             }
         }
     }
-    if i.ticks_frozen > 0 {
+    if i.ticks_frozen > 0
+        && let Some(alpha) = camera_overlay_alpha(
+            ask,
+            CameraOverlay::PowderSnow,
+            "misc/powder_snow_outline",
+            i.percent_frozen,
+        )
+    {
         out.push(screen_blit(
             w,
             h,
             "misc/powder_snow_outline",
             Blend::Textured,
-            white(i.percent_frozen),
+            white(alpha),
         ));
     }
     let portal = i.portal[0] + i.partial * (i.portal[1] - i.portal[0]);
     if portal > 0.0 {
-        out.push(portal_overlay(w, h, portal, &i.portal_sprite));
+        if let Some(alpha) = camera_overlay_alpha(
+            ask,
+            CameraOverlay::Portal,
+            &i.portal_sprite,
+            portal_alpha(portal),
+        ) {
+            out.push(portal_blit(w, h, alpha, &i.portal_sprite));
+        }
     } else if i.nausea > 0.0 && i.screen_effect_scale < 1.0 {
         out.extend(confusion_overlay(
             w,

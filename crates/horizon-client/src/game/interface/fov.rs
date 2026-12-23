@@ -423,8 +423,20 @@ impl Game<'_> {
         if !self.advance_spyglass() {
             return;
         }
-        let draws =
-            hud_overlays::spyglass(batch.width as i32, batch.height as i32, self.scope_scale);
+        let Some(alpha) = hud_overlays::camera_overlay_alpha(
+            &mut |overlay, texture, alpha| self.ask_camera_overlay(overlay, texture, alpha),
+            mod_api::CameraOverlay::Spyglass,
+            "misc/spyglass_scope",
+            1.0,
+        ) else {
+            return;
+        };
+        let draws = hud_overlays::faded_spyglass(
+            batch.width as i32,
+            batch.height as i32,
+            self.scope_scale,
+            alpha,
+        );
         hud_layout::paint(batch, &self.gui.atlas, &draws);
     }
 }

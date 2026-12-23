@@ -83,7 +83,7 @@ impl Game<'_> {
 
     /// Whether the HUD may be held over: playing in a world with nothing in front of it, no
     /// capture taking its frames, and no mod drawing into it each frame.
-    fn hud_reusable(&self) -> bool {
+    pub(in crate::game) fn hud_reusable(&self) -> bool {
         use mod_api::{__private::listened, HookId};
         self.screen == Screen::Playing
             && self.title.is_none()
@@ -101,6 +101,8 @@ impl Game<'_> {
             && self.screenshot_sequence.is_none()
             && self.export.is_none()
             && !horizon_client::gui_layers::order().has_mod_layers()
+            // `camera_overlay_pre` is asked about the spyglass every frame it is drawn.
+            && !(listened(HookId::CameraOverlayPre) && self.scoping())
             && ![
                 HookId::GuiLayerPre,
                 HookId::GuiLayerDraw,

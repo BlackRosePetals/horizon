@@ -1,0 +1,3 @@
+ids = ["hook:camera_overlay_pre", "type:CameraOverlayPreEvent", "type:CameraOverlay"]
+why = "Adds a client hook asked before each camera overlay (Hud.extractCameraOverlays: the vignette, a worn item's camera_overlay such as the carved pumpkin's blur, the powder snow frost, the nether portal and the spyglass scope) is drawn (#26981). A mod can fade it or leave it out; these are not HUD layers, so gui_layer_pre was never asked about them."
+migrate = "Additive. Register camera_overlay_pre(overlay, texture, alpha, canceled) and change alpha or cancel. With no listener nothing changes."

@@ -237,6 +237,14 @@ events in single player (the integrated server sends them like any server) and o
 events (the end portal opening) and block events (a chest lid's open count) are not covered. NeoForge has no
 counterpart.
 
+## Fading or hiding the camera overlays
+
+`camera_overlay_pre` is asked before each overlay `Hud.extractCameraOverlays` draws: `Vignette`, `Equipment` (a worn
+item's `camera_overlay`, such as the carved pumpkin's blur), `PowderSnow`, `Portal` and `Spyglass`. `texture` says what
+it draws. Change `alpha` (0 to 1) to fade it, or cancel the hook to leave it out. To draw your own in its place, use a
+HUD layer registered below `minecraft:crosshair`. The block, water and fire overlays are
+`extract_block_screen_effect`'s, and the nausea swirl is not asked about.
+
 ## Pausing and stopping sounds by source
 
 `ClientHost::sound_source_pause(source, paused)` pauses every sound of one `SoundSource` (`true`) or resumes them (`false`), for example to pause the game's music while a mod's own player runs:
