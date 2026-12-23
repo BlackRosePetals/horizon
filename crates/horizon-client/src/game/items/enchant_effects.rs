@@ -830,8 +830,7 @@ impl Game<'_> {
                 .map(|m| canonical_entity_id(&m.kind.id).into_owned())
                 .or_else(|| {
                     self.dragon
-                        .as_ref()
-                        .filter(|d| d.id == id)
+                        .get(id)
                         .map(|_| "minecraft:ender_dragon".to_owned())
                 })
                 // An owner that no longer resolves: the direct entity is
@@ -1876,8 +1875,7 @@ impl Game<'_> {
                 .map(|m| m.kind.id.clone())
                 .or_else(|| {
                     self.dragon
-                        .as_ref()
-                        .filter(|d| d.id == id)
+                        .get(id)
                         .map(|_| "minecraft:ender_dragon".to_owned())
                 }),
             None => None,

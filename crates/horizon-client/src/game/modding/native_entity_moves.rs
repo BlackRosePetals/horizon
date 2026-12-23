@@ -712,7 +712,7 @@ impl Game<'_> {
         match t {
             Target::Mob(id) => Some(self.mobs.iter().find(|m| m.id == id)?.head_yaw),
             Target::Stand(id) => Some(self.armor_stands.iter().find(|a| a.id == id)?.head_yaw),
-            Target::Dragon(id) => Some(self.dragon.as_ref().filter(|d| d.id == id)?.head_yaw),
+            Target::Dragon(id) => Some(self.dragon.get(id)?.head_yaw),
             _ => Some(0.0),
         }
     }
@@ -727,7 +727,7 @@ impl Game<'_> {
         match t {
             Target::Mob(id) => Some(self.mobs.iter().find(|m| m.id == id)?.body_yaw),
             Target::Stand(id) => Some(self.armor_stands.iter().find(|a| a.id == id)?.body_yaw),
-            Target::Dragon(id) => Some(self.dragon.as_ref().filter(|d| d.id == id)?.body_yaw),
+            Target::Dragon(id) => Some(self.dragon.get(id)?.body_yaw),
             _ => None,
         }
     }
@@ -769,7 +769,7 @@ impl Game<'_> {
                 true
             }
             Some(Target::Dragon(id)) => {
-                let Some(dragon) = self.dragon.as_mut().filter(|d| d.id == id) else {
+                let Some(dragon) = self.dragon.get_mut(id) else {
                     return false;
                 };
                 dragon.head_yaw = yaw;
@@ -825,7 +825,7 @@ impl Game<'_> {
                 Ok(true)
             }
             Some(Target::Dragon(id)) => {
-                let Some(dragon) = self.dragon.as_mut().filter(|d| d.id == id) else {
+                let Some(dragon) = self.dragon.get_mut(id) else {
                     return Ok(false);
                 };
                 dragon.body_yaw = yaw;

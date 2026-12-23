@@ -263,7 +263,7 @@ impl Game<'_> {
         for c in self.crystals.iter().filter(|c| c.id != 0) {
             offer(c.id, self.client_crystal_bounds(c));
         }
-        if let Some(d) = self.dragon.as_ref().filter(|d| d.alive() && d.id != 0) {
+        for d in self.dragon.iter().filter(|d| d.alive() && d.id != 0) {
             for i in 0..8 {
                 offer(d.id + 1 + i as u32, d.part_geometry(i).1);
             }

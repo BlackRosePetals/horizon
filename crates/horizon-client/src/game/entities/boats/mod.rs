@@ -1395,8 +1395,10 @@ impl Game<'_> {
         // present, dying included; `special_targets` keeps Horizon's
         // alive-gated crosshair model, so a dying dragon's parts join the
         // guard here.
-        if let Some(d) = self.dragon.as_ref()
-            && d.part_boxes().iter().any(|b| b.contains(eye))
+        if self
+            .dragon
+            .iter()
+            .any(|d| d.part_boxes().iter().any(|b| b.contains(eye)))
         {
             return true;
         }

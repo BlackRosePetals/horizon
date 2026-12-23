@@ -46,7 +46,7 @@ impl Game<'_> {
         });
         let dragon = self
             .dragon
-            .as_ref()
+            .get(id as u32)
             .map(|d| (d.id as i32, [d.position.x, d.position.y, d.position.z]));
         let mut state = entity_sound_state(id, player, mob, &r.entities, dragon)?;
         // Mob states already use the live position. In particular,

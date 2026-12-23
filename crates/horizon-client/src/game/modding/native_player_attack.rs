@@ -241,7 +241,7 @@ impl Game<'_> {
             .mobs
             .iter()
             .position(|m| m.id as i32 == id && !m.removed && m.alive())
-            .filter(|_| self.dragon.as_ref().is_none_or(|d| d.id as i32 != id))
+            .filter(|_| self.dragon.get(id as u32).is_none())
         {
             if self.riding == Some(self.mobs[index].id) {
                 return Ok(false);
@@ -275,10 +275,17 @@ impl Game<'_> {
         if let Some(i) = self.crystals.iter().position(|p| p.id == id) {
             return Ok(self.strike_dragon(super::dragon::CRYSTAL_IDS + i as u32));
         }
-        if let Some(d) = self.dragon.as_ref().filter(|d| d.alive() && d.id != 0)
-            && (d.id + 1..=d.id + 8).contains(&id)
+        if let Some((index, d)) = self
+            .dragon
+            .iter()
+            .enumerate()
+            .find(|(_, d)| d.alive() && d.id != 0 && (d.id + 1..=d.id + 8).contains(&id))
         {
-            return Ok(self.strike_dragon(super::dragon::SPECIAL + (id - d.id - 1)));
+            return Ok(self.strike_dragon(if index == 0 {
+                super::dragon::SPECIAL + (id - d.id - 1)
+            } else {
+                id
+            }));
         }
         Err(AttackRefused::Unsupported)
     }

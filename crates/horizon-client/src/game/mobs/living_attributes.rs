@@ -225,9 +225,10 @@ impl Game<'_> {
             );
             warn_failed(a.id, "minecraft:armor_stand", changed);
         }
-        if let Some(d) = self.dragon.as_mut()
-            && !(d.equipment.is_empty() && !d.live.has_worn())
-        {
+        for d in self.dragon.iter_mut() {
+            if d.equipment.is_empty() && !d.live.has_worn() {
+                continue;
+            }
             let changed = d.live.collect_equipment_changes(
                 &catalog,
                 "minecraft:ender_dragon",

@@ -214,7 +214,7 @@ fn hidden_player_is_untargetable_by_mobs_and_hostile_triggers() {
         nearest_player: None,
         others: &[],
         live_mobs: None,
-        dragon: None,
+        dragons: Vec::new(),
         armor_stands: &[],
         leash_boats: &[],
         who_lookup: None,

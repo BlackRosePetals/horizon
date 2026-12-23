@@ -80,8 +80,7 @@ impl Game<'_> {
                 .is_some_and(|a| a.health > 0.0),
             Target::Dragon(id) => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
+                .get(id)
                 .is_some_and(|d| d.alive()),
             Target::Item(_)
             | Target::Orb(_)
@@ -198,8 +197,7 @@ impl Game<'_> {
                 .map(|c| [c.position.x, c.position.y, c.position.z]),
             Target::Dragon(id) => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
+                .get(id)
                 .map(|d| [d.position.x, d.position.y, d.position.z]),
             Target::Cushion(id) => self
                 .cushions
@@ -297,8 +295,7 @@ impl Game<'_> {
                 .map(|c| [c.previous.x, c.previous.y, c.previous.z]),
             Target::Dragon(id) => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
+                .get(id)
                 .map(|d| [d.previous.x, d.previous.y, d.previous.z]),
             Target::DragonPart(id) => self.resident_dragon_part(id).map(|(d, i)| {
                 let p = d.parts[i].1;

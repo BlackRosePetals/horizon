@@ -1454,7 +1454,7 @@ impl Game<'_> {
         }
         // The dragon: 16 by 8, a living entity; its parts follow
         // (`EnderDragon.getSubEntities`, in `showHitboxes`' own order).
-        if let Some(d) = self.dragon.as_ref() {
+        for d in self.dragon.iter() {
             let (size, eye) = copy_dims(d.id, [16.0, 8.0, 6.8]);
             hitbox!(
                 d.id,
@@ -1465,7 +1465,7 @@ impl Game<'_> {
                 (0.0, d.yaw),
             );
         }
-        if let Some(d) = self.dragon.as_ref().filter(|d| d.alive()) {
+        for d in self.dragon.iter().filter(|d| d.alive()) {
             for (index, bounds) in d.part_boxes_at(alpha).into_iter().enumerate() {
                 let (min, max) = (bounds.min_position(), bounds.max_position());
                 emit(

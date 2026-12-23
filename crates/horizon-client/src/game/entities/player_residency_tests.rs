@@ -502,7 +502,13 @@ fn dragon_part_registrations_retire_on_replacement_command_and_chunk_unload() {
             // Keeping the maps and snapshot alive must not keep registrations alive.
             let maps = game.entity_attachments.clone();
             match operation {
-                0 => game.spawn_remote_dragon(840, [1.0, 80.0, 1.0], 0.0),
+                0 => {
+                    // Sent again under its own id; another id is another dragon.
+                    game.spawn_remote_dragon(420, [1.0, 80.0, 1.0], 0.0);
+                    assert!(index.lock().unwrap().snapshot(&key).is_empty());
+                    game.dragon.discard();
+                    game.spawn_remote_dragon(840, [1.0, 80.0, 1.0], 0.0);
+                }
                 1 => {
                     game.kill_target(Target::Dragon(420));
                 }

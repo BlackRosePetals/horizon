@@ -59,7 +59,7 @@ impl Game<'_> {
                 self.spawn_orbs([p.x, p.y, p.z], (xp as f32 * 0.2) as u32);
             }
             let (id, at) = self.dragon.as_ref().map_or((0, p), |d| (d.id, d.position));
-            self.discard_resident_dragon();
+            self.remove_resident_dragon(id);
             if fight {
                 self.dragon_killed();
             } else if self.dimension_type().has_ender_dragon_fight && !self.fight.killed {

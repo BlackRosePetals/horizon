@@ -263,12 +263,9 @@ pub(in crate::game) fn hand_operated(data: &horizon_world::level::data::BlockDat
 impl Game<'_> {
     /// `Player.itemAttackInteraction` applies trigger-only held-item effects
     /// after an EnderDragonPart is successfully hit.
-    pub(super) fn post_attack_dragon_burst(&mut self) {
+    pub(super) fn post_attack_dragon_burst(&mut self, dragon_id: u32) {
         if let Some(held) = self.held().cloned() {
-            let origin = self
-                .dragon
-                .as_ref()
-                .map(|d| [d.position.x, d.position.y, d.position.z]);
+            let origin = self.dragon.get(dragon_id).map(|d| [d.position.x, d.position.y, d.position.z]);
             self.post_attack_bursts(
                 &held,
                 "minecraft:ender_dragon",
@@ -283,6 +280,17 @@ impl Game<'_> {
     /// as Wind Burst. The dragon is not in the normal entity lists, but its
     /// body still receives the blast impulse (without taking damage).
     pub(super) fn wind_burst_knockback(
+        &mut self,
+        center: [f64; 3],
+        radius: f32,
+        multiplier: f32,
+        blocks: &[[i32; 3]],
+    ) {
+        self.each_dragon(None, |game, _| {
+            game.wind_burst_dragon(center, radius, multiplier, blocks)
+        });
+    }
+    fn wind_burst_dragon(
         &mut self,
         center: [f64; 3],
         radius: f32,
@@ -478,16 +486,14 @@ impl Game<'_> {
             }
             // An ender dragon part takes the point of damage too; a crystal is
             // not hit (`AbstractWindCharge.canHitEntity`).
-            Who::Mob(id) if id >= super::dragon::SPECIAL => {
-                if id < super::dragon::SPECIAL + 8 {
-                    self.hit_special(
-                        id,
-                        1.0,
-                        p.owner == Some(Who::Player),
-                        horizon_client::mobs::DamageKind::WindCharge,
-                        Some(p),
-                    );
-                }
+            Who::Mob(id) if self.hit_dragon_part(id).is_some() => {
+                self.hit_special(
+                    id,
+                    1.0,
+                    p.owner == Some(Who::Player),
+                    horizon_client::mobs::DamageKind::WindCharge,
+                    Some(p),
+                );
             }
             // A boat or a minecart (`VehicleEntity.hurtServer`): the point of
             // damage shakes it, and the fifth one in a row breaks it.

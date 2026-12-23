@@ -255,8 +255,8 @@ impl Game<'_> {
                 e.position = Some([stand.position.x, stand.position.y, stand.position.z]);
                 Some(e)
             }
-            Target::Dragon(_) => {
-                let dragon = self.dragon.as_ref()?;
+            Target::Dragon(id) => {
+                let dragon = self.dragon.get(id)?;
                 let mut e = LootEntity::new("minecraft:ender_dragon");
                 e.position = Some([dragon.position.x, dragon.position.y, dragon.position.z]);
                 Some(e)

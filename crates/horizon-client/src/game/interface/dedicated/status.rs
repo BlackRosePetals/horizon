@@ -271,7 +271,7 @@ impl Game<'_> {
             + self.others.len()
             + self.bolts.len()
             + self.fangs.list.len()
-            + usize::from(self.dragon.as_ref().is_some())
+            + self.dragon.iter().count()
             + self.resident_entities.knots.len()
             + self.resident_entities.general.rows.len()
     }

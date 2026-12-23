@@ -947,8 +947,7 @@ impl Game<'_> {
             return Some(kind.clone());
         }
         self.dragon
-            .as_ref()
-            .filter(|d| d.id == id)
+            .get(id)
             .map(|_| "minecraft:ender_dragon".into())
     }
 

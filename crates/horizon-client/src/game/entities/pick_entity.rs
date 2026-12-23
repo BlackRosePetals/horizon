@@ -444,7 +444,7 @@ impl Game<'_> {
         {
             // LeashFenceKnotEntity.getPickResult: Items.LEAD.
             "minecraft:lead".to_owned()
-        } else if self.dragon.as_ref().is_some_and(|d| d.id == id)
+        } else if self.dragon.get(id).is_some()
             || self.level_dragon_part(id).is_some()
         {
             // EnderDragon extends Mob; EnderDragonPart.getPickResult delegates to parentMob.

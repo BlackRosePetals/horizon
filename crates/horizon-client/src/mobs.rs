@@ -4026,8 +4026,8 @@ pub struct MobWorld<'a> {
     pub passenger_objects: &'a [Seen],
     /// Disjoint live mob state, available only while an actor is ticked.
     pub live_mobs: Option<&'a dyn LiveMobs>,
-    /// The separately simulated dragon, visible to revenge and melee goals.
-    pub dragon: Option<(u32, TargetInfo)>,
+    /// The separately simulated living dragons, visible to revenge and melee goals.
+    pub dragons: Vec<(u32, TargetInfo)>,
     /// The level's armor stands a living-entity search can pick
     /// (`ArmorStand.canBeSeenByAnyone`: neither invisible nor a marker), by
     /// id, for the goals that choose any `LivingEntity` (a goat's ram). Empty

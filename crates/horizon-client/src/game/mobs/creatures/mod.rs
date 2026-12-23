@@ -6806,7 +6806,7 @@ impl Game<'_> {
         if let Hit::Entity {
             who: Who::Mob(id), ..
         } = hit
-            && id >= super::dragon::SPECIAL
+            && (self.hit_dragon_part(id).is_some() || id >= super::dragon::CRYSTAL_IDS)
             && !matches!(
                 p.kind,
                 ProjectileKind::WitherSkull { .. } | ProjectileKind::DragonFireball

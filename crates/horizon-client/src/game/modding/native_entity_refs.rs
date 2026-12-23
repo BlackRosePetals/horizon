@@ -1425,8 +1425,7 @@ impl Game<'_> {
                 .map(|a| a.health > 0.0),
             Target::Dragon(id) => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
+                .get(id)
                 .map(|d| d.alive()),
             // A part is an entity for as long as its parent is, and the walk
             // never finds it, so the fallback below would call a dead

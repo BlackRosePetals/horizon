@@ -124,7 +124,7 @@ impl Game<'_> {
                 }
             }
             Target::Dragon(id) => {
-                let dragon = self.dragon.as_ref().filter(|d| d.id == id)?;
+                let dragon = self.dragon.get(id)?;
                 // The client keeps no equipment for the dragon.
                 self.snapshot_health(
                     &mut snapshot,

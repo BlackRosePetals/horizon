@@ -103,6 +103,9 @@ horizon_client::game::native_entity_refs::dragon_parts_table::DragonSlot::replac
 horizon_client::game::native_entity_refs::dragon_parts_table::DragonSlot::retire_extracted  #16831
 horizon_client::game::native_entity_refs::dragon_parts_table::DragonSlot::slot  #16831
 horizon_client::game::native_entity_refs::dragon_parts_table::DragonSlot::table  #16831
+horizon_client::game::dragon::residency::Game<'_>::discard_resident_dragon  #16831
+horizon_client::game::dragon::residency::Game<'_>::replace_resident_dragon  #16831
+horizon_client::game::dragon::Game<'_>::dragon_target  kind=method  #16831
 horizon_client::game::tnt::Game<'_>::prime_tnt_event_checked  #21954
 horizon_client::entry::horizon_look  #15407
 horizon_client_render::sprites::Sprites::decode_file  kind=method  #20091

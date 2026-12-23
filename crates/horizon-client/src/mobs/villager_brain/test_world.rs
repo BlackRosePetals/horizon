@@ -395,7 +395,7 @@ impl Fixture {
             nearest_player: None,
             others,
             live_mobs: None,
-            dragon: None,
+            dragons: Vec::new(),
             armor_stands: &[],
             leash_boats: &[],
             who_lookup: None,

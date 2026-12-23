@@ -1022,8 +1022,19 @@ impl Game<'_> {
         // A dragon or its fireball can leave a cloud in any dimension,
         // even one without an EnderDragonFight.
         self.tick_breath();
-        if let Some((id, from, to)) = self.dragon.as_ref().map(|d| (d.id, d.previous, d.position)) {
-            self.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+        let dragon_steps: Vec<_> = self
+            .dragon
+            .iter()
+            .map(|dragon| {
+                (
+                    dragon.id,
+                    [dragon.previous.x, dragon.previous.y, dragon.previous.z],
+                    [dragon.position.x, dragon.position.y, dragon.position.z],
+                )
+            })
+            .collect();
+        for (id, from, to) in dragon_steps {
+            self.entity_section_step(id, from, to);
         }
         // The spikes' crystals (placed above) join before they light a fire:
         // a mod that cancels one keeps its fire out too.

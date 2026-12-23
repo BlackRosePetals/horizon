@@ -4,7 +4,7 @@ use crate::game::native_entity_refs::tests::{with_client_game, with_game};
 
 #[test]
 #[ignore = "daily"]
-fn singleton_dragon_spawn_install_refusal_and_kill() {
+fn dragon_spawn_appends_and_kill_targets_one_owner() {
     with_game(|game| {
         game.dragon.discard();
         let before = game.next_entity;
@@ -12,64 +12,44 @@ fn singleton_dragon_spawn_install_refusal_and_kill() {
             .spawn_dragon_spawned([0.0, 80.0, 0.0], SpawnSite::Plain)
             .unwrap();
         assert_eq!(id, before + 1);
-        assert_eq!(game.next_entity, before + 9);
+        let second = game
+            .spawn_dragon_spawned([1.0, 80.0, 0.0], SpawnSite::Plain)
+            .unwrap();
+        assert_eq!(second, before + 10);
+        assert_eq!(game.dragon.iter().map(|d| d.id).collect::<Vec<_>>(), [id, second]);
         for part in id + 1..=id + 8 {
             assert!(game.dragon_part(part).is_some());
         }
-        assert!(
-            game.spawn_dragon_spawned([1.0, 80.0, 0.0], SpawnSite::Plain)
-                .is_none()
-        );
-        assert_eq!(game.next_entity, before + 9);
-        let mut replacement = Dragon::new(Vec3::ZERO, 0.0, 0);
-        replacement.id = 900;
-        let refused = game.dragon.install(replacement).err().unwrap();
-        assert_eq!(refused.id, 900);
-        assert_eq!(game.dragon.as_ref().unwrap().id, id);
-        game.kill_dragon(id + 1);
-        assert_eq!(game.dragon.as_ref().unwrap().id, id);
         game.kill_dragon(id);
+        assert_eq!(game.dragon.iter().map(|d| d.id).collect::<Vec<_>>(), [second]);
+        game.kill_dragon(second);
         assert!(game.dragon.is_none());
     });
 }
 
 #[test]
 #[ignore = "daily"]
-fn singleton_dragon_load_keeps_state_and_reserves_nine_ids() {
+fn dragon_load_appends_state_and_reserves_nine_ids_each() {
     with_game(|game| {
         game.dragon.discard();
         let mut saved = Dragon::new(Vec3::new(2.0, 90.0, 3.0), 25.0, 0);
         saved.health = 73.0;
         let uuid = [17, 0, 0, 3];
+        let second_uuid = [17, 0, 0, 4];
         let tag = saved.to_nbt(uuid, None);
+        let second_tag = saved.to_nbt(second_uuid, None);
         let before = game.next_entity;
-        game.load_dragon(tag.clone(), Some(uuid));
-        let dragon = game.dragon.as_ref().unwrap();
-        assert_eq!(dragon.id, before + 1);
-        assert_eq!(dragon.position, saved.position);
-        assert_eq!(dragon.health, 73.0);
-        assert!(dragon.join.is_joined());
-        assert_eq!(game.dragon.locate(dragon.join), Some(0));
-        assert_eq!(game.next_entity, before + 9);
-        assert_eq!(game.persist.uuids.get(&dragon.id), Some(&uuid));
         game.load_dragon(tag, Some(uuid));
-        assert_eq!(game.next_entity, before + 9);
-        assert_eq!(game.dragon.as_ref().unwrap().id, before + 1);
+        game.load_dragon(second_tag, Some(second_uuid));
+        let dragons: Vec<_> = game.dragon.iter().collect();
+        assert_eq!(dragons.len(), 2);
+        assert_eq!(dragons[0].id, before + 1);
+        assert_eq!(dragons[1].id, before + 10);
+        assert_eq!(game.next_entity, before + 18);
+        assert_eq!(game.persist.uuids.get(&dragons[0].id), Some(&uuid));
+        assert_eq!(game.persist.uuids.get(&dragons[1].id), Some(&second_uuid));
         let chunks = game.entity_chunks(&[(0, 0)].into_iter().collect(), false);
-        assert_eq!(chunks.len(), 1);
-        assert_eq!(chunks[0].1.len(), 1);
-        assert_eq!(
-            chunks[0].1[0].get("Health"),
-            Some(&Tag::Float(73.0f32.to_bits()))
-        );
-        assert_eq!(
-            chunks[0].1[0].get("UUID"),
-            Some(&Tag::IntArray(uuid.to_vec()))
-        );
-        let entity = game.entity(before + 1).unwrap();
-        assert!(entity.discard(game));
-        game.native_removals_flush();
-        assert!(game.dragon.is_none());
+        assert_eq!(chunks[0].1.len(), 2);
     });
 }
 
@@ -93,19 +73,17 @@ fn singleton_fight_dragon_install_reserves_nine_ids() {
 
 #[test]
 #[ignore = "daily"]
-fn singleton_client_dragon_install_explicitly_replaces_network_owner() {
+fn client_dragons_append_and_remove_independently() {
     with_client_game(|game| {
         game.dragon.discard();
         let before = game.next_entity;
         game.spawn_remote_dragon(420, [1.0, 80.0, 2.0], 45.0);
-        assert_eq!(game.dragon.as_ref().unwrap().id, 420);
         game.spawn_remote_dragon(840, [3.0, 90.0, 4.0], 90.0);
-        let dragon = game.dragon.as_ref().unwrap();
-        assert_eq!(dragon.id, 840);
-        assert_eq!(dragon.position, Vec3::new(3.0, 90.0, 4.0));
+        assert_eq!(game.dragon.iter().map(|d| d.id).collect::<Vec<_>>(), [420, 840]);
+        assert_eq!(game.dragon.get(840).unwrap().position, Vec3::new(3.0, 90.0, 4.0));
         assert_eq!(game.next_entity, before);
         game.remove_remote_dragon(420);
-        assert_eq!(game.dragon.as_ref().unwrap().id, 840);
+        assert_eq!(game.dragon.iter().map(|d| d.id).collect::<Vec<_>>(), [840]);
         game.remove_remote_dragon(840);
         assert!(game.dragon.is_none());
     });

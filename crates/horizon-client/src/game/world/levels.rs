@@ -114,7 +114,7 @@ macro_rules! entity_count_view {
                 // Multipart hitboxes are not independently admitted world entities.
                 (
                     "minecraft:ender_dragon",
-                    usize::from($level.dragon.as_ref().is_some()),
+                    $level.dragon.iter().count(),
                 ),
             ],
             mobs: &$level.mobs,
@@ -917,7 +917,7 @@ impl Levels {
                 + l.others.len()
                 + l.bolts.len()
                 + l.fangs.list.len()
-                + usize::from(l.dragon.as_ref().is_some())
+                + l.dragon.iter().count()
                 + l.knots.len(),
         )
     }

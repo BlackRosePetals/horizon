@@ -748,6 +748,7 @@ impl Game<'_> {
                         player_selection: tick_selection,
                         teams: std::sync::Arc::clone(&base.teams),
                         section_writer: None,
+                        dragons: base.dragons.clone(),
                         ..base
                     };
                     w.section_writer = live_section_observer.clone();

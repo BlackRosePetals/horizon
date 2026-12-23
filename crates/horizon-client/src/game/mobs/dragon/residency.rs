@@ -35,31 +35,28 @@ impl horizon_mod_runtime::attachments::HasAttachmentLifetime for Dragon {
 }
 
 impl Game<'_> {
-    /// Install a replacement only after retiring the previous parts' sidecars.
-    pub(in crate::game) fn replace_resident_dragon(&mut self, dragon: Dragon) {
-        self.discard_resident_dragon();
-        self.dragon.replace(dragon);
+    /// Forget sidecar data for one dragon before its id can be reused.
+    pub(in crate::game) fn forget_resident_dragon(&mut self, id: u32) {
+        if id == 0 {
+            return;
+        }
+        for offset in 1..=8 {
+            if let Some(part) = id.checked_add(offset) {
+                self.forget_entity(part);
+            }
+        }
+        // The parent's own sidecars go with it too, its `noPhysics` write
+        // included; the parts above are its separate entity ids.
+        self.forget_entity(id);
     }
 
-    /// Physical retirement must forget sidecar data before IDs can be reused,
-    /// not merely unregister the attachment index when the parts are dropped.
-    pub(in crate::game) fn discard_resident_dragon(&mut self) {
-        if let Some(id) = self
-            .dragon
-            .as_ref()
-            .map(|dragon| dragon.id)
-            .filter(|id| *id != 0)
-        {
-            for offset in 1..=8 {
-                if let Some(part) = id.checked_add(offset) {
-                    self.forget_entity(part);
-                }
-            }
-            // The parent's own sidecars go with it too, its `noPhysics` write
-            // included; the parts above are its separate entity ids.
-            self.forget_entity(id);
-        }
-        self.dragon.discard();
+    /// Remove one dragon and its sidecars, leaving all other dragons in place.
+    pub(in crate::game) fn remove_resident_dragon(&mut self, id: u32) -> bool {
+        let Some(dragon) = self.dragon.remove(id) else {
+            return false;
+        };
+        self.forget_resident_dragon(dragon.id);
+        true
     }
 
     /// The dragon the level holds and the index (`getSubEntities` order) of
@@ -80,7 +77,7 @@ impl Game<'_> {
         let Source::DragonPart(offset) = location.source else {
             return None;
         };
-        Some((self.dragon.as_ref()?, usize::from(offset)))
+        Some((self.dragon.get_join(location.join)?, usize::from(offset)))
     }
 
     pub(super) fn assign_resident_crystal_ids(&mut self) {
@@ -98,10 +95,10 @@ impl Game<'_> {
     /// (`EnderDragonPart`s follow the dragon's id).
     pub(in crate::game) fn tracked_special_box(&self, id: i32) -> Option<Aabb> {
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
-        if let Some(d) = self.dragon.as_ref().filter(|d| d.alive() && d.id != 0)
-            && (d.id + 1..=d.id + 8).contains(&id)
+        if let Some((dragon, part)) = self.resident_dragon_part(id)
+            && dragon.alive()
         {
-            return Some(d.part_box((id - d.id - 1) as usize));
+            return Some(dragon.part_box(part));
         }
         let i = self.crystals.iter().position(|c| c.id == id)?;
         self.special_targets()

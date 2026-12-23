@@ -49,16 +49,16 @@ impl Game<'_> {
         true
     }
 
-    /// The dragon's fight: Horizon keeps the End's fight only, so it is the
-    /// fight of a dragon in the level in place when that is the End.
+    /// `EnderDragon.getDragonFight`: only the End fight's own dragon has one.
     fn native_dragon_fight(&self, dragon: DragonRef) -> Option<&Fight> {
-        self.native_dragon(dragon.entity())?;
-        (self.dim == Dim::End && self.fight.loaded).then_some(&self.fight)
+        let id = self.native_dragon(dragon.entity())?.id;
+        (self.dim == Dim::End && self.fight.loaded && self.fight_dragon_id() == Some(id))
+            .then_some(&self.fight)
     }
 
     /// `EnderDragonFight.aliveCrystals`: the crystals the last scan found
     /// (every 100 ticks). None for a stale handle, a client, or a dragon
-    /// outside the End or whose fight is not loaded.
+    /// that is not the End fight's own or whose fight is not loaded.
     pub(super) fn dragon_alive_crystals(&self, dragon: DragonRef) -> Option<i32> {
         Some(self.native_dragon_fight(dragon)?.alive_crystals)
     }
@@ -307,10 +307,10 @@ mod tests {
             assert_eq!(mob.is_aggressive(game), Some(false));
             assert!(mob.set_aggressive(game, true));
             assert_eq!(mob.is_aggressive(game), Some(true));
-            let state = game.lan_dragon_state().unwrap();
+            let state = game.lan_dragon_states(0).next().unwrap();
             assert!(state.meta.contains(&(15, serializer::BYTE, Value::Byte(4))));
             assert!(mob.set_aggressive(game, false));
-            let state = game.lan_dragon_state().unwrap();
+            let state = game.lan_dragon_states(0).next().unwrap();
             assert!(state.meta.iter().all(|m| m.0 != 15));
             assert_eq!(mob.persistence_required(game), Some(false));
             assert!(mob.set_persistence_required(game));
@@ -401,7 +401,7 @@ mod tests {
                 assert_eq!(DragonPhase::from_id(i as i32), Some(phase));
                 assert!(dragon.set_phase(game, phase));
                 assert_eq!(dragon.phase(game), Some(phase));
-                let state = game.lan_dragon_state().unwrap();
+                let state = game.lan_dragon_states(0).next().unwrap();
                 let synced = state.meta.iter().find(|m| m.0 == 16);
                 if phase == DragonPhase::Hover {
                     assert_eq!(synced, None);
@@ -432,6 +432,9 @@ mod tests {
             // This fixture relocates the level in place rather than loading
             // another one. Rebind its owners to the new dimension as well.
             game.reset_entity_residency();
+            game.fight.dragon_uuid = Some([1, 2, 3, 4]);
+            assert_eq!(dragon.alive_crystals(game), None, "not the fight's own");
+            game.fight.dragon_uuid = Some(game.uuid_for(15));
             assert_eq!(dragon.alive_crystals(game), Some(3));
             assert_eq!(dragon.previously_killed(game), Some(true));
 

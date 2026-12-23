@@ -359,7 +359,7 @@ impl Game<'_> {
                 })
             }
             Target::Dragon(id) => {
-                let _ = self.dragon.as_ref().filter(|d| d.id == id)?;
+                let _ = self.dragon.get(id)?;
                 Some(EntityBaseRead {
                     state: self.read_raw_base(id),
                     fire_immune: true,
@@ -764,7 +764,7 @@ impl Game<'_> {
                 true
             }
             Target::Dragon(id) => {
-                if !self.dragon.as_ref().is_some_and(|d| d.id == id) {
+                if self.dragon.get(id).is_none() {
                     return false;
                 }
                 let before = self.read_raw_base(id);

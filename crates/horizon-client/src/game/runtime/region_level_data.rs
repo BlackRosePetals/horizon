@@ -10,7 +10,8 @@
 //! - **the End's dragon fight** belongs to the game that owns the island's centre, kept whole ([`FIGHT_ANCHOR`]
 //!   chunks, the 192 blocks `EnderDragonFight.validPlayer` reaches) while the dragon lives or a respawn runs. The
 //!   region that owns it ticks the fight, the dragon, its crystals and breath on its own thread; every other game of
-//!   the End holds a fight marked as elsewhere, which neither ticks nor writes;
+//!   the End holds a fight marked as elsewhere, which neither ticks nor writes. Any other dragon goes with the
+//!   ground it stands in, as every entity does;
 //! - **the raids file** (`raids.dat`) is written by whichever game saves its raids, from every game's last copy
 //!   under one lock, so no save drops a raid another region holds.
 //!
@@ -296,31 +297,33 @@ impl Game<'_> {
 
     /// The fight and its dragon out of this game, which then holds a fight marked as elsewhere.
     pub(super) fn take_fight_out(&mut self) -> FightMove {
-        use horizon_client::join_seq::Joined as _;
-
+        let own = self.fight.dragon_uuid;
         let fight = std::mem::replace(&mut self.fight, super::dragon::Fight::elsewhere());
-        let dragon = self.dragon.extract();
+        let uuids = &self.persist.uuids;
+        let dragon = self
+            .dragon
+            .extract_if(|d| own.is_some() && uuids.get(&d.id).copied() == own)
+            .pop();
         let mut memory = Vec::new();
-        if let Some(d) = &dragon {
-            self.dragon.retire_extracted(d.id, d.join_seq());
-            if d.id != 0 {
-                for id in d.id..=d.id.saturating_add(8) {
-                    let live = self
-                        .persist
-                        .live
-                        .binary_search_by_key(&id, |entry| entry.0)
-                        .ok()
-                        .map(|i| self.persist.live.remove(i).1);
-                    memory.push((
-                        id,
-                        DragonMemory {
-                            uuid: self.persist.uuids.remove(&id),
-                            raw: self.persist.raw.remove(&id),
-                            attached: self.entity_attachments.remove(&id),
-                            live,
-                        },
-                    ));
-                }
+        if let Some(d) = &dragon
+            && d.id != 0
+        {
+            for id in d.id..=d.id.saturating_add(8) {
+                let live = self
+                    .persist
+                    .live
+                    .binary_search_by_key(&id, |entry| entry.0)
+                    .ok()
+                    .map(|i| self.persist.live.remove(i).1);
+                memory.push((
+                    id,
+                    DragonMemory {
+                        uuid: self.persist.uuids.remove(&id),
+                        raw: self.persist.raw.remove(&id),
+                        attached: self.entity_attachments.remove(&id),
+                        live,
+                    },
+                ));
             }
         }
         let pending_gateways = std::mem::take(&mut self.end.pending_gateways);
@@ -361,7 +364,7 @@ impl Game<'_> {
             if unannounced && d.join.is_joined() {
                 self.persist.joined_seq = self.persist.joined_seq.min(d.join.saturating_prev());
             }
-            self.dragon.replace(d);
+            self.dragon.push(d);
         }
         for pos in moving.pending_gateways {
             if !self.end.pending_gateways.contains(&pos) {

@@ -97,10 +97,8 @@ impl GoalCx<'_, '_> {
         {
             return Some(Resolved::Player);
         }
-        if let Some((dragon, info)) = self.w.dragon
-            && dragon == id
-        {
-            return Some(Resolved::Dragon(info));
+        if let Some((_, info)) = self.w.dragons.iter().find(|d| d.0 == id) {
+            return Some(Resolved::Dragon(*info));
         }
         if let Some(mobs) = self.w.live_mobs {
             // When the tick has a live view, it is authoritative. Falling

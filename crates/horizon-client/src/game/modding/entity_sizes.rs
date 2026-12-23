@@ -791,8 +791,7 @@ impl Game<'_> {
                 .map(|(_, [x, y, z], _, _)| Vec3::new(x, y, z)),
             "minecraft:ender_dragon" => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
+                .get(id)
                 .map(|d| d.position),
             _ => self
                 .potions

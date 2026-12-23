@@ -462,13 +462,11 @@ impl Game<'_> {
             Target::Mob(id) => self.mob_by_id(id).map(|m| m.random.clone()),
             Target::Dragon(id) => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
+                .get(id)
                 .map(|d| horizon_core::random::EntityRandom::own(d.random.clone())),
-            Target::DragonPart(_) => self
-                .dragon
-                .as_ref()
-                .map(|d| horizon_core::random::EntityRandom::own(d.random.clone())),
+            Target::DragonPart(id) => self
+                .resident_dragon_part(id)
+                .map(|(d, _)| horizon_core::random::EntityRandom::own(d.random.clone())),
             Target::Boat(id) => self
                 .boats
                 .iter()

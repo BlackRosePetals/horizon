@@ -215,10 +215,12 @@ impl Game<'_> {
     /// The entity id a projectile's hit on the reserved or ordinary `id` stands for: a dragon
     /// part is the dragon, an End crystal its own id. Allocates nothing.
     fn native_impact_entity_id(&self, id: u32) -> u32 {
-        if id < SPECIAL {
+        if let Some(owner) = self.dragon_part_owner_id(id) {
+            owner
+        } else if id < SPECIAL {
             id
         } else if id < CRYSTAL_IDS {
-            self.dragon.as_ref().map_or(0, |d| d.id)
+            0
         } else {
             self.crystals
                 .get((id - CRYSTAL_IDS) as usize)
@@ -230,13 +232,11 @@ impl Game<'_> {
     /// `id` stands for: a dragon part is the dragon, an End crystal its own id.
     fn native_impact_entity(&self, id: u32) -> (u32, String) {
         let entity = self.native_impact_entity_id(id);
-        if id >= SPECIAL {
-            let kind = if id < CRYSTAL_IDS {
-                "minecraft:ender_dragon"
-            } else {
-                "minecraft:end_crystal"
-            };
-            return (entity, kind.into());
+        if self.hit_dragon_part(id).is_some() {
+            return (entity, "minecraft:ender_dragon".into());
+        }
+        if id >= CRYSTAL_IDS {
+            return (entity, "minecraft:end_crystal".into());
         }
         if let Some(mob) = self.mobs.iter().find(|m| m.id == id) {
             return (id, mob_kind(mob));

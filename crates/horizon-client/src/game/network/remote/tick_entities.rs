@@ -882,18 +882,18 @@ impl Game<'_> {
         self.flash = self.flash.saturating_sub(1);
         if running {
             self.guardian_bubbles();
-            // The dragon: LivingEntity's interpolation, inside its aiStep.
-            let dragon_lerp = self
-                .dragon
-                .as_ref()
-                .and_then(|d| lerps.get_mut(&(d.id as i32)))
-                .filter(|l| l.steps > 0)
-                .map(|l| {
-                    let steps = l.steps;
-                    l.steps -= 1;
-                    (l.target, l.rotation.map(|r| r.0), steps)
-                });
-            self.tick_remote_dragon(dragon_lerp);
+            let dragon_ids: Vec<_> = self.dragon.iter().map(|dragon| dragon.id).collect();
+            for id in dragon_ids {
+                let dragon_lerp = lerps
+                    .get_mut(&(id as i32))
+                    .filter(|l| l.steps > 0)
+                    .map(|l| {
+                        let steps = l.steps;
+                        l.steps -= 1;
+                        (l.target, l.rotation.map(|r| r.0), steps)
+                    });
+                self.with_dragon(id, |game| game.tick_remote_dragon(dragon_lerp));
+            }
             // Armor stands: ClientLevel.tickNonPassenger's setOldPosAndRot,
             // then their SteppedInterpolationHandler's step, as the mobs'.
             if let Some(r) = self.remote.as_mut() {

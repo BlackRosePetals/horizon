@@ -650,7 +650,9 @@ impl Game<'_> {
                 r.guest
                     .map_or_else(|| self.acting_player(), FightWho::Guest)
             });
-            self.rocket_blast_dragon(from, damage, reach, by);
+            self.each_dragon(None, |game, _| {
+                game.rocket_blast_dragon(from, damage, reach, by)
+            });
         }
         let camera = self.eye_position().unwrap_or(at);
         let v = [r.velocity.x, r.velocity.y, r.velocity.z];

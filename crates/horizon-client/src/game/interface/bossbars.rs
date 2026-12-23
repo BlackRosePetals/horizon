@@ -638,13 +638,19 @@ impl Game<'_> {
     fn update_dragon_bar_name(&mut self) {
         // `EnderDragon.aiStep` calls `updateDragon` only while it has AI (and
         // is alive); `kill`/`tickDeath` call it too, so a dead dragon updates.
-        let ticks = self.dragon.as_ref().is_some_and(|d| !d.alive() || !d.no_ai);
-        if !ticks || !self.is_fight_dragon() {
+        let Some(fight_id) = self.fight_dragon_id() else {
+            return;
+        };
+        let ticks = self
+            .dragon
+            .get(fight_id)
+            .is_some_and(|d| !d.alive() || !d.no_ai);
+        if !ticks {
             return;
         }
         let custom = self
             .dragon
-            .as_ref()
+            .get(fight_id)
             .filter(|d| d.id != 0)
             .and_then(|d| self.persist_raw(d.id))
             .and_then(|raw| raw.get("CustomName"))

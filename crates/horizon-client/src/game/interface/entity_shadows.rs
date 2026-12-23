@@ -61,7 +61,7 @@ impl Game<'_> {
         for c in &self.crystals {
             object(c.id, "minecraft:end_crystal", c.position, c.position);
         }
-        if let Some(d) = self.dragon.as_ref() {
+        for d in self.dragon.iter() {
             object(d.id, "minecraft:ender_dragon", d.previous, d.position);
         }
         casters

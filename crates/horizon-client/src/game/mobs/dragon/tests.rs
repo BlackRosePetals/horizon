@@ -83,7 +83,7 @@ fn dragon_path_nodes_match_the_vanilla_sine_table() {
 
 #[test]
 #[ignore = "daily"]
-fn a_spawn_egg_dragon_joins_once_and_a_canceled_spawn_fails() {
+fn spawn_egg_dragons_join_independently_and_canceled_spawn_fails() {
     use mod_api::{EntityJoinLevelEvent, Flow, Hooks, ModEntry, ServerHost};
     use std::sync::{
         Arc, Mutex,
@@ -145,8 +145,8 @@ fn a_spawn_egg_dragon_joins_once_and_a_canceled_spawn_fails() {
             assert_eq!(joins.lock().unwrap().len(), 1, "a join is told only once");
             let dispenser =
                 SpawnSite::Finalizing(horizon_client::mobs::spawn_rules::Reason::Dispenser);
-            assert!(game.spawn_dragon_spawned(at, dispenser).is_none());
-            assert_eq!(joins.lock().unwrap().len(), 1, "no second dragon joins");
+            assert!(game.spawn_dragon_spawned(at, dispenser).is_some());
+            assert_eq!(joins.lock().unwrap().len(), 2, "both dragons join");
 
             game.dragon.discard();
             cancel.store(true, Ordering::Relaxed);
@@ -154,7 +154,7 @@ fn a_spawn_egg_dragon_joins_once_and_a_canceled_spawn_fails() {
             assert!(game.spawn_dragon_spawned(at, dispenser).is_none());
             assert!(game.dragon.is_none(), "a refused dragon never stays loaded");
             game.native_joins_flush(false, 0);
-            assert_eq!(*joins.lock().unwrap(), vec![(id, false), (id + 9, false)]);
+            assert_eq!(*joins.lock().unwrap(), vec![(id, false), (id + 9, false), (id + 18, false)]);
         });
     });
 }
@@ -1556,7 +1556,7 @@ fn the_tracked_dragon_lists_its_data_defaults() {
         let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
         dragon.id = 15;
         game.dragon.replace(dragon);
-        let state = game.lan_dragon_state().unwrap();
+        let state = game.lan_dragon_states(0).next().unwrap();
         assert_eq!(
             state.defaults,
             vec![
@@ -1752,7 +1752,7 @@ fn the_server_sends_a_dragons_silence_and_never_its_flaps_or_growls() {
             game.summon_with_nbt("minecraft:ender_dragon", [0.5, 100.0, 0.5], nbt)
                 .unwrap();
             game.assign_dragon_and_crystal_ids();
-            let state = game.lan_dragon_state().unwrap();
+            let state = game.lan_dragon_states(0).next().unwrap();
             assert_eq!(
                 state
                     .meta

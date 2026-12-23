@@ -115,6 +115,7 @@ pub(super) struct Parcel {
     boats: Vec<super::boats::Boat>,
     carts: Vec<super::minecarts::Minecart>,
     crystals: Vec<super::dragon::Crystal>,
+    dragons: Vec<super::dragon::Dragon>,
     breath_clouds: Vec<super::dragon::Breath>,
     tridents: Vec<super::trident::ThrownTrident>,
     rockets: Vec<super::fireworks::Rocket>,
@@ -239,6 +240,7 @@ impl Parcel {
             + self.boats.len()
             + self.carts.len()
             + self.crystals.len()
+            + self.dragons.len()
             + self.breath_clouds.len()
             + self.tridents.len()
             + self.rockets.len()
@@ -266,6 +268,7 @@ impl Parcel {
         ids.extend(self.boats.iter().map(|b| b.id));
         ids.extend(self.carts.iter().map(|c| c.id));
         ids.extend(self.crystals.iter().map(|c| c.id));
+        ids.extend(self.dragons.iter().flat_map(|d| d.entity_ids()));
         ids.extend(self.breath_clouds.iter().map(|b| b.id));
         ids.extend(self.tridents.iter().map(|t| t.id));
         ids.extend(self.rockets.iter().map(|r| r.id));
@@ -345,6 +348,9 @@ impl Parcel {
         }
         for c in &self.crystals {
             consider(c.id, c.join_seq());
+        }
+        for d in &self.dragons {
+            consider(d.id, d.join_seq());
         }
         for b in &self.breath_clouds {
             consider(b.id, b.join_seq());
@@ -437,6 +443,15 @@ impl Parcel {
                 c.position.x,
                 c.position.y,
                 c.position.z,
+            );
+        }
+        for d in &self.dragons {
+            push(
+                "minecraft:ender_dragon",
+                d.id,
+                d.position.x,
+                d.position.y,
+                d.position.z,
             );
         }
         for b in &self.breath_clouds {
@@ -830,6 +845,8 @@ impl Game<'_> {
             .as_ref()
             .map(|h| h.hub.guests.iter().filter_map(|g| g.vehicle).collect())
             .unwrap_or_default();
+        // The End fight's own dragon goes with the fight.
+        let fight_dragon = self.fight_dragon_id();
         let chunks = &self.world.chunks;
         let held = |c: (i32, i32)| chunks.contains_key(&c);
         let route = Strays {
@@ -873,6 +890,16 @@ impl Game<'_> {
                 .and_then(|()| v3(&c.position))
         });
         let crystals = take_from(&mut self.crystals, &route, |c| v3(&c.position));
+        let mut places = Vec::new();
+        let dragons = self.dragon.extract_if(|d| {
+            if Some(d.id) == fight_dragon {
+                return false;
+            }
+            let place = route.of_block(d.position.x, d.position.z);
+            places.extend(place);
+            place.is_some()
+        });
+        let dragons: Vec<_> = places.into_iter().zip(dragons).collect();
         let breath_clouds = take_resident(&mut self.breath_clouds, &route, |b| a3(&b.at));
         let tridents = take_from(&mut self.tridents, &route, |t| v3(&t.position));
         let rockets = take_from(&mut self.rockets, &route, |r| v3(&r.position));
@@ -910,6 +937,7 @@ impl Game<'_> {
         sort!(boats);
         sort!(carts);
         sort!(crystals);
+        sort!(dragons);
         sort!(breath_clouds);
         sort!(tridents);
         sort!(rockets);
@@ -1119,6 +1147,7 @@ impl Game<'_> {
             boats,
             carts,
             crystals,
+            dragons,
             breath_clouds,
             tridents,
             rockets,
@@ -1141,6 +1170,9 @@ impl Game<'_> {
         self.boats.extend(boats);
         self.carts.extend(carts);
         self.crystals.extend(crystals);
+        for d in dragons {
+            self.dragon.push(d);
+        }
         self.breath_clouds
             .append(&mut breath_clouds.into_iter().collect());
         self.tridents.extend(tridents);

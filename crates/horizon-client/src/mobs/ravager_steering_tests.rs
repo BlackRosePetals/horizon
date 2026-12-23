@@ -214,7 +214,7 @@ fn ravager_steering_follows_resolved_raiders_tag() {
         nearest_player: None,
         others: &[],
         live_mobs: None,
-        dragon: None,
+        dragons: Vec::new(),
         armor_stands: &[],
         leash_boats: &[],
         who_lookup: None,

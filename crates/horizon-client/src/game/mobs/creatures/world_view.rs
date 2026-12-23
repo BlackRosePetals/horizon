@@ -47,7 +47,7 @@ impl Game<'_> {
             player_selection: None,
             others,
             live_mobs: None,
-            dragon: self.dragon_target(),
+            dragons: self.dragon_targets(),
             armor_stands: &self.stand_targets,
             leash_boats: &self.leash_boats,
             others_grid: None,

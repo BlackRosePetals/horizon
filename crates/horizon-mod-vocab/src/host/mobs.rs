@@ -37,7 +37,7 @@ pub trait MobsBackend {
     /// Side: server.
     /// `EnderDragonFight.aliveCrystals`: the crystals the last scan found
     /// (every 100 ticks). None for a stale handle, a client, or a dragon
-    /// outside the End or whose fight is not loaded.
+    /// that is not the End fight's own or whose fight is not loaded.
     #[access(WorldOnly)]
     fn dragon_alive_crystals(&self, dragon: DragonRef) -> Option<i32>;
     /// Side: server.

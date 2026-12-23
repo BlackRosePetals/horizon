@@ -1,0 +1,10 @@
+horizon-client game::dragon::several_dragons_tests::a_client_replaces_a_dragon_sent_again lib daily resources
+horizon-client game::dragon::several_dragons_tests::a_destroyed_crystal_heals_no_summoned_dragon lib daily resources
+horizon-client game::dragon::several_dragons_tests::a_flame_that_ends_leaves_the_other_dragons_flame lib daily resources
+horizon-client game::dragon::several_dragons_tests::a_summoned_dragon_ticks_without_the_fight lib daily resources
+horizon-client game::dragon::several_dragons_tests::a_summoned_dragons_death_does_not_win_the_fight lib daily resources
+horizon-client game::dragon::several_dragons_tests::dragons_at_one_place_save_their_own_fields lib daily resources
+horizon-client game::dragon::several_dragons_tests::guests_track_every_dragon_once lib daily resources
+horizon-client game::dragon::several_dragons_tests::the_boss_bar_shows_the_fights_own_dragon lib daily resources
+horizon-client game::dragon::several_dragons_tests::the_fight_adopts_the_first_living_dragon lib daily resources
+horizon-client game::regions::tests::dragons_cross_regions_by_where_they_stand lib daily resources

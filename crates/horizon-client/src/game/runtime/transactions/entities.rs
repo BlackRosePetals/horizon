@@ -480,11 +480,14 @@ impl Game<'_> {
             self.ominous_spawners,
             self.resident_entities.knots,
         );
-        if let Some(id) = (self.dragon.as_ref())
+        let dragon_ids: Vec<_> = self
+            .dragon
+            .iter()
             .filter(|dragon| added(dragon.id, dragon.join_seq()))
             .map(|dragon| dragon.id)
-        {
-            self.discard_resident_dragon();
+            .collect();
+        for id in dragon_ids {
+            self.remove_resident_dragon(id);
             gone.push(id);
         }
         if let Some(id) = (self.hook.as_ref())

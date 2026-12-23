@@ -3248,7 +3248,7 @@ fn the_dragon_fight_runs_in_the_region_that_holds_the_island_with_no_landing() {
             }) == Some(true)
         });
         let elsewhere = in_region(&mut game, "Charlie", |w| {
-            w.fight.is_elsewhere() && w.dragon.as_ref().is_none()
+            w.fight.is_elsewhere() && w.dragon.is_none()
         });
         assert_eq!(elsewhere, Some(true), "Charlie's region holds no fight");
         // The dragon flies on Bravo's region's thread.
@@ -3275,7 +3275,7 @@ fn the_dragon_fight_runs_in_the_region_that_holds_the_island_with_no_landing() {
         assert_eq!(killed, Some(true));
         until(&mut game, "the fight won in Bravo's region", 120, |g| {
             in_region(g, "Bravo", |w| {
-                w.fight.killed && w.dragon.as_ref().is_none()
+                w.fight.killed && w.dragon.is_none()
             }) == Some(true)
         });
         until(&mut game, "the dragon's bar gone from Bravo", 60, |_| {

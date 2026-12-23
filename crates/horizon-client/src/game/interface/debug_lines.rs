@@ -5,7 +5,7 @@
 //! lines (`ServerDebug`); on another server they show what vanilla shows
 //! there, nothing or `??`.
 use super::Game;
-use crate::game::dragon::{CRYSTAL_IDS, SPECIAL};
+use crate::game::dragon::CRYSTAL_IDS;
 use horizon_client::{
     debug_entries::{self, ENTRIES},
     debug_layout::{Displayer, Fact, Group},
@@ -696,10 +696,9 @@ impl Game<'_> {
                     "minecraft:end_crystal",
                     self.crystals.get(i as usize)?.position,
                 ),
-                // The picker numbers the parts from `SPECIAL`, not by entity id.
                 None => {
-                    let dragon = self.dragon.as_ref()?;
-                    let part = dragon.part_geometry(id.checked_sub(SPECIAL)? as usize);
+                    let (dragon, part) = self.hit_dragon_part(id)?;
+                    let part = dragon.part_geometry(part);
                     ("minecraft:ender_dragon", part.0)
                 }
             };

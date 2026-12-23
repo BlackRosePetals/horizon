@@ -532,10 +532,10 @@ horizon-client game::dragon::dragon_fireball_spawn_tests::the_dragons_fireball_d
 horizon-client game::dragon::dragon_fireball_spawn_tests::the_dragons_fireball_first_world_tick lib daily resources
 horizon-client game::dragon::dragon_fireball_spawn_tests::the_dragons_fireball_starts_at_its_start_with_a_tenth_of_its_direction lib daily resources
 horizon-client game::dragon::egg_tests::every_win_asks_dragon_fight_won_and_dragon_egg_form_keeps_to_the_first lib daily resources
-horizon-client game::dragon::residency_tests::singleton_client_dragon_install_explicitly_replaces_network_owner lib daily resources
+horizon-client game::dragon::residency_tests::client_dragons_append_and_remove_independently lib daily resources
+horizon-client game::dragon::residency_tests::dragon_load_appends_state_and_reserves_nine_ids_each lib daily resources
+horizon-client game::dragon::residency_tests::dragon_spawn_appends_and_kill_targets_one_owner lib daily resources
 horizon-client game::dragon::residency_tests::singleton_death_fight_scan_and_resets_discard_owners lib daily resources
-horizon-client game::dragon::residency_tests::singleton_dragon_load_keeps_state_and_reserves_nine_ids lib daily resources
-horizon-client game::dragon::residency_tests::singleton_dragon_spawn_install_refusal_and_kill lib daily resources
 horizon-client game::dragon::residency_tests::singleton_fight_dragon_install_reserves_nine_ids lib daily resources
 horizon-client game::dragon::residency_tests::singleton_join_rejection_discards_the_installed_dragon lib daily resources
 horizon-client game::dragon::residency_tests::singleton_late_dragon_id_reserves_all_eight_parts_once lib daily resources
@@ -543,7 +543,7 @@ horizon-client game::dragon::residency_tests::singleton_lifecycle_commands_unloa
 horizon-client game::dragon::residency_tests::singleton_live_owner_is_not_reported_as_departed lib daily resources
 horizon-client game::dragon::tests::a_hit_that_would_make_the_dragon_take_off_asks_mods_but_dying_is_never_offered lib daily resources
 horizon-client game::dragon::tests::a_phase_asked_while_the_hook_runs_is_applied_without_asking_again lib daily resources
-horizon-client game::dragon::tests::a_spawn_egg_dragon_joins_once_and_a_canceled_spawn_fails lib daily resources
+horizon-client game::dragon::tests::spawn_egg_dragons_join_independently_and_canceled_spawn_fails lib daily resources
 horizon-client game::dragon::tests::carry_dragon_dispatches_only_after_phase_and_source_guards lib daily resources
 horizon-client game::dragon::tests::dragon_finalization_preserves_the_site_and_both_cancels lib daily resources
 horizon-client game::dragon::tests::dragon_summon_command_finalizes_only_without_nbt lib daily resources

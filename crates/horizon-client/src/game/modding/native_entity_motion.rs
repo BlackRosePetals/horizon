@@ -184,8 +184,8 @@ impl Game<'_> {
         if let Some(rider) = self.native_controlling_player(t, entity) {
             return self.native_entity_known_speed(rider);
         }
-        if let Target::Dragon(_) = t {
-            let d = self.dragon.as_ref()?;
+        if let Target::Dragon(id) = t {
+            let d = self.dragon.get(id)?;
             return Some(d.position.subtract(d.previous));
         }
         Some(match self.native_walk_entity(entity.id()) {

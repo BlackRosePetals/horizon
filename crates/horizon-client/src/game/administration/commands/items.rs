@@ -522,8 +522,7 @@ impl Game<'_> {
                 .filter(|s| &*s.item != "minecraft:air" && s.count > 0),
             Slot::Dragon(id, i) => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == *id)?
+                .get(*id)?
                 .equipment
                 .get(*i)
                 .cloned(),
@@ -1009,8 +1008,7 @@ impl Game<'_> {
             }
             Slot::Dragon(id, i) => self
                 .dragon
-                .as_mut()
-                .filter(|d| d.id == *id)
+                .get_mut(*id)
                 .is_some_and(|d| d.equipment.set(*i, stack)),
             Slot::Item(id) => match self.dropped.iter_mut().find(|e| e.id == *id) {
                 Some(entity) => {

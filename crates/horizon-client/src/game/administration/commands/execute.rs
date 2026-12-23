@@ -263,8 +263,7 @@ impl Game<'_> {
             // The dragon model keeps no pitch: its save writes 0.0.
             Target::Dragon(id) => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
+                .get(id)
                 .map_or([0.0; 2], |d| [d.yaw, 0.0]),
             // A cushion's yaw is its own; its pitch stays in its saved
             // compound, as `cushion_to_nbt` reads it.
@@ -349,8 +348,7 @@ impl Game<'_> {
                 .map(|c| [c.previous_yaw, c.previous_pitch]),
             Target::Dragon(id) => self
                 .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
+                .get(id)
                 .map(|d| [d.previous_yaw, 0.0]),
             _ => None,
         }
