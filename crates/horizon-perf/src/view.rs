@@ -176,7 +176,16 @@ pub struct Snapshot {
     pub values: Vec<(String, f64)>,
 }
 
+/// The row of a snapshot written without the single-player server thread's part.
+pub const SERVER_PART_MISSING: &str = "server_part_missing";
+
 impl Snapshot {
+    /// Whether `path` was measured in only one of the two because the other lacks the server's part: no change to report.
+    pub fn unmeasured(&self, other: &Self, path: &str) -> bool {
+        let absent = |s: &Self| s.get(SERVER_PART_MISSING).is_some() && s.get(path).is_none();
+        path == SERVER_PART_MISSING || absent(self) || absent(other)
+    }
+
     pub fn get(&self, path: &str) -> Option<f64> {
         self.values.iter().find(|(p, _)| p == path).map(|(_, v)| *v)
     }

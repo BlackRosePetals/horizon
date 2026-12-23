@@ -73,7 +73,7 @@ pub fn summarize(capture: &Capture, name: &str, options: &SummaryOptions) -> Res
         detail |= side_sections(&view, name, side, options, &mut parts)?;
     }
     if detail {
-        parts.push(vec![Line::body(sections::NOTE.to_string())]);
+        parts.push(vec![Line::body(sections::note(capture))]);
         parts.push(vec![Line::fixed(sections::next(&view, &sides, options))]);
     }
     Ok(fit(parts, options.budget_tokens))

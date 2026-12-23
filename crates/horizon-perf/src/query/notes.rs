@@ -256,7 +256,7 @@ fn diff(ctx: &Ctx, snaps: &[Snapshot], min_mb: f64) -> Result<Reply, QueryError>
             after_map.get(path).copied().unwrap_or(0.0),
         );
         let delta = after - before;
-        if *path == RESIDENT {
+        if *path == RESIDENT || a.unmeasured(b, path) {
             continue;
         }
         if is_megabytes(path) {

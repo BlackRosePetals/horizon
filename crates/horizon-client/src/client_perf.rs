@@ -218,6 +218,11 @@ impl ClientPerf {
         })
     }
 
+    /// Keeps the running capture open past its window: the caller is about to stop it.
+    pub fn hold_open(&mut self) {
+        self.window = None;
+    }
+
     /// Ends the running capture; its file is finished off this thread and comes back from [`ClientPerf::take_saved`].
     pub fn stop(&mut self, t: f64, reason: StopReason) -> bool {
         self.stop_with(t, reason, None, Vec::new())

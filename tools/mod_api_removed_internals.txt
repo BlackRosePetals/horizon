@@ -19,6 +19,9 @@ horizon_client::game::native_replay::DEVICE_NAMES  #19310
 horizon_client::game::native_replay::MAX_RECORDING_ID  #19310
 horizon_client::game::native_replay::reparse_point  #19310
 horizon_client::game::native_replay::valid_id  #19310
+# A capture's memory snapshots wait over later frames, in `profile_capture::snapshot`.
+horizon_client::game::profile_capture::Game<'_>::poll_memory_snapshot  kind=method  #27096
+horizon_client::game::profile_capture::Game<'_>::take_memory_snapshot  kind=method  #27096
 # The old per-player square cache of the spawning pass: the counter it fed is gone (#16223).
 horizon_client::game::natural_spawning::SpawnScratch::holds  #16223
 horizon_client::game::natural_spawning::SpawnScratch::neighbours  #16223

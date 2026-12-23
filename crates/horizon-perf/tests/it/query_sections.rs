@@ -311,6 +311,42 @@ fn memory_lists_the_last_snapshot_and_diffs_two() {
     assert!(nope.error.unwrap().contains("start, stop"));
 }
 
+/// A snapshot the server thread did not answer for has no server rows: they neither shrank nor went away.
+#[test]
+fn memory_diff_leaves_out_the_server_part_one_snapshot_lacks() {
+    let names = [
+        "start",
+        "stop",
+        "named_mb",
+        "server_columns.total_mb",
+        "server_part_missing",
+    ];
+    let n = common::hand::Names::new(&names);
+    let snap = |label: &str, t: f64, rows: &[(&str, f64)]| {
+        Field::Memory(MemorySnapshot {
+            side: SERVER,
+            t,
+            label: n.id(label),
+            path: rows.iter().map(|r| n.id(r.0)).collect(),
+            value_mb: rows.iter().map(|r| r.1).collect(),
+        })
+    };
+    let mut fields = vec![start(SERVER, Kind::Dedicated)];
+    fields.extend(n.fields());
+    let whole = [("named_mb", 40.0), ("server_columns.total_mb", 27.0)];
+    fields.push(snap("start", 0.0, &whole));
+    let part = [("named_mb", 45.0), ("server_part_missing", 1.0)];
+    fields.push(snap("stop", 5.0, &part));
+    fields.push(stop(SERVER, 6.0));
+    let dir = TempDir::new("memory-part");
+    let file = save(&dir, "capture.hzperf", &fields);
+    let diff = query(&["memory", "--diff", &file]);
+    let row = &memory_diff_rows(&diff)[0];
+    assert_eq!(row.grew_mb.len(), 1);
+    assert!(row.shrank_mb.is_empty() && row.counts.is_empty());
+    assert_eq!(row.only_in_a, ["server_columns.total_mb"]);
+}
+
 /// Spec D's documented `memory-diff` example, with snapshots that produce it.
 #[test]
 fn memory_diff_reproduces_spec_ds_documented_example() {

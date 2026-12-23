@@ -675,8 +675,13 @@ and versions, function and file base names, and `Mark.name`.
 | Environment variables, command line, host name, MAC, serials | `horizon_options` is an allowlist of Horizon switches with boolean or numeric values |
 | Block coordinates | only chunk coordinates |
 
+Memory rows never name a player: `players.*[p31]` is the player with entity id 31, and row names that look like a path,
+UUID, IP address or e-mail are written as one `redacted` row, their sum. A snapshot the single-player server thread did
+not answer in time for holds `server_part_missing`, and a diff leaves out the rows only the other snapshot has.
+
 Included on purpose: chunk coordinates per dimension, entity and block type names, mod ids and versions. This is spec
-H's decision ("they are what a server owner needs to find the lag"). Player names are included too: a server owner has to know which connection floods or lags. The web UI's first screen and the summary's footer
+H's decision ("they are what a server owner needs to find the lag"). A server side's `net` section holds player names
+too: a server owner has to know which connection floods or lags. The web UI's first screen and the summary's footer
 say so in one line.
 
 Test: a fixture dedicated server has named players, a seed, a world name, a custom-named mob, a
@@ -777,7 +782,7 @@ net     out 38.1 MiB/s, in 1.2 MiB/s · per player out p50 180 p95 240 max 410 K
 memory  heap: chunk columns 2104 MB (+96) [m:heap_by_tag_mb[chunk columns]] · lod 410 MB (+0) · entities 220 MB (+31)
 workers generate 2.31 cores · light 0.88 · decorate 0.52 · mesh 0.00 (server)
 cost    spans 0.61 ms/tick (0.6% of MSPT) · sampler 0.05% of tick thread · writer 0.13% of a core · 0 samples dropped
-note    chunk coordinates and entity/block type names are included; no names, UUIDs, addresses, seed or world name
+note    chunk coordinates and entity/block type names are included; the net section holds no player names, marks what was typed; no UUIDs, addresses, seed or world name
 next    horizon-perf query callers f:2n7xq4ka · horizon-perf query split s:tick_lan --by thread · horizon-perf query ticks --worst 5
 ```
 

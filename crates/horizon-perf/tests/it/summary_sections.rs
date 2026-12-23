@@ -125,7 +125,9 @@ fn the_bot_server_summary_has_every_section_and_the_spec_example_numbers() {
         line_starting(&out, "warn")
             .ends_with("the timeline hit its cap after 60 s (256.0 MiB written)")
     );
-    assert!(line_starting(&out, "note").contains("no names, UUIDs, addresses, seed or world name"));
+    assert!(line_starting(&out, "note").contains(
+        "holds no player names, marks what was typed; no UUIDs, addresses, seed or world name"
+    ));
     let last = out.lines().last().unwrap();
     assert!(
         last.starts_with("next    horizon-perf query ticks --worst 5"),
