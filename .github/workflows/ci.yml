@@ -318,6 +318,8 @@ jobs:
   # lint-broken pull request now spends a native runner and fails both). Main and manual runs have no rust answer
   # from verify-scope and still lint. Native SDKs avoid cross-build setup; no tests or release builds here.
   # verify-lint skips the merge queue, so this job does too; queued pull requests were already linted.
+  # Windows runs on Blacksmith's 8 vCPU Windows Server 2025 (in beta there): the same lint on the same restored cache
+  # took 118 s against 243 s on GitHub's windows-latest (one run each, 2026-12-23), and it skips GitHub's Windows queue.
   native-clippy:
     name: native clippy (${{ matrix.os }})
     needs: verify-scope
@@ -330,8 +332,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            runner: windows-latest
+          - os: windows-2025
+            runner: blacksmith-8vcpu-windows-2025
           - os: macos-15
             runner: blacksmith-6vcpu-macos-15
     defaults:
@@ -716,7 +718,7 @@ jobs:
     name: verify (Windows Wasm cache, ${{ matrix.leg }})
     needs: verify-scope
     if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.verify-scope.outputs.windows_wasm_cache != 'false'
-    runs-on: windows-latest
+    runs-on: blacksmith-8vcpu-windows-2025
     timeout-minutes: 30
     permissions:
       contents: read
@@ -754,7 +756,7 @@ jobs:
         run: cargo test --locked --target x86_64-pc-windows-msvc -p horizon-chunk-store --features test-support
   # Linux ARM64 (aarch64-unknown-linux-gnu) is a cross-check: GitHub has no ARM64 Linux runner, and `cargo check`
   # needs no linker, only the target's std and a C cross compiler for the crates whose build scripts compile C
-  # (mimalloc, through horizon-threads). It runs on GitHub's own ubuntu-24.04 runner, like the Windows part, and
+  # (mimalloc, through horizon-threads). It runs on a Blacksmith runner, like the other parts, and
   # checks the engine crates that hold the SIMD dispatcher, the simulation foundations, the threads and world code.
   # The merge queue skips it, as it skips verify-lint: every queued pull request was checked on its head. A release
   # for Linux ARM64 still needs the default-features client, audio/controllers, and the ARM64 archives (#1709).
@@ -762,7 +764,7 @@ jobs:
     name: verify (Linux ARM64 check)
     needs: verify-scope
     if: github.event_name != 'merge_group' && needs.verify-scope.outputs.rust != 'false'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 45
     permissions:
       contents: read

@@ -153,6 +153,11 @@ BUILDS = re.compile(r"\bcargo (\+\S+ )?(build|test|check|clippy|rustc|run|doc)\b
                     r"ignored_tests\.py|run_test_binaries\.py")
 
 
+# Jobs that keep no build folder, so there are no artifacts whose dates could mislead Cargo: the ARM64 cross-check builds
+# from scratch in under a minute, and the Windows legs restore a Rust cache, which leaves workspace crates out.
+NO_BUILD_FOLDER = {"verify-linux-arm64", "verify-windows-wasm-cache"}
+
+
 class BlacksmithBuildFolderTests(unittest.TestCase):
     def test_every_verify_build_on_blacksmith_restores_its_own_disk_first(self):
         # A build before the restore would compare against checkout dates and trust another tree's artifacts' dates;
@@ -165,6 +170,9 @@ class BlacksmithBuildFolderTests(unittest.TestCase):
             if not builds or "blacksmith-" not in str(job.get("runs-on")):
                 continue
             with self.subTest(job=name):
+                if name in NO_BUILD_FOLDER:
+                    self.assertNotIn("useblacksmith/stickydisk@", str(steps))
+                    continue
                 mount = next(i for i, step in enumerate(steps)
                              if step.get("uses", "").startswith("useblacksmith/stickydisk@"))
                 restore = next(i for i, step in enumerate(steps) if "tools/ci/build_folder.sh" in step.get("run", ""))

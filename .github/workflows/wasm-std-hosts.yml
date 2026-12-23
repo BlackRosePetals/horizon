@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [blacksmith-16vcpu-ubuntu-2204, windows-latest, macos-15]
+        os: [blacksmith-16vcpu-ubuntu-2204, blacksmith-8vcpu-windows-2025, blacksmith-6vcpu-macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -59,7 +59,7 @@ jobs:
           retention-days: 3
   compare:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,7 +70,7 @@ jobs:
           pattern: wasm-std-*
           path: wasm-std
       - name: Linux and Windows name the std member's symbols the same
-        run: python3 -I tools/ci/wasm_names.py wasm-std/wasm-std-blacksmith-16vcpu-ubuntu-2204/horizon-wasm-std.wasm wasm-std/wasm-std-windows-latest/horizon-wasm-std.wasm
+        run: python3 -I tools/ci/wasm_names.py wasm-std/wasm-std-blacksmith-16vcpu-ubuntu-2204/horizon-wasm-std.wasm wasm-std/wasm-std-blacksmith-8vcpu-windows-2025/horizon-wasm-std.wasm
       - name: Linux and macOS name the std member's symbols the same
         if: ${{ !cancelled() }}
-        run: python3 -I tools/ci/wasm_names.py wasm-std/wasm-std-blacksmith-16vcpu-ubuntu-2204/horizon-wasm-std.wasm wasm-std/wasm-std-macos-15/horizon-wasm-std.wasm
+        run: python3 -I tools/ci/wasm_names.py wasm-std/wasm-std-blacksmith-16vcpu-ubuntu-2204/horizon-wasm-std.wasm wasm-std/wasm-std-blacksmith-6vcpu-macos-15/horizon-wasm-std.wasm
