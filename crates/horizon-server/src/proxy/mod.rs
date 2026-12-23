@@ -590,7 +590,7 @@ fn serve(stream: TcpStream, inner: &Arc<Inner>, place: Place) -> Result<(), Stri
     let connection_id = handshake::connection_id(&hello.host);
     match hello.intent {
         handshake::STATUS if !inner.status_enabled => Ok(()),
-        handshake::STATUS => serve_status(&mut c, inner, hello.protocol, connection_id.as_deref()),
+        handshake::STATUS => serve_status(&mut c, inner, connection_id.as_deref()),
         handshake::LOGIN | handshake::TRANSFER => {
             if hello.protocol != wire::PROTOCOL_VERSION {
                 let reason = wire::translated_json(
@@ -698,7 +698,6 @@ fn recv_unless_closed(c: &mut Connection) -> Result<Option<(i32, Vec<u8>)>, Stri
 fn serve_status(
     c: &mut Connection,
     inner: &Arc<Inner>,
-    protocol: i32,
     connection_id: Option<&str>,
 ) -> Result<(), String> {
     let e = |e: wire::Error| e.to_string();
@@ -719,7 +718,7 @@ fn serve_status(
                     .is_up()
                     .then(|| backend::status_json(inner.game, connection_id).ok())
                     .flatten()
-                    .unwrap_or_else(|| restarting_status(protocol));
+                    .unwrap_or_else(restarting_status);
                 c.send(
                     &status::Clientbound::StatusResponse(status::StatusResponse { json }).encode(),
                 )
@@ -735,10 +734,11 @@ fn serve_status(
     }
 }
 
-/// What the server list shows while the game is down.
-fn restarting_status(protocol: i32) -> String {
+/// What the server list shows while the game is down. It states the game's own protocol, never the asking
+/// client's: a Horizon client of a newer release picks its translation for older servers by it.
+fn restarting_status() -> String {
     serde_json::json!({
-        "version": { "name": wire::version_name(), "protocol": protocol },
+        "version": { "name": wire::version_name(), "protocol": wire::PROTOCOL_VERSION },
         "players": { "max": 0, "online": 0 },
         "description": { "translate": "horizon.proxy.restarting", "fallback": "Restarting, back in a moment" },
     })
@@ -751,9 +751,9 @@ mod tests {
 
     #[test]
     fn the_restarting_status_is_translated_and_valid_json() {
-        let v: serde_json::Value = serde_json::from_str(&restarting_status(777)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&restarting_status()).unwrap();
         assert_eq!(v["description"]["translate"], "horizon.proxy.restarting");
-        assert_eq!(v["version"]["protocol"], 777);
+        assert_eq!(v["version"]["protocol"], wire::PROTOCOL_VERSION);
     }
 
     #[test]
