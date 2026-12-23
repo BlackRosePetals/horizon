@@ -983,6 +983,7 @@ impl Opt {
                 GlyphStyle::Xbox => "horizon.options.glyphs.xbox",
                 GlyphStyle::PlayStation => "horizon.options.glyphs.playstation",
                 GlyphStyle::Nintendo => "horizon.options.glyphs.nintendo",
+                GlyphStyle::Steam => "horizon.options.glyphs.steam",
             }),
             Opt::PadNintendoButtons => tr(if s.controller.nintendo_letters {
                 "horizon.options.nintendo_buttons.letter"
@@ -1334,7 +1335,7 @@ impl Opt {
                     .iter()
                     .position(|g| *g == s.controller.glyphs)
                     .unwrap_or(0) as u8;
-                s.controller.glyphs = GlyphStyle::ALL[usize::from(next(i, 4))];
+                s.controller.glyphs = GlyphStyle::ALL[usize::from(next(i, 5))];
             }
             Opt::PadGameplayGuide => {
                 let all = gamepad::GuideDetail::ALL;

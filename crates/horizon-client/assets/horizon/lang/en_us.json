@@ -132,6 +132,7 @@
   "horizon.options.glyphs.xbox": "Xbox",
   "horizon.options.glyphs.playstation": "PlayStation",
   "horizon.options.glyphs.nintendo": "Nintendo",
+  "horizon.options.glyphs.steam": "Steam",
   "horizon.options.nintendo_buttons": "Nintendo Buttons",
   "horizon.options.nintendo_buttons.position": "By Position",
   "horizon.options.nintendo_buttons.letter": "By Letter",

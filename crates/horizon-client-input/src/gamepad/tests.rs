@@ -1347,6 +1347,8 @@ fn glyphs_follow_the_vendor() {
     assert_eq!(of(0x20d6, 0xa711), GlyphStyle::Nintendo);
     // Valve's virtual pad, Microsoft's, nothing known, nothing reported.
     assert_eq!(of(0x28de, 0x11ff), GlyphStyle::Xbox);
+    // The Steam Deck's own controls, outside Steam.
+    assert_eq!(of(0x28de, 0x1205), GlyphStyle::Steam);
     assert_eq!(of(0x045e, 0x0b12), GlyphStyle::Xbox);
     assert_eq!(of(0x1234, 0x5678), GlyphStyle::Xbox);
     assert_eq!(GlyphStyle::of_device(None, None), GlyphStyle::Xbox);

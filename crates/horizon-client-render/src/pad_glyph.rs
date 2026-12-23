@@ -134,6 +134,22 @@ static ART: &[Art] = art![
     Nintendo DPadDown "nx_down",
     Nintendo DPadLeft "nx_left",
     Nintendo DPadRight "nx_right",
+    Steam South "st_a",
+    Steam East "st_b",
+    Steam West "st_x",
+    Steam North "st_y",
+    Steam LeftBumper "st_l1",
+    Steam RightBumper "st_r1",
+    Steam LeftTrigger "st_l2",
+    Steam RightTrigger "st_r2",
+    Steam Select "st_view",
+    Steam Start "st_menu",
+    Steam LeftStick "st_l3",
+    Steam RightStick "st_r3",
+    Steam DPadUp "st_up",
+    Steam DPadDown "st_down",
+    Steam DPadLeft "st_left",
+    Steam DPadRight "st_right",
 ];
 
 /// Which glyph shows an action, and where its picture comes from: the provider the engine's
@@ -372,6 +388,10 @@ fn printed(button: Button, style: GlyphStyle) -> &'static str {
         GlyphStyle::Nintendo => [
             "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "−", "+", "LS", "RS", "↑", "↓", "←", "→",
         ][i],
+        GlyphStyle::Steam => [
+            "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "View", "Menu", "L3", "R3", "↑", "↓", "←",
+            "→",
+        ][i],
         GlyphStyle::Xbox | GlyphStyle::Auto => [
             "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu", "LS", "RS", "↑", "↓", "←",
             "→",
@@ -406,7 +426,7 @@ fn colour(button: Button, style: GlyphStyle) -> [u8; 3] {
             [92, 205, 170],
         ][face],
         GlyphStyle::Nintendo => [255, 255, 255],
-        GlyphStyle::Xbox | GlyphStyle::Auto => [
+        GlyphStyle::Xbox | GlyphStyle::Auto | GlyphStyle::Steam => [
             [110, 200, 90],
             [235, 90, 80],
             [80, 150, 240],
@@ -712,6 +732,7 @@ mod tests {
             (GlyphStyle::Xbox, "xb_"),
             (GlyphStyle::PlayStation, "psx_"),
             (GlyphStyle::Nintendo, "nx_"),
+            (GlyphStyle::Steam, "st_"),
         ] {
             for button in Button::ALL {
                 let name = file(button, style).unwrap_or_else(|| panic!("{button:?}"));

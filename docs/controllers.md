@@ -707,9 +707,10 @@ specific physical button, without changing its position in Nintendo letter mode
 
 | Family | Art | Text |
 |---|---|---|
-| Xbox, also Auto, Steam Deck and anything unknown | `xb_*`: a b x y, lb rb lt rt, view menu, l3 r3, up down left right | none |
+| Xbox, also Auto and anything unknown | `xb_*`: a b x y, lb rb lt rt, view menu, l3 r3, up down left right | none |
 | PlayStation | `psx_*`: cross circle square triangle, l1 r1 l2 r2, create options, l3 r3, up down left right | none |
 | Nintendo | `nx_*`, by what the pad prints: b a y x at south, east, west and north, l r zl zr, minus plus, l3 r3, up down left right | none |
+| Steam | `st_*`: a b x y, l1 r1 l2 r2, view menu, l3 r3, up down left right | none |
 
 Each family has its own file for every picture, so a family's art can change without touching
 another's. L3 and R3 share an Xbox-style GreatDocBrown design with family-specific colours; each
@@ -745,7 +746,8 @@ clicks (`pad_cursor.rs`).
 The family comes from the pad's USB ids (`GlyphStyle::of_device`) unless Controller Settings > Device
 forces one: Sony 054c and a few licensed pads (HORIPAD 4 FPS and FPS Plus, Razer Raiju, Nacon Revolution
 Pro) are PlayStation; Nintendo 057e and a few licensed pads (HORIPAD for Nintendo Switch, PowerA Wired
-Plus, PDP Faceoff Wired Pro) are Nintendo; Microsoft, Valve's Steam Deck and Steam Input's virtual pad,
+Plus, PDP Faceoff Wired Pro) are Nintendo; Valve's own
+pads (28de) are Steam; Microsoft, Steam Input's virtual pad (28de:11ff)
 and everything else are Xbox.
 
 ## Options and remapping
@@ -1336,7 +1338,7 @@ real pad, which is how to check a change without the game.
   default "Gamepad" layout works with no setup; the trackpads stay mouse.
 - Started outside Steam on the Deck, the kernel's `hid-steam` driver exposes
   the controls as a gamepad too (while Steam isn't holding them), so it also
-  works out of the box.
+  works out of the box, with Steam's own glyphs.
 - Text entry uses Steam's keyboard (Steam + X).
 
 ## PR plan

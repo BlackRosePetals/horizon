@@ -631,6 +631,7 @@ pub enum GlyphStyle {
     Xbox,
     PlayStation,
     Nintendo,
+    Steam,
 }
 impl GlyphStyle {
     pub fn name(self) -> &'static str {
@@ -639,6 +640,7 @@ impl GlyphStyle {
             GlyphStyle::Xbox => "xbox",
             GlyphStyle::PlayStation => "playstation",
             GlyphStyle::Nintendo => "nintendo",
+            GlyphStyle::Steam => "steam",
         }
     }
     pub fn parse(name: &str) -> Self {
@@ -646,6 +648,7 @@ impl GlyphStyle {
             "xbox" => GlyphStyle::Xbox,
             "playstation" => GlyphStyle::PlayStation,
             "nintendo" => GlyphStyle::Nintendo,
+            "steam" => GlyphStyle::Steam,
             _ => GlyphStyle::Auto,
         }
     }
@@ -659,17 +662,20 @@ impl GlyphStyle {
             chosen => chosen,
         }
     }
-    pub const ALL: [GlyphStyle; 4] = [
+    pub const ALL: [GlyphStyle; 5] = [
         GlyphStyle::Auto,
         GlyphStyle::Xbox,
         GlyphStyle::PlayStation,
         GlyphStyle::Nintendo,
+        GlyphStyle::Steam,
     ];
     /// The style for a pad by its USB ids: Sony's and Nintendo's own, and a few officially licensed
-    /// third-party pads made for their consoles. Microsoft, Valve's Steam Deck and Steam Input's
-    /// virtual pad, and everything else look like Xbox.
+    /// third-party pads made for their consoles, and Valve's own hardware. Microsoft, Steam Input's
+    /// virtual pad (which stands in for any controller), and everything else look like Xbox.
     pub fn of_device(vendor: Option<u16>, product: Option<u16>) -> Self {
         match (vendor, product) {
+            // 0x11ff is Steam Input's virtual pad.
+            (Some(0x28de), product) if product != Some(0x11ff) => GlyphStyle::Steam,
             (Some(0x054c), _) => GlyphStyle::PlayStation,
             (Some(0x057e), _) => GlyphStyle::Nintendo,
             // HORIPAD 4 FPS and FPS Plus; Razer Raiju; Nacon Revolution Pro.
