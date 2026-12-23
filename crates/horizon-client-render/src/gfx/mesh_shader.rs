@@ -3889,8 +3889,10 @@ mod tests {
             rect_opaque(0.75, 0.125, uv_max, 0, 0xC4A8),
         ]);
         // 2x4-block extent exceeds 1 block, forcing `pack_quad` to return `None` -> `FULL` spilled record.
-        let spill_v = |x, z| TerrainVertex {
-            pos: [x, 2.25, z],
+        // A flat top, still in the up slice, but with more than two x positions: neither a
+        // record nor a box quad fits it.
+        let spill_v = |x: f32, z: f32| TerrainVertex {
+            pos: [x - x * z * 1.2e-7, 2.25, z],
             uv: [0, 0],
             layer: OPAQUE_LAYER,
             light: 0xF0F0,
@@ -5589,8 +5591,10 @@ mod tests {
             rect_opaque(0.75, 0.875, uv_max, uv_max, 0xD4B8),
             rect_opaque(0.75, 0.125, uv_max, 0, 0xC4A8),
         ]);
-        let spill_v = |x, z| TerrainVertex {
-            pos: [x, 2.25, z],
+        // A flat top, still in the up slice, but with more than two x positions: neither a
+        // record nor a box quad fits it.
+        let spill_v = |x: f32, z: f32| TerrainVertex {
+            pos: [x - x * z * 1.2e-7, 2.25, z],
             uv: [0, 0],
             layer: OPAQUE_LAYER,
             light: 0xF0F0,

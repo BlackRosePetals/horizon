@@ -459,15 +459,28 @@ pub fn build_meshlets(
     meshlets
 }
 
-/// Returns the 4 spilled `[u32; 6]` vertex words for quad `q` when `packed[q]` carries `FULL`.
-fn spilled_quad_words(packed: &[[u32; 6]], q: u32) -> Option<&[[u32; 6]]> {
+/// The vertices of quad `q` when `packed[q]` carries `FULL`: a box quad's, or the four
+/// spilled ones.
+fn spilled_quad(packed: &[[u32; 6]], q: u32) -> Option<[super::TerrainVertex; 4]> {
+    use super::packed::{BOX, FULL};
     let words = packed.get(q as usize)?;
-    if words[5] & super::packed::FULL == 0 || words[0] == 0 {
+    if words[5] & FULL == 0 {
         return None;
     }
-    let spill = (q as usize).checked_add(words[0] as usize)?;
-    let end = spill.checked_add(4)?;
-    packed.get(spill..end)
+    let boxed = words[5] & BOX != 0;
+    let offset = if boxed { words[5] & 0xFFFF } else { words[0] };
+    let at = (q as usize).checked_add(offset as usize)?;
+    if offset == 0 {
+        return None;
+    }
+    if boxed {
+        let ends = packed.get(at)?;
+        return Some(std::array::from_fn(|i| {
+            super::packed::box_vertex(words, ends, i)
+        }));
+    }
+    let raw = packed.get(at..at.checked_add(4)?)?;
+    Some(std::array::from_fn(|i| bytemuck::cast(raw[i])))
 }
 
 /// Determines whether quad `q` requires cutout filtering (`PASS_CUTOUT`).
@@ -485,8 +498,7 @@ fn quad_is_cutout(
     {
         return ((words[3] & 0xFFFF) as u16 & super::OPAQUE_LAYER) == 0;
     }
-    if let Some(raw_quad) = spilled_quad_words(packed, q) {
-        let v: &super::TerrainVertex = bytemuck::cast_ref(&raw_quad[0]);
+    if let Some([v, ..]) = spilled_quad(packed, q) {
         return (v.layer & super::OPAQUE_LAYER) == 0;
     }
     default_cutout
@@ -518,8 +530,7 @@ fn include_section_quad(
     {
         return 0;
     }
-    if let Some(raw_quad) = spilled_quad_words(packed, q) {
-        let quad: [super::TerrainVertex; 4] = std::array::from_fn(|i| bytemuck::cast(raw_quad[i]));
+    if let Some(quad) = spilled_quad(packed, q) {
         aabb.include_vertices(&quad);
     }
     MeshletDesc::FLAG_FULL_VERTICES

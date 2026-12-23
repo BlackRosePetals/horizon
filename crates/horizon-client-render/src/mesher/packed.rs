@@ -6,8 +6,24 @@
 //! pass draws the same picture from either layout.
 //!
 //! A mesh's solid range is then one record per quad in mesh order (so `Sides` and the draws
-//! count quads as before), padding to a multiple of 4 slots, and the quads no record fits as
-//! their four vertices: their record holds the distance to those (`FULL`). A record:
+//! count quads as before), padding to a multiple of 4 slots, the quads no record fits as
+//! their four vertices, and the box quads' second slots, padded to a multiple of 4 again. A
+//! quad's record holds the distance to its vertices or its second slot (`FULL`).
+//!
+//! A box quad (`FULL | BOX`) is one whose corners take, on each axis, one of two positions
+//! at any `f32`: cross-model plants, and faces off the block's 1/16 grid or lit unevenly on
+//! it. It takes two slots instead of five. Its second slot is the lower and then the upper
+//! x, y and z. Its record:
+//!
+//! - word 0: the colour, or with `GRAYS` the tint and alpha as a cube face's word 0;
+//! - word 1: with `GRAYS`, each corner's grey level before the tint;
+//! - word 2: the UVs, as a cube face's word 2;
+//! - word 3: the layer, corner 0's light (12 bits) and corner 3's upper 4;
+//! - word 4: corners 1 and 2's light (12 bits each) and corner 3's lower 8;
+//! - word 5: `FULL`, `BOX`, `GRAYS`, each corner's x, y, z side (3 bits each, from bit 16)
+//!   and the distance to the second slot (16 bits).
+//!
+//! A cube face's record:
 //!
 //! - word 0: the tint (0xRRGGBB as the mesher multiplies it) and the colour's alpha byte;
 //! - word 1: each corner's grey level before the tint;
@@ -41,6 +57,11 @@ pub const RECT: u32 = 1 << 30;
 /// `ext_u`/`ext_w` fields hold block counts (`1..=16`) and whose UVs repeat across the tile.
 /// Bit 25 of word 5 stores `uv_swap`.
 pub const GREEDY: u32 = 1 << 29;
+/// With `FULL`, word 5's bit of a box quad's record, whose second slot is word 5's low 16
+/// bits of slots on.
+pub const BOX: u32 = 1 << 30;
+/// With `FULL | BOX`, word 5's bit of a box quad whose corners have their own grey levels.
+pub const GRAYS: u32 = 1 << 29;
 const GRID: u32 = 16;
 /// The step of a corner's own alpha (words 3 and 4's codes): 255 / 5.
 pub const ALPHA_STEP: u32 = 51;
@@ -75,6 +96,144 @@ pub fn set_greedy_decodable(on: bool) -> bool {
 
 /// The order corners go round a face: (du, dw) of each step.
 const ROUND: [[u32; 2]; 4] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+
+/// `quad`'s UVs as a record's word 2 (the rectangle and each corner's edges of it), with
+/// each corner's UV in 1/32 of the sprite.
+fn uv_word(quad: &[TerrainVertex; 4]) -> Option<(u32, [[u32; 2]; 4])> {
+    // At most two values each way.
+    let mut u_min = u32::MAX;
+    let mut u_max = 0u32;
+    let mut v_min = u32::MAX;
+    let mut v_max = 0u32;
+    let mut uvs = [[0u32; 2]; 4];
+    for (uv, v) in uvs.iter_mut().zip(quad) {
+        let ru = u32::from(v.uv[0]);
+        let rv = u32::from(v.uv[1]);
+        if (ru | rv) & 1023 != 0 {
+            return None;
+        }
+        let u0 = ru >> 10;
+        let v0 = rv >> 10;
+        uv[0] = u0;
+        uv[1] = v0;
+        u_min = u_min.min(u0);
+        u_max = u_max.max(u0);
+        v_min = v_min.min(v0);
+        v_max = v_max.max(v0);
+    }
+    let mut select = 0u32;
+    for (i, &[u0, v0]) in uvs.iter().enumerate() {
+        if u0 == u_max && u0 != u_min {
+            select |= 1 << (2 * i);
+        } else if u0 != u_min {
+            return None;
+        }
+        if v0 == v_max && v0 != v_min {
+            select |= 1 << (2 * i + 1);
+        } else if v0 != v_min {
+            return None;
+        }
+    }
+    let rect = u_min | u_max << 6 | v_min << 12 | v_max << 18;
+    Some((rect | select << 24, uvs))
+}
+
+/// A quad's light in 12 bits, when it is on the steps of four smooth light averages to.
+fn light12(light: u16) -> Option<u32> {
+    let raw = u32::from(light);
+    (raw & 0x0303 == 0).then_some(((raw & 0xFF) >> 2) | ((raw >> 10) << 6))
+}
+
+/// `quad` as a box quad's record (its distance to the second slot left 0) and second slot.
+pub fn pack_box(quad: &[TerrainVertex; 4], tint: u32) -> Option<([u32; 6], [u32; 6])> {
+    let layer = quad[0].layer;
+    if quad[1].layer != layer || quad[2].layer != layer || quad[3].layer != layer {
+        return None;
+    }
+    let mut ends = [0u32; 6];
+    let mut sides = 0u32;
+    for axis in 0..3 {
+        let lo = quad[0].pos[axis].to_bits();
+        let mut hi = lo;
+        for (i, v) in quad.iter().enumerate().skip(1) {
+            let at = v.pos[axis].to_bits();
+            if at != lo {
+                if hi != lo && at != hi {
+                    return None;
+                }
+                hi = at;
+                sides |= 1 << (3 * i + axis);
+            }
+        }
+        ends[axis] = lo;
+        ends[axis + 3] = hi;
+    }
+    let (uv, _) = uv_word(quad)?;
+    let mut light = [0u32; 4];
+    for (to, v) in light.iter_mut().zip(quad) {
+        *to = light12(v.light)?;
+    }
+    let mut words = [
+        quad[0].color,
+        0,
+        uv,
+        u32::from(layer) | light[0] << 16 | (light[3] >> 8) << 28,
+        light[1] | light[2] << 12 | (light[3] & 255) << 24,
+        FULL | BOX | sides << 16,
+    ];
+    if quad[1..].iter().any(|v| v.color != quad[0].color) {
+        // Tinted grey levels, as a cube face's; its alpha codes have no room here.
+        let mut color = [0; 6];
+        pack_cube_color(quad, tint, &mut color)?;
+        if color[3] | color[4] != 0 {
+            return None;
+        }
+        words[0] = color[0];
+        words[1] = color[1];
+        words[5] |= GRAYS;
+    }
+    debug_assert!((0..4).all(|c| {
+        bytemuck::bytes_of(&box_vertex(&words, &ends, c)) == bytemuck::bytes_of(&quad[c])
+    }));
+    Some((words, ends))
+}
+
+/// Corner `corner` of a box quad, as terrain.wgsl's `box_corner` expands it.
+pub fn box_vertex(words: &[u32; 6], ends: &[u32; 6], corner: usize) -> TerrainVertex {
+    let [w0, w1, w2, w3, w4, w5] = *words;
+    let i = corner as u32;
+    let sides = w5 >> (16 + 3 * i);
+    let pos =
+        std::array::from_fn(|axis| f32::from_bits(ends[axis + 3 * (sides >> axis & 1) as usize]));
+    let light = [
+        w3 >> 16 & 0xFFF,
+        w4 & 0xFFF,
+        w4 >> 12 & 0xFFF,
+        (w3 >> 28) << 8 | w4 >> 24,
+    ][corner];
+    let color = if w5 & GRAYS != 0 {
+        let g = w1 >> (8 * i) & 255;
+        let [r, gr, b] = channels(w0).map(|t| g * t / 255);
+        r | gr << 8 | b << 16 | w0 & 0xFF00_0000
+    } else {
+        w0
+    };
+    TerrainVertex {
+        pos,
+        uv: uv_of(w2, i),
+        layer: (w3 & 0xFFFF) as u16,
+        light: ((light & 63) << 2 | (light >> 6 & 63) << 10) as u16,
+        color,
+    }
+}
+
+/// Corner `i`'s UV from a record's word 2.
+fn uv_of(w2: u32, i: u32) -> [u16; 2] {
+    let select = w2 >> 24;
+    let us = select >> (2 * i) & 1;
+    let vs = select >> (2 * i + 1) & 1;
+    [w2 >> (6 * us) & 63, w2 >> (12 + 6 * vs) & 63].map(|k| (k << 10) as u16)
+}
 
 /// `quad`'s record, if one gives back its four vertices exactly. `tint`: what the mesher
 /// multiplied its grey levels by (`UNKNOWN_TINT` when it does not say).
@@ -187,41 +346,7 @@ pub fn pack_quad_with_size(
     } else {
         return None;
     };
-    // UVs in 1/32 of the sprite, at most two values each way.
-    let mut u_min = u32::MAX;
-    let mut u_max = 0u32;
-    let mut v_min = u32::MAX;
-    let mut v_max = 0u32;
-    let mut uvs = [[0u32; 2]; 4];
-    for (uv, v) in uvs.iter_mut().zip(quad) {
-        let ru = u32::from(v.uv[0]);
-        let rv = u32::from(v.uv[1]);
-        if (ru | rv) & 1023 != 0 {
-            return None;
-        }
-        let u0 = ru >> 10;
-        let v0 = rv >> 10;
-        uv[0] = u0;
-        uv[1] = v0;
-        u_min = u_min.min(u0);
-        u_max = u_max.max(u0);
-        v_min = v_min.min(v0);
-        v_max = v_max.max(v0);
-    }
-    let mut select = 0u32;
-    for (i, &[u0, v0]) in uvs.iter().enumerate() {
-        if u0 == u_max && u0 != u_min {
-            select |= 1 << (2 * i);
-        } else if u0 != u_min {
-            return None;
-        }
-        if v0 == v_max && v0 != v_min {
-            select |= 1 << (2 * i + 1);
-        } else if v0 != v_min {
-            return None;
-        }
-    }
-    let rect = u_min | u_max << 6 | v_min << 12 | v_max << 18;
+    let (rect, uvs) = uv_word(quad)?;
     let mut light = [0u32; 4];
     let light_bits = if cube { 12 } else { 16 };
     if cube {
@@ -241,7 +366,7 @@ pub fn pack_quad_with_size(
     let mut words = [
         quad[0].color,
         0,
-        rect | select << 24,
+        rect,
         u32::from(layer) | light[0] << 16,
         light[1] | light[2] << light_bits,
         light[3],
@@ -399,10 +524,7 @@ pub fn packed_vertex(words: &[u32; 6], corner: usize) -> TerrainVertex {
     } else {
         cube_corner(words, i)
     };
-    let select = w2 >> 24;
-    let us = select >> (2 * i) & 1;
-    let vs = select >> (2 * i + 1) & 1;
-    let uv = [w2 >> (6 * us) & 63, w2 >> (12 + 6 * vs) & 63].map(|k| (k << 10) as u16);
+    let uv = uv_of(w2, i);
     let light = if rect {
         [w3 >> 16, w4, w4 >> 16, w5][corner] as u16
     } else {
@@ -475,46 +597,72 @@ pub fn layout_into_with_greedy(
     if !has_greedy && n + pad >= 4 * n {
         return;
     }
-    let max_full = if has_greedy {
+    // The slots past the records that still come to less than the vertices would.
+    let max_extra = if has_greedy {
         usize::MAX
     } else {
-        (3 * n - pad - 1) / 4
+        (3 * n).saturating_sub(pad + 1)
     };
     let had_cap = out.capacity() > 0;
     out.reserve(n + pad);
     let mut full = 0usize;
+    let mut boxes = 0usize;
     for (i, (q, &t)) in quads[..n].iter().zip(&tints[..n]).enumerate() {
         let [su, sw] = greedy.get(i).copied().unwrap_or([1, 1]);
-        match pack_quad_with_size(q, t, su, sw) {
-            Some(words) => out.push(words),
+        if let Some(words) = pack_quad_with_size(q, t, su, sw) {
+            out.push(words);
+            continue;
+        }
+        // The distance to a box quad's second slot has 16 bits: at most five slots a quad
+        // lie before it.
+        match pack_box(q, t).filter(|_| su <= 1 && sw <= 1 && 5 * n < 1 << 16) {
+            Some((words, _)) => {
+                boxes += 1;
+                out.push(words);
+            }
             None => {
                 full += 1;
-                if full > max_full {
-                    if had_cap {
-                        out.clear();
-                    } else {
-                        *out = Vec::new();
-                    }
-                    return;
-                }
                 out.push([0, 0, 0, 0, 0, FULL]);
             }
         }
+        if 4 * full + boxes > max_extra {
+            if had_cap {
+                out.clear();
+            } else {
+                *out = Vec::new();
+            }
+            return;
+        }
     }
     out.resize(n + pad, [0; 6]);
-    if full == 0 {
+    if full + boxes == 0 {
         return;
     }
-    out.reserve_exact(4 * full);
-    let mut next = n + pad;
+    out.reserve_exact((4 * full + boxes).next_multiple_of(4));
+    // The vertices first: they start on a multiple of 4 slots.
     for (i, q) in quads[..n].iter().enumerate() {
         if out[i][5] == FULL {
-            out[i][0] = (next - i) as u32;
-            next += 4;
+            out[i][0] = (out.len() - i) as u32;
             for v in q {
                 out.push(bytemuck::cast::<TerrainVertex, [u32; 6]>(*v));
             }
         }
+    }
+    if boxes == 0 {
+        return;
+    }
+    for (i, q) in quads[..n].iter().enumerate() {
+        if out[i][5] & (FULL | BOX) == FULL | BOX {
+            out[i][5] |= (out.len() - i) as u32;
+            // The record has packed once: its second slot is there.
+            let ends = pack_box(q, tints[i]).map_or([0; 6], |(_, ends)| ends);
+            out.push(ends);
+        }
+    }
+    out.resize(out.len().next_multiple_of(4), [0; 6]);
+    // The padding after the box quads can make up what they saved in a small mesh.
+    if !has_greedy && out.len() >= 4 * n {
+        out.clear();
     }
 }
 
@@ -690,13 +838,64 @@ mod tests {
         assert!(pack_quad(&light, TINT).is_none());
     }
 
+    /// A face no record and no box fits: its corners take three heights.
+    fn bent() -> [TerrainVertex; 4] {
+        let mut quad = top([0, 1, 2, 3]);
+        quad[1].pos[1] = 8.5;
+        quad[2].pos[1] = 9.5;
+        quad
+    }
+
+    /// A cross-model plant's plane, off the grid at its block's random offset.
+    fn plant() -> [TerrainVertex; 4] {
+        let mut quad = top([0, 1, 2, 3]);
+        let pos = [
+            [3.173_4, 9.0, 5.061_2],
+            [3.173_4, 8.0, 5.061_2],
+            [3.971_1, 8.0, 5.858_9],
+            [3.971_1, 9.0, 5.858_9],
+        ];
+        for (v, pos) in quad.iter_mut().zip(pos) {
+            v.pos = pos;
+            v.color = tinted(204, TINT);
+        }
+        quad
+    }
+
+    #[test]
+    fn plants_and_unevenly_lit_slabs_take_two_slots() {
+        let mut slab = top([0, 1, 2, 3]);
+        for (i, v) in slab.iter_mut().enumerate() {
+            v.pos[1] = 8.5;
+            v.light = [0x00F0, 0x80A4, 0x40FC, 0xF000][i];
+        }
+        for quad in [plant(), slab] {
+            let (words, ends) = pack_box(&quad, TINT).expect("two positions an axis");
+            for (corner, v) in quad.iter().enumerate() {
+                assert!(same(&box_vertex(&words, &ends, corner), v), "{corner}");
+            }
+        }
+        assert!(pack_box(&bent(), TINT).is_none());
+        // A face, the plant, a bent quad and the slab: records, then the bent quad's
+        // vertices on a multiple of 4, then the second slots.
+        let quads = [top([0, 1, 2, 3]), plant(), bent(), slab];
+        let solid: Vec<TerrainVertex> = quads.into_iter().flatten().collect();
+        let out = layout(&solid, &[TINT; 4]);
+        assert_eq!(out.len(), 12);
+        assert_eq!(out[2][5], FULL);
+        assert_eq!(2 + out[2][0], 4);
+        for (at, second) in [(1usize, 8usize), (3, 9)] {
+            assert_eq!(out[at][5] & (FULL | BOX), FULL | BOX);
+            assert_eq!(at + (out[at][5] & 0xFFFF) as usize, second);
+            for (corner, v) in quads[at].iter().enumerate() {
+                assert!(same(&box_vertex(&out[at], &out[second], corner), v));
+            }
+        }
+    }
+
     #[test]
     fn a_quad_without_a_record_points_at_its_own_vertices() {
-        let mut odd = top([0, 1, 2, 3]);
-        // The rectangle layout requires one shared color, so this tinted face spills.
-        for v in &mut odd {
-            v.pos[1] = 8.5;
-        }
+        let odd = bent();
         let mut solid: Vec<TerrainVertex> = Vec::new();
         for _ in 0..4 {
             solid.extend(top([0, 1, 2, 3]));
@@ -726,10 +925,7 @@ mod tests {
 
     #[test]
     fn rejected_layout_drops_fresh_capacity_but_keeps_reused_buffer() {
-        let mut odd = top([0, 1, 2, 3]);
-        for v in &mut odd {
-            v.pos[1] = 8.5;
-        }
+        let odd = bent();
         let solid: Vec<TerrainVertex> = (0..16).flat_map(|_| odd).collect();
         let tints = [TINT; 16];
         let mut fresh = Vec::new();
@@ -745,10 +941,7 @@ mod tests {
     #[test]
     fn spilled_quads_reserve_exact_slots() {
         let quad = top([0, 1, 2, 3]);
-        let mut odd = quad;
-        for v in &mut odd {
-            v.pos[1] = 8.5;
-        }
+        let odd = bent();
         let mut solid: Vec<TerrainVertex> = Vec::with_capacity(4096 * 4);
         for _ in 0..4095 {
             solid.extend_from_slice(&quad);

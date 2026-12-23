@@ -232,9 +232,9 @@ fn ms_terrain(
                     v_out,
                 );
             } else {
-                let spill_base = slot + a.x;
                 for (var k = 0u; k < 4u; k++) {
-                    let wire = to_wire(corner_vertex(arena_vertex(spill_base + k), origin));
+                    let ac = full_corner(slot, vec3<u32>(a.x, a.y, b.x), vec3<u32>(b.y, c.x, c.y), k);
+                    let wire = to_wire(corner_vertex(ac, origin));
                     terrain_mesh_out.vertices[v_out + k] = wire;
                     clips[k] = wire.clip;
                 }

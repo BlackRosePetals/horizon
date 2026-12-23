@@ -1047,7 +1047,7 @@ impl Arena {
 }
 
 /// Expands per-quad `sources` to match `packed` arena slots: compact records (`FULL == 0`)
-/// store their source at their record slot `q`, while fallback quads (`FULL != 0`) store their
+/// and box quads store their source at their record slot `q`, while fallback quads (`FULL != 0`) store their
 /// source at their first vertex slot `q + rec[0]`, matching `pack_atlas::PULL_FLAT`.
 pub(crate) fn expand_packed_sources(
     packed: &[[u32; 6]],
@@ -1058,7 +1058,8 @@ pub(crate) fn expand_packed_sources(
     }
     let mut out = vec![crate::mesher::TerrainSource::default(); packed.len()];
     for (q, (&rec, &src)) in packed.iter().zip(sources).enumerate() {
-        if rec[5] & crate::mesher::packed::FULL == 0 {
+        // A box quad's source is its record's too: nothing reads vertices of its own.
+        if rec[5] & crate::mesher::packed::FULL == 0 || rec[5] & crate::mesher::packed::BOX != 0 {
             out[q] = src;
         } else if let Some(slot) = out.get_mut(q + rec[0] as usize) {
             *slot = src;

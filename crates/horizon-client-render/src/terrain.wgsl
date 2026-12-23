@@ -579,6 +579,48 @@ fn packed_corner(lo: vec3<u32>, hi: vec3<u32>, corner: u32) -> ArenaCorner {
     return ArenaCorner(bitcast<vec3<u32>>(pos),
         vec3(packed_uv, (hi.x & 0xffffu) | (packed_light << 16u), color), greedy);
 }
+// `packed::box_vertex`: corner `corner` of a box quad, its record's words lo and hi, its
+// second slot's lower and upper x, y, z.
+fn box_corner(lo: vec3<u32>, hi: vec3<u32>, lower: vec3<u32>, upper: vec3<u32>,
+    corner: u32) -> ArenaCorner {
+    let sides = hi.z >> (16u + 3u * corner);
+    let p = vec3(
+        select(lower.x, upper.x, (sides & 1u) != 0u),
+        select(lower.y, upper.y, (sides & 2u) != 0u),
+        select(lower.z, upper.z, (sides & 4u) != 0u),
+    );
+    let sel = lo.z >> 24u;
+    let u = (lo.z >> (6u * ((sel >> (2u * corner)) & 1u))) & 63u;
+    let v = (lo.z >> (12u + 6u * ((sel >> (2u * corner + 1u)) & 1u))) & 63u;
+    var light = (hi.x >> 16u) & 0xfffu;
+    if corner == 1u {
+        light = hi.y & 0xfffu;
+    } else if corner == 2u {
+        light = (hi.y >> 12u) & 0xfffu;
+    } else if corner == 3u {
+        light = ((hi.x >> 28u) << 8u) | (hi.y >> 24u);
+    }
+    let packed_light = ((light & 63u) << 2u) | (((light >> 6u) & 63u) << 10u);
+    var color = lo.x;
+    if (hi.z & 0x20000000u) != 0u {
+        let g = (lo.y >> (8u * corner)) & 255u;
+        color = mul_div_255(g, (lo.x >> 16u) & 255u)
+            | (mul_div_255(g, (lo.x >> 8u) & 255u) << 8u)
+            | (mul_div_255(g, lo.x & 255u) << 16u)
+            | (lo.x & 0xff000000u);
+    }
+    return ArenaCorner(p, vec3((u << 10u) | (v << 26u),
+        (hi.x & 0xffffu) | (packed_light << 16u), color), false);
+}
+// Corner `corner` of a quad whose record at `slot` (words lo and hi) has `packed::FULL`: a
+// box quad's (`packed::BOX`), or its own vertex, word 0 slots on.
+fn full_corner(slot: u32, lo: vec3<u32>, hi: vec3<u32>, corner: u32) -> ArenaCorner {
+    if (hi.z & 0x40000000u) == 0u {
+        return arena_vertex(slot + lo.x + corner);
+    }
+    let second = arena_vertex(slot + (hi.z & 0xffffu));
+    return box_corner(lo, hi, second.p, second.r, corner);
+}
 // `lod::packed::Face::vertices`: corner `corner` of the far record whose words are lo (0 to
 // 2) and hi (3 to 5). A far quad is a rectangle in an axis-aligned plane with one colour,
 // one light and one layer, so the record holds the rectangle and this rebuilds the four
@@ -640,9 +682,10 @@ fn section_corner(vertex: u32) -> SectionCorner {
     let a = arena_page[slot * 3u];
     let b = arena_page[slot * 3u + 1u];
     let c = arena_page[slot * 3u + 2u];
-    // `packed::FULL`: the quad's four vertices, word 0 slots on.
+    // `packed::FULL`: a box quad, or the quad's four vertices.
     if (c.y & 0x80000000u) != 0u {
-        return SectionCorner(arena_vertex(slot + a.x + corner), slot, true);
+        return SectionCorner(full_corner(slot, vec3(a.x, a.y, b.x), vec3(b.y, c.x, c.y), corner),
+            slot, true);
     }
     return SectionCorner(packed_corner(vec3(a.x, a.y, b.x), vec3(b.y, c.x, c.y), corner), slot,
         true);

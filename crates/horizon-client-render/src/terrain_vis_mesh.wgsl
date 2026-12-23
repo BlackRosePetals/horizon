@@ -100,9 +100,9 @@ fn ms_vis_opaque(
                     clips[corner] = clip;
                 }
             } else {
-                let spill_base = slot + a.x;
+                let b = arena_page[slot * 3u + 1u];
                 for (var k = 0u; k < 4u; k++) {
-                    let ac = arena_vertex(spill_base + k);
+                    let ac = full_corner(slot, vec3<u32>(a.x, a.y, b.x), vec3<u32>(b.y, c.x, c.y), k);
                     let pos = bitcast<vec3<f32>>(ac.p) + origin.xyz;
                     let clip = fade_depth(globals.view_proj * vec4<f32>(pos, 1.0), origin.w);
                     vis_opaque_out.vertices[v_out + k].clip = clip;
@@ -263,9 +263,8 @@ fn ms_vis_cutout(
                     clips[corner] = clip;
                 }
             } else {
-                let spill_base = slot + a.x;
                 for (var k = 0u; k < 4u; k++) {
-                    let ac = arena_vertex(spill_base + k);
+                    let ac = full_corner(slot, vec3<u32>(a.x, a.y, b.x), vec3<u32>(b.y, c.x, c.y), k);
                     let layer = corner_layer(ac);
                     let position = bitcast<vec3<f32>>(ac.p);
                     let uv = vec2<u32>(ac.r.x & 0xffffu, ac.r.x >> 16u);
