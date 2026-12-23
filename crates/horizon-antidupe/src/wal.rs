@@ -163,21 +163,8 @@ impl Allocator {
         self.bound
     }
 
-    fn open(dir: &Path, instance: u16) -> io::Result<(Self, bool)> {
-        fs::create_dir_all(dir)?;
-        // Persist the directory entry too when the store is opened for the first time.
-        if let Some(world) = dir.parent() {
-            sync_dir(world)?;
-            if let Some(parent) = world.parent().filter(|p| !p.as_os_str().is_empty()) {
-                sync_dir(parent)?;
-            }
-        }
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("ledger.lock"))?;
-        lock.try_lock().map_err(io::Error::from)?;
+    /// The ID state of the store `lock` holds ([`lock`]).
+    fn open(dir: &Path, instance: u16, lock: File) -> io::Result<(Self, bool)> {
         let (bound, clean) = match fs::read(dir.join(STATE_FILE)) {
             Ok(bytes) => {
                 let body = verify_crc(&bytes)?;
@@ -260,17 +247,151 @@ impl Allocator {
     }
 }
 
+/// Takes the store's lock, making its folder first. Nothing else writes the store while the
+/// returned file is open.
+pub(crate) fn lock(dir: &Path) -> io::Result<File> {
+    fs::create_dir_all(dir)?;
+    // Persist the directory entry too when the store is opened for the first time.
+    if let Some(world) = dir.parent() {
+        sync_dir(world)?;
+        if let Some(parent) = world.parent().filter(|p| !p.as_os_str().is_empty()) {
+            sync_dir(parent)?;
+        }
+    }
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("ledger.lock"))?;
+    lock.try_lock().map_err(io::Error::from)?;
+    Ok(lock)
+}
+
 pub(crate) fn open_with_config(
     dir: &Path,
     instance: u16,
     config: &crate::Config,
+    lock: File,
+    ahead: Option<Ahead>,
 ) -> io::Result<(State, Allocator, Writer, bool)> {
     open_inner(
         dir,
         instance,
         Duration::from_millis(config.flush_ms),
         config.into(),
+        lock,
+        ahead,
     )
+}
+
+/// The snapshot and log, decoded and replayed before the open ([`read_ahead`]), with the digests
+/// of the bytes they were read from.
+pub(crate) struct Ahead {
+    instance: u16,
+    files: [Option<(u64, Digest)>; 2],
+    state: State,
+    shadow: State,
+    generation: u64,
+}
+
+impl Ahead {
+    /// Whether the store [`binding`] named is byte for byte the one decoded here.
+    pub(crate) fn matches(&self, found: &Binding, instance: u16) -> bool {
+        self.instance == instance && found.0[..2] == self.files
+    }
+}
+
+/// A reader that hashes what is read through it.
+struct Hashed<R> {
+    inner: R,
+    hasher: sha2::Sha256,
+    len: u64,
+}
+
+impl<R: Read> Hashed<R> {
+    /// The length and SHA-256 of the bytes read.
+    fn digest(self) -> (u64, Digest) {
+        use sha2::Digest as _;
+        (self.len, self.hasher.finalize().into())
+    }
+}
+
+impl<R: Read> Read for Hashed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        use sha2::Digest as _;
+        let read = self.inner.read(buf)?;
+        self.hasher.update(&buf[..read]);
+        self.len += read as u64;
+        Ok(read)
+    }
+}
+
+/// Decodes a store as [`open_inner`] will, writing and logging nothing. `None` for anything but
+/// a whole, current log, and for any error: the open reads those itself, and reports them.
+fn read_ahead(dir: &Path, instance: u16) -> Option<Ahead> {
+    // This runs before the world's validation, which refuses links out of the world: nothing
+    // behind a link is read here.
+    let file_type = |path: &Path| fs::symlink_metadata(path).map(|found| found.file_type());
+    if !file_type(dir).ok()?.is_dir() || !file_type(&dir.join(WAL_FILE)).ok()?.is_file() {
+        return None;
+    }
+    match file_type(&dir.join(SNAPSHOT_FILE)) {
+        Ok(found) if !found.is_file() => return None,
+        Err(err) if err.kind() != io::ErrorKind::NotFound => return None,
+        _ => {}
+    }
+    let (snapshot, (mut state, generation)) = match fs::read(dir.join(SNAPSHOT_FILE)) {
+        Ok(bytes) => (
+            Some(digest_bytes(&bytes)),
+            codec::read_snapshot(verify_crc(&bytes).ok()?, instance).ok()?,
+        ),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => (None, (State::new(instance), 0)),
+        Err(_) => return None,
+    };
+    state.checkpoint_high_water = state.high_water_seq;
+    // Streamed, as the open reads it: a log can be large. Only the `len` bytes replayed are
+    // hashed, so a log that grew since never matches.
+    let file = File::open(dir.join(WAL_FILE)).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut log = Hashed {
+        inner: file.take(len),
+        hasher: Default::default(),
+        len: 0,
+    };
+    let replayed = scan_prefix(&mut log, len, Some(generation), |batch, record| {
+        state.apply(batch.tick, &record)
+    });
+    if !matches!(replayed, Ok(Replay::Current)) {
+        return None;
+    }
+    Some(Ahead {
+        instance,
+        files: [snapshot, Some(log.digest())],
+        shadow: state.for_shadow(),
+        state,
+        generation,
+    })
+}
+
+type Reading = (PathBuf, thread::JoinHandle<Option<Ahead>>);
+
+static AHEAD: Mutex<Option<Reading>> = Mutex::new(None);
+
+/// [`read_ahead`] on a thread of its own, for [`take_ahead`].
+pub(crate) fn start_ahead(dir: PathBuf, instance: u16) {
+    let read = dir.clone();
+    if let Ok(reading) = thread::Builder::new()
+        .name("horizon-antidupe-read".into())
+        .spawn(move || read_ahead(&read, instance))
+    {
+        *AHEAD.lock().unwrap() = Some((dir, reading));
+    }
+}
+
+/// What [`start_ahead`] read of `dir`, waited for.
+pub(crate) fn take_ahead(dir: &Path) -> Option<Ahead> {
+    let (_, reading) = AHEAD.lock().unwrap().take_if(|(of, _)| of == dir)?;
+    reading.join().ok().flatten()
 }
 
 fn open_inner(
@@ -278,23 +399,35 @@ fn open_inner(
     instance: u16,
     flush_period: Duration,
     limits: Limits,
+    lock: File,
+    ahead: Option<Ahead>,
 ) -> io::Result<(State, Allocator, Writer, bool)> {
-    let (allocator, mut post_crash) = Allocator::open(dir, instance)?;
+    let (allocator, mut post_crash) = Allocator::open(dir, instance, lock)?;
     // Publish the ID state first so an interrupted initial open can be retried.
     allocator.persist(allocator.bound, false)?;
-    let (mut state, generation) = match fs::read(dir.join(SNAPSHOT_FILE)) {
-        Ok(bytes) => codec::read_snapshot(verify_crc(&bytes)?, instance)?,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => (State::new(instance), 0),
-        Err(err) => return Err(err),
+    let (mut state, generation, shadow) = match ahead {
+        Some(ahead) => (ahead.state, ahead.generation, Some(ahead.shadow)),
+        None => {
+            let (mut state, generation) = match fs::read(dir.join(SNAPSHOT_FILE)) {
+                Ok(bytes) => codec::read_snapshot(verify_crc(&bytes)?, instance)?,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => (State::new(instance), 0),
+                Err(err) => return Err(err),
+            };
+            state.checkpoint_high_water = state.high_water_seq;
+            (state, generation, None)
+        }
     };
-    state.checkpoint_high_water = state.high_water_seq;
     let mut file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
         .open(dir.join(WAL_FILE))?;
-    let replay = replay(&mut file, &mut state, generation)?;
+    // A store read ahead is replayed already, from a current log.
+    let replay = match shadow {
+        Some(_) => Replay::Current,
+        None => replay(&mut file, &mut state, generation)?,
+    };
     // No saved holder remains resident across a process restart.
     for saved in state.sealed_places.values_mut() {
         saved.sealed = true;
@@ -331,7 +464,7 @@ fn open_inner(
         generation,
         flush_period,
         limits,
-        state.for_shadow(),
+        shadow.unwrap_or_else(|| state.for_shadow()),
     )?;
     Ok((state, allocator, writer, post_crash))
 }
@@ -342,7 +475,14 @@ pub(crate) fn open(
     instance: u16,
     period: Duration,
 ) -> io::Result<(State, Allocator, Writer, bool)> {
-    open_inner(dir, instance, period, (&crate::Config::default()).into())
+    open_inner(
+        dir,
+        instance,
+        period,
+        (&crate::Config::default()).into(),
+        lock(dir)?,
+        None,
+    )
 }
 
 enum Replay {
@@ -386,7 +526,7 @@ pub(crate) fn assert_audited_release(dir: &Path, id: u64, tick: u64) {
 }
 
 fn scan_prefix(
-    file: &mut File,
+    file: &mut impl Read,
     len: u64,
     generation: Option<u64>,
     mut visit: impl FnMut(Batch, RecordKind),
@@ -2109,7 +2249,8 @@ mod provenance_format_tests {
             age: Duration::from_secs(30 * 86400),
         };
         for tick in 1..=3 {
-            let (mut state, mut ids, mut writer, _) = open_inner(&dir, 0, period, limits).unwrap();
+            let (mut state, mut ids, mut writer, _) =
+                open_inner(&dir, 0, period, limits, lock(&dir).unwrap(), None).unwrap();
             let id = ids.reserve(1).unwrap().start;
             let record = RecordKind::Retire { id };
             state.apply(tick, &record);
@@ -2124,12 +2265,14 @@ mod provenance_format_tests {
         old.set_modified(SystemTime::now() - Duration::from_secs(31 * 86400))
             .unwrap();
         // Startup maintenance ages the first segment out without a checkpoint.
-        let (_, _, writer, _) = open_inner(&dir, 0, period, limits).unwrap();
+        let (_, _, writer, _) =
+            open_inner(&dir, 0, period, limits, lock(&dir).unwrap(), None).unwrap();
         drop(writer);
         assert!(!history.join("0.wal").exists() && !history.join("0.idx").exists());
         assert!(history.join("1.wal").is_file() && history.join("1.idx").is_file());
         limits.history = fs::metadata(history.join("2.wal")).unwrap().len() + 8;
-        let (_, _, writer, _) = open_inner(&dir, 0, period, limits).unwrap();
+        let (_, _, writer, _) =
+            open_inner(&dir, 0, period, limits, lock(&dir).unwrap(), None).unwrap();
         drop(writer);
         assert!(!history.join("1.wal").exists() && !history.join("1.idx").exists());
         assert!(history.join("2.wal").is_file() && history.join("2.idx").is_file());

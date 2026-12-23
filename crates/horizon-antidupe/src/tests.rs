@@ -4598,3 +4598,72 @@ fn same_entity_chunk_entity_to_entity_transfer_reconciles_without_collision() {
     assert_alert(&*ledger, id, AlertKind::LocationCollision);
     assert!(standing(&*ledger).contains(&(id, true)));
 }
+
+#[test]
+fn a_store_read_ahead_opens_as_read_and_is_dropped_once_the_store_changes() {
+    let scratch = Scratch::new();
+    let config = crate::parse_section(ENABLED).unwrap();
+    let record = |slot| {
+        let ledger = scratch.ledger();
+        let id = ledger.reserve(1).start;
+        let place = Place::Chunk {
+            dim: 0,
+            cx: 0,
+            cz: 0,
+        };
+        let held = [totem(
+            id,
+            Location::Block {
+                dim: 0,
+                pos: [0, 64, 0],
+                slot,
+            },
+        )];
+        ledger.census(&Census {
+            tick: 1,
+            pass: Pass::Save,
+            place,
+            held: &held,
+        });
+        ledger.flush(Flush::Shutdown);
+        id
+    };
+    let first = record(0);
+    crate::preload_from_server_toml(ENABLED, &scratch.world());
+    let ledger = crate::ledger::Ledger::open(config.clone(), &scratch.world()).unwrap();
+    assert!(ledger.replayed(|state| state.active.contains_key(&first)));
+    drop(ledger);
+
+    crate::preload_from_server_toml(ENABLED, &scratch.world());
+    let ahead = crate::wal::take_ahead(&scratch.storage()).expect("a current store is read");
+    let binding = || crate::wal::binding(&scratch.storage()).unwrap();
+    assert!(ahead.matches(&binding(), config.instance));
+    record(1);
+    assert!(!ahead.matches(&binding(), config.instance));
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_behind_a_link_is_read_ahead() {
+    let scratch = Scratch::new();
+    let ledger = scratch.ledger();
+    ledger.flush(Flush::Shutdown);
+    drop(ledger);
+    let read = || {
+        crate::preload_from_server_toml(ENABLED, &scratch.world());
+        crate::wal::take_ahead(&scratch.storage()).is_some()
+    };
+    assert!(read());
+    let elsewhere = scratch.0.join("elsewhere");
+    for linked in [
+        scratch.storage().join("wal.log"),
+        scratch.storage().join("snapshot.bin"),
+        scratch.storage(),
+    ] {
+        fs::rename(&linked, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &linked).unwrap();
+        assert!(!read(), "{}", linked.display());
+        fs::remove_file(&linked).unwrap();
+        fs::rename(&elsewhere, &linked).unwrap();
+    }
+}

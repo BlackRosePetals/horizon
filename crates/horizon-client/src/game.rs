@@ -12840,10 +12840,16 @@ pub(crate) fn run_with(
         pack_error = Some(e.to_string());
         mods::content_root(&vanilla_root, &options.mods)
     })?;
+    let world = launch_world(&options);
+    if options.execution_role.is_dedicated_server()
+        && let Some(dir) = world.as_deref()
+    {
+        dedicated::preload_provenance(std::path::Path::new(dir));
+    }
     let mut loaded = load_resources(
         selected_root,
         pack_finders::data_packs(&options.mods),
-        launch_world(&options).as_deref(),
+        world.as_deref(),
         &vanilla_root,
         &early_settings,
         started,

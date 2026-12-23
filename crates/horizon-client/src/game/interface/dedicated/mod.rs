@@ -758,6 +758,14 @@ fn load_provenance(world_dir: &Path) -> Result<Option<Arc<dyn horizon_core::prov
     load_provenance_from(Path::new("server.toml"), world_dir)
 }
 
+/// Starts reading what [`load_provenance`] will need beside the resource load. It reports
+/// nothing: the load itself does, and stops the start where it did.
+pub(in crate::game) fn preload_provenance(world_dir: &Path) {
+    if let Ok(text) = std::fs::read_to_string("server.toml") {
+        horizon_core::provenance::preload(&text, world_dir);
+    }
+}
+
 /// [`load_provenance`] from `file`. Only a missing file means no anti-dupe: one that can't be read
 /// (permissions, an I/O error, not UTF-8) may well enable it, so the start stops and says why.
 fn load_provenance_from(

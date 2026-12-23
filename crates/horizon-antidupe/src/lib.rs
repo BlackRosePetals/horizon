@@ -15,6 +15,17 @@ use std::{path::Path, sync::Arc};
 
 pub fn install() {
     provenance::register_loader(load_from_server_toml);
+    provenance::register_preloader(preload_from_server_toml);
+}
+
+/// Starts decoding the ledger of an enabled `[antidupe]` on a thread of its own, for the open
+/// that follows. It only reads.
+pub fn preload_from_server_toml(server_toml: &str, world_dir: &Path) {
+    if let Ok(config) = parse_section(server_toml)
+        && config.enabled
+    {
+        ledger::preload(&config, world_dir);
+    }
 }
 
 pub fn load_from_server_toml(server_toml: &str, world_dir: &Path) -> Loaded {

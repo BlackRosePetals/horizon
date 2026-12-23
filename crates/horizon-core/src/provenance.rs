@@ -426,6 +426,21 @@ pub enum Loaded {
 pub type Loader = fn(server_toml: &str, world_dir: &Path) -> Loaded;
 
 static LOADER: OnceLock<Loader> = OnceLock::new();
+/// Starts reading what [`Loader`] will need, ahead of it.
+pub type Preloader = fn(server_toml: &str, world_dir: &Path);
+static PRELOADER: OnceLock<Preloader> = OnceLock::new();
+
+pub fn register_preloader(preloader: Preloader) -> bool {
+    PRELOADER.set(preloader).is_ok()
+}
+
+/// Lets a loader that asked for it read ahead for a later [`load`] of the same world. Writes
+/// nothing and reports nothing: [`load`] stays the one that opens, and fails.
+pub fn preload(server_toml: &str, world_dir: &Path) {
+    if let Some(preloader) = PRELOADER.get() {
+        preloader(server_toml, world_dir);
+    }
+}
 
 pub fn register_loader(loader: Loader) -> bool {
     LOADER.set(loader).is_ok()
