@@ -15,7 +15,7 @@ use mio::{Events, Interest, Poll, Registry, Token, Waker};
 use std::{
     io::{ErrorKind, Read, Write},
     sync::{
-        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
+        Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError,
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -40,6 +40,21 @@ const MAX_PACKETS_PER_TURN: usize = 64;
 /// bounding turns that receive large partial frames or empty frames.
 const MAX_READS_PER_TURN: usize = 16;
 const WAKER: Token = Token(usize::MAX);
+
+/// Connections told to disconnect whose disconnect is not on the socket yet.
+static DISCONNECTING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// Waits, up to `limit`, until every connection told to disconnect has written
+/// its disconnect to its socket (or closed): a server's stop must not end before
+/// the message is on its way. Returns whether none is left.
+pub fn wait_for_disconnects(limit: Duration) -> bool {
+    let (count, closed) = &DISCONNECTING;
+    let count = count.lock().unwrap_or_else(PoisonError::into_inner);
+    let (count, _) = closed
+        .wait_timeout_while(count, limit, |count| *count > 0)
+        .unwrap_or_else(PoisonError::into_inner);
+    *count == 0
+}
 
 /// The play state's side of a connection (conn.rs's `PlayConn`).
 pub(super) trait Session: Send {
@@ -98,6 +113,8 @@ struct Queue {
     at: At,
     /// In its thread's list of outboxes to serve.
     listed: bool,
+    /// Counted in [`DISCONNECTING`].
+    disconnecting: bool,
 }
 
 // Include allocation capacity and geometric queue growth, even for empty bodies.
@@ -133,6 +150,12 @@ pub(super) struct Outbox {
     /// The reader is this process: if it stopped reading, that would be a bug of its own.
     capped: bool,
     worker: Arc<Worker>,
+}
+/// An outbox no thread ever took is gone with its disconnect unsent.
+impl Drop for Outbox {
+    fn drop(&mut self) {
+        self.disconnect_sent();
+    }
 }
 impl Outbox {
     #[cfg(any(test, feature = "test-payload-probe"))]
@@ -200,6 +223,13 @@ impl Outbox {
                 return None;
             }
             (_, None) => {
+                if end == Some(End::Disconnect) {
+                    q.disconnecting = true;
+                    *DISCONNECTING
+                        .0
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) += 1;
+                }
                 q.bodies.reserve(bodies.len());
                 for body in bodies.drain(..) {
                     q.bodies.push(Queued {
@@ -342,6 +372,18 @@ impl Outbox {
         q.at = At::Closed;
         q.bodies = Vec::new();
         q.end = None;
+        drop(q);
+        self.disconnect_sent();
+    }
+    /// The connection owes [`wait_for_disconnects`] nothing more.
+    fn disconnect_sent(&self) {
+        if std::mem::take(&mut self.queue().disconnecting) {
+            *DISCONNECTING
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) -= 1;
+            DISCONNECTING.1.notify_all();
+        }
     }
 }
 
@@ -979,6 +1021,7 @@ impl Conn {
         self.serve_buf = bodies;
         if finished && self.draining && self.written == self.out.len() && self.close_at.is_none() {
             self.close_at = Some(now + LINGER);
+            self.outbox.disconnect_sent();
         }
     }
 
