@@ -192,8 +192,10 @@ const STRING_PARSER: i32 = 5;
 
 /// Each argument node's parser in the client's numbering (`ids`). A parser the client lacks, or a registry
 /// argument naming a registry it lacks (`absent`, e.g. `/time`'s `minecraft:world_clock` for 1.21.11), becomes
-/// a string (a greedy one on a node nothing follows, a word otherwise) whose suggestions the client asks the
-/// server for, so the command still parses on the client and the server checks the argument. Every release
+/// a fallback whose suggestions the client asks the server for, so the command still parses on the client and
+/// the server checks the argument: a greedy string on a leaf node, `resource_location` / `function` on a
+/// non-leaf `resource` / `resource_or_tag` node (preserving `:`, `/` and `#` while keeping child arguments
+/// intact), and a word string otherwise. Every release
 /// before the pinned one gets this, whatever [`enabled`] says: a parser id or registry the client can't
 /// resolve fails its whole `commands` packet and ends the login.
 pub(super) fn commands(
@@ -269,8 +271,25 @@ pub(super) fn commands(
                 }
             }
             None => {
-                let kind = if node.children.is_empty() { 2 } else { 0 };
-                node.parser = Some((STRING_PARSER, vec![kind]));
+                let replacement = if node.children.is_empty() {
+                    (STRING_PARSER, vec![2])
+                } else {
+                    let id_parser = match name {
+                        "minecraft:resource" => Some("minecraft:resource_location"),
+                        "minecraft:resource_or_tag" => Some("minecraft:function"),
+                        _ => None,
+                    };
+                    id_parser
+                        .and_then(|target| {
+                            play::ARGUMENT_TYPES
+                                .iter()
+                                .position(|&entry| entry == target)
+                                .and_then(|idx| ids.command_argument_type.down(idx as i32))
+                        })
+                        .map(|id| (id, Vec::new()))
+                        .unwrap_or((STRING_PARSER, vec![0]))
+                };
+                node.parser = Some(replacement);
                 node.suggestions = Some(play::NodeSuggestions::ask_server());
             }
         }

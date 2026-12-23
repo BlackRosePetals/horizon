@@ -1380,7 +1380,7 @@ fn layout_then_ids(
         && id == packet_ids::play::clientbound::COMMANDS
         && version.at_most(ServerVersion::V26_3)
     {
-        let absent = |registry: &str| synced::absent(version, registry);
+        let absent = |registry: &str| synced::absent_command_registry(version, registry);
         return Ok(Sent::Rewritten(layout_26_2::commands(
             ids, absent, payload,
         )?));
@@ -2394,6 +2394,184 @@ mod tests {
         // 26.3 refuses bytes after the lines, so the session refuses them too.
         w.data.push(0);
         assert!(s.serverbound(old_id, w.data).is_err());
+    }
+
+    /// Every server-only/data-pack resource command argument rewrites to a server-completed string
+    /// for clients through 26.3, while built-in/synced arguments stay intact.
+    #[test]
+    fn server_only_command_registries_rewrite_to_strings_for_older_clients() {
+        let resource_id = play::ARGUMENT_TYPES
+            .iter()
+            .position(|&n| n == "minecraft:resource")
+            .unwrap() as i32;
+        let resource_or_tag_id = play::ARGUMENT_TYPES
+            .iter()
+            .position(|&n| n == "minecraft:resource_or_tag")
+            .unwrap() as i32;
+        let str_bytes = |s: &str| {
+            let mut w = Writer::new();
+            w.string(s);
+            w.data
+        };
+        // (parser, registry, has_child, expected fallback parser or None when kept native)
+        let cases = [
+            (
+                resource_id,
+                "minecraft:advancement",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (
+                resource_id,
+                "minecraft:advancement",
+                true,
+                Some("minecraft:resource_location"),
+            ),
+            (
+                resource_id,
+                "minecraft:recipe",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (
+                resource_id,
+                "minecraft:loot_table",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (
+                resource_id,
+                "minecraft:predicate",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (
+                resource_id,
+                "minecraft:item_modifier",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (
+                resource_or_tag_id,
+                "minecraft:worldgen/structure",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (
+                resource_or_tag_id,
+                "minecraft:worldgen/structure",
+                true,
+                Some("minecraft:function"),
+            ),
+            (
+                resource_id,
+                "minecraft:worldgen/template_pool",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (
+                resource_id,
+                "minecraft:worldgen/feature",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (
+                resource_id,
+                "minecraft:dispense_behavior",
+                false,
+                Some("minecraft:greedy_string"),
+            ),
+            (resource_or_tag_id, "minecraft:mob_effect", false, None),
+            (resource_or_tag_id, "minecraft:worldgen/biome", false, None),
+        ];
+        let child_idx = (cases.len() + 1) as i32;
+        let mut nodes = vec![play::CommandNode {
+            kind: 0,
+            executable: false,
+            restricted: false,
+            children: (1..=cases.len() as i32).collect(),
+            redirect: None,
+            name: String::new(),
+            parser: None,
+            suggestions: None,
+        }];
+        for (i, &(parser, registry, has_child, _)) in cases.iter().enumerate() {
+            nodes.push(play::CommandNode {
+                kind: 2,
+                executable: !has_child,
+                restricted: false,
+                children: if has_child {
+                    vec![child_idx]
+                } else {
+                    Vec::new()
+                },
+                redirect: None,
+                name: format!("arg{i}"),
+                parser: Some((parser, str_bytes(registry))),
+                suggestions: None,
+            });
+        }
+        nodes.push(play::CommandNode {
+            kind: 1,
+            executable: true,
+            restricted: false,
+            children: Vec::new(),
+            redirect: None,
+            name: "criterion".into(),
+            parser: None,
+            suggestions: None,
+        });
+        let mut w = Writer::new();
+        play::Commands::write(&play::Commands { nodes, root: 0 }, &mut w);
+        for version in [
+            ServerVersion::V26_3,
+            ServerVersion::V26_2,
+            ServerVersion::V1_21_11,
+            ServerVersion::V1_20_6,
+        ] {
+            let s = ClientSession::new(version);
+            s.writing.store(to_u8(State::Play), Ordering::Release);
+            let out = s
+                .clientbound(&body(packet_ids::play::clientbound::COMMANDS, &w.data))
+                .unwrap()
+                .expect("commands rewritten");
+            let mut r = Reader::new(&out);
+            r.varint().unwrap();
+            let _up = ids::renumbering(version.ids().unwrap(), Way::Up);
+            let decoded = play::Commands::read(&mut r).unwrap();
+            assert_eq!(r.remaining(), 0, "{}", version.name());
+            for (i, &(_, registry, has_child, expected)) in cases.iter().enumerate() {
+                let node = &decoded.nodes[i + 1];
+                if let Some(expected_parser) = expected {
+                    assert_eq!(
+                        node.suggestions,
+                        Some(play::NodeSuggestions::ask_server()),
+                        "{} {registry} (child={has_child})",
+                        version.name()
+                    );
+                    let (parser, props) = node.parser.as_ref().unwrap();
+                    assert_eq!(
+                        play::ARGUMENT_TYPES[*parser as usize],
+                        expected_parser,
+                        "{} {registry} (child={has_child})",
+                        version.name()
+                    );
+                    if has_child {
+                        assert!(
+                            props.is_empty(),
+                            "{} {registry} fallback should carry no properties",
+                            version.name()
+                        );
+                    }
+                } else {
+                    assert!(
+                        node.suggestions.is_none(),
+                        "{} {registry} should stay native",
+                        version.name()
+                    );
+                }
+            }
+        }
     }
 
     /// Every older client (26.3 down to 1.20.6) reads a 26.4 chunk with two biomes per section,

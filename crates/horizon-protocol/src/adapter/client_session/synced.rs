@@ -141,6 +141,50 @@ pub(super) fn absent(version: ServerVersion, registry: &str) -> bool {
     table(version).is_some_and(|(absent, _)| absent.contains(&registry))
 }
 
+/// Whether a resource argument names a registry absent from an older client's command build
+/// context, even if no `registry_data` is involved: synchronised registries its release lacks,
+/// plus every reloadable and non-synchronised worldgen/server-only registry from 26.3's
+/// `RegistryDataLoader` (`RELOADABLE_REGISTRIES` and `WORLD_REGISTRIES \ SYNCHRONIZED_REGISTRIES`).
+/// 26.4 folded `ResourceKeyArgument` into `ResourceArgument`; clients through 26.3 build
+/// `ResourceArgument` / `ResourceOrTagArgument` via `CommandBuildContext.lookupOrThrow`, which
+/// disconnects when the registry is missing.
+pub(super) fn absent_command_registry(version: ServerVersion, registry: &str) -> bool {
+    absent(version, registry)
+        || matches!(
+            registry,
+            // RELOADABLE_REGISTRIES (8)
+            "minecraft:advancement"
+                | "minecraft:context_float_provider"
+                | "minecraft:context_int_provider"
+                | "minecraft:item_modifier"
+                | "minecraft:loot_table"
+                | "minecraft:predicate"
+                | "minecraft:recipe"
+                | "minecraft:slot_source"
+                // WORLD_REGISTRIES \ SYNCHRONIZED_REGISTRIES (19) + legacy configured_feature
+                | "minecraft:enchantment_provider"
+                | "minecraft:trade_set"
+                | "minecraft:trial_spawner"
+                | "minecraft:villager_trade"
+                | "minecraft:worldgen/carver"
+                | "minecraft:worldgen/configured_feature"
+                | "minecraft:worldgen/density_function"
+                | "minecraft:worldgen/feature"
+                | "minecraft:worldgen/flat_level_generator_preset"
+                | "minecraft:worldgen/material_condition"
+                | "minecraft:worldgen/material_rule"
+                | "minecraft:worldgen/multi_noise_biome_source_parameter_list"
+                | "minecraft:worldgen/noise"
+                | "minecraft:worldgen/noise_settings"
+                | "minecraft:worldgen/placed_feature"
+                | "minecraft:worldgen/processor_list"
+                | "minecraft:worldgen/structure"
+                | "minecraft:worldgen/structure_set"
+                | "minecraft:worldgen/template_pool"
+                | "minecraft:worldgen/world_preset"
+        )
+}
+
 /// Whether `payload` (a `registry_data`) is such a registry: it is not sent.
 pub(super) fn absent_registry(version: ServerVersion, payload: &[u8]) -> Result<bool> {
     if table(version).is_none() {
@@ -910,5 +954,50 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_data_pack_registry_argument_is_absent_from_an_older_clients_command_context() {
+        for registry in [
+            "minecraft:advancement",
+            "minecraft:context_float_provider",
+            "minecraft:context_int_provider",
+            "minecraft:item_modifier",
+            "minecraft:loot_table",
+            "minecraft:predicate",
+            "minecraft:recipe",
+            "minecraft:slot_source",
+            "minecraft:worldgen/feature",
+            "minecraft:worldgen/configured_feature",
+            "minecraft:worldgen/placed_feature",
+            "minecraft:worldgen/structure",
+            "minecraft:worldgen/structure_set",
+            "minecraft:worldgen/template_pool",
+            "minecraft:worldgen/noise_settings",
+            "minecraft:worldgen/processor_list",
+            "minecraft:dispense_behavior",
+        ] {
+            assert!(
+                absent_command_registry(ServerVersion::V26_3, registry),
+                "{registry}"
+            );
+        }
+        for present in [
+            "minecraft:attribute",
+            "minecraft:block",
+            "minecraft:damage_type",
+            "minecraft:enchantment",
+            "minecraft:entity_type",
+            "minecraft:mob_effect",
+            "minecraft:point_of_interest_type",
+            "minecraft:timeline",
+            "minecraft:world_clock",
+            "minecraft:worldgen/biome",
+        ] {
+            assert!(
+                !absent_command_registry(ServerVersion::V26_3, present),
+                "{present}"
+            );
+        }
     }
 }
