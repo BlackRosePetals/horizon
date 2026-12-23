@@ -33,6 +33,83 @@ pub struct ColumnVertex {
     pub light_coords: i32,
 }
 
+/// The most streak rectangles a weather texture may split into; `entity.wgsl`'s
+/// `WeatherCover` holds this many.
+pub const MAX_STREAKS: usize = 256;
+
+/// The texels of a `width` by `height` rain or snow texture that can ever pass
+/// `fs_weather`'s alpha test, boxed: disjoint `[x0, y0, x1, y1]` rectangles, one
+/// a streak or flake. Vanilla's textures are over 97 % transparent, so drawing
+/// only these parts of a column shades a fraction of its fragments. `None` when
+/// the texture isn't sparse enough for that to pay off, or isn't a power of two
+/// on each side (the streak shader's texel lookup assumes so).
+pub fn streaks(width: u32, height: u32, alpha: impl Fn(u32, u32) -> u8) -> Option<Vec<[u32; 4]>> {
+    if !width.is_power_of_two() || !height.is_power_of_two() {
+        return None;
+    }
+    // A texel below 26/255 stays below the 0.1 test whatever the column's alpha.
+    let mut left: Vec<bool> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| alpha(x, y) >= 26)
+        .collect();
+    let visible = left.iter().filter(|&&v| v).count();
+    if visible > left.len() / 4 {
+        return None;
+    }
+    // The bounding box of each group of touching texels.
+    let mut rects: Vec<[u32; 4]> = Vec::new();
+    let mut open = Vec::new();
+    for start in 0..left.len() {
+        if !std::mem::take(&mut left[start]) {
+            continue;
+        }
+        let (x, y) = (start as u32 % width, start as u32 / width);
+        let mut rect = [x, y, x + 1, y + 1];
+        open.push((x, y));
+        while let Some((x, y)) = open.pop() {
+            rect = union(rect, [x, y, x + 1, y + 1]);
+            for y in y.saturating_sub(1)..(y + 2).min(height) {
+                for x in x.saturating_sub(1)..(x + 2).min(width) {
+                    if std::mem::take(&mut left[(y * width + x) as usize]) {
+                        open.push((x, y));
+                    }
+                }
+            }
+        }
+        rects.push(rect);
+        if rects.len() > 4 * MAX_STREAKS {
+            return None;
+        }
+    }
+    // Boxes that overlap would blend their shared texels twice: join them.
+    let mut i = 0;
+    while i < rects.len() {
+        let [x0, y0, x1, y1] = rects[i];
+        match (i + 1..rects.len()).find(|&j| {
+            let r = rects[j];
+            r[0] < x1 && x0 < r[2] && r[1] < y1 && y0 < r[3]
+        }) {
+            Some(j) => {
+                rects[i] = union(rects[i], rects.swap_remove(j));
+                // The grown box may now reach an earlier one.
+                i = 0;
+            }
+            None => i += 1,
+        }
+    }
+    let area: u32 = rects.iter().map(|r| (r[2] - r[0]) * (r[3] - r[1])).sum();
+    (rects.len() <= MAX_STREAKS && area <= width * height / 4).then_some(rects)
+}
+
+fn union(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
+
 /// The random seed of a column (`extractRenderState`).
 pub fn column_seed(x: i32, z: i32) -> i32 {
     (x.wrapping_mul(x)
@@ -410,6 +487,32 @@ fn pieces(a: f32, b: f32) -> impl Iterator<Item = (f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streaks_cover_each_visible_texel_once() {
+        // A diagonal with a texel inside its box, a lone one, and one too faint.
+        let visible = [(1, 1), (2, 2), (3, 3), (3, 1), (6, 7)];
+        let rects = streaks(8, 8, |x, y| match (x, y) {
+            (4, 4) => 25,
+            at if visible.contains(&at) => 26,
+            _ => 0,
+        })
+        .unwrap();
+        let covered: Vec<(u32, u32)> = rects
+            .iter()
+            .flat_map(|&[x0, y0, x1, y1]| (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x, y))))
+            .collect();
+        let count = |at| covered.iter().filter(|&&c| c == at).count();
+        assert!(visible.iter().all(|&at| count(at) == 1));
+        // The diagonal's 3 by 3 box and the lone texel, nothing else.
+        assert_eq!(covered.len(), 10);
+        assert_eq!(
+            streaks(8, 8, |_, _| 255),
+            None,
+            "dense textures keep the plain quad"
+        );
+        assert_eq!(streaks(6, 8, |_, _| 0), None);
+    }
 
     #[test]
     fn column_size_table_matches_original_arithmetic() {

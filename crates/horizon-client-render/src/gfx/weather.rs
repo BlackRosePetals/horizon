@@ -12,7 +12,24 @@ pub struct Weather {
     vertices: wgpu::Buffer,
     capacity: usize,
     count: u32,
+    /// `fs_weather`'s pixels from the texture's visible streaks only.
+    streak_pipeline: wgpu::RenderPipeline,
+    /// Rain's and snow's `WeatherCover`.
+    covers: [Cover; 2],
+    /// Quad instances of the frame that are rain; the rest are snow.
+    rain: u32,
 }
+struct Cover {
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    streaks: u32,
+    /// Atlas origin of the sprite the streaks were read from.
+    rect: [f32; 2],
+    /// Streak quads each column draws this frame.
+    slots: u32,
+}
+/// `WeatherCover`: the counts, then the rectangles.
+const COVER_BYTES: u64 = 16 + 16 * crate::weather::MAX_STREAKS as u64;
 impl Weather {
     /// The weather's pipeline onto a frame of `format`, holding linear light when `linear`.
     pub fn new(
@@ -90,7 +107,52 @@ impl Weather {
                 resource: uniform.as_entire_binding(),
             }],
         });
+        let cover_bindings = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Weather streaks"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let streak_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Weather streak layout"),
+            bind_group_layouts: &[Some(entities), Some(&bindings), Some(&cover_bindings)],
+            ..Default::default()
+        });
+        let streak_pipeline = streak_pipeline(device, (format, linear), &streak_layout, shader);
+        let covers = std::array::from_fn(|_| {
+            let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Weather streaks"),
+                size: COVER_BYTES,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Weather streaks"),
+                layout: &cover_bindings,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                }],
+            });
+            Cover {
+                uniform,
+                group,
+                streaks: 0,
+                rect: [0.0; 2],
+                slots: 0,
+            }
+        });
         Self {
+            streak_pipeline,
+            covers,
+            rain: 0,
             pipeline,
             entity_layout: entities.clone(),
             time_layout: bindings,
@@ -121,6 +183,28 @@ impl Weather {
         if vertices.is_empty() {
             return;
         }
+        // Vanilla draws every rain column before the snow ones.
+        let quads = vertices.as_chunks::<4>().0.iter();
+        self.rain = quads.clone().take_while(|q| q[0].snow == 0).count() as u32;
+        for (snow, cover) in (0..).zip(&mut self.covers) {
+            // The most texture repeats any of the kind's columns runs down.
+            let down = (quads.clone())
+                .filter(|q| q[0].snow == snow)
+                .map(|q| (q[2].uv[1] - q[0].uv[1]).ceil() as u32 + 1)
+                .max();
+            let across = 1 + snow;
+            let drawn = cover.streaks > 0
+                && (quads.clone())
+                    .find(|q| q[0].snow == snow)
+                    .is_some_and(|q| q[0].rect[..2] == cover.rect);
+            cover.slots = down
+                .filter(|_| drawn)
+                .map_or(0, |d| cover.streaks * across * d);
+            if cover.slots > 0 {
+                let info = [cover.streaks, across, 0, 0];
+                uploads.buffer(encoder, &cover.uniform, 0, bytemuck::cast_slice(&info));
+            }
+        }
         if vertices.len() > self.capacity {
             let capacity = vertices.len().next_power_of_two();
             let kind = super::frame_targets::Kind::Buffers;
@@ -136,6 +220,46 @@ impl Weather {
         }
         uploads.buffer(encoder, &self.vertices, 0, bytemuck::cast_slice(vertices));
         uploads.buffer(encoder, &self.uniform, 0, bytemuck::bytes_of(&time));
+    }
+    /// The visible streaks of the rain (`kind` 0) or snow (1) sprite at atlas
+    /// origin `rect` (`crate::weather::streaks`), or `None` to draw whole quads.
+    pub fn set_streaks(
+        &mut self,
+        queue: &wgpu::Queue,
+        kind: usize,
+        rect: [f32; 2],
+        streaks: Option<&[[u32; 4]]>,
+    ) {
+        let cover = &mut self.covers[kind];
+        cover.rect = rect;
+        cover.streaks = streaks.map_or(0, |s| s.len() as u32);
+        cover.slots = 0;
+        if let Some(streaks) = streaks {
+            queue.write_buffer(&cover.uniform, 16, bytemuck::cast_slice(streaks));
+        }
+    }
+    /// `draw`'s pixels from the streaks alone, for a frame without dynamic or
+    /// colored lights or a world warp (they change a column's vertices between its
+    /// corners). `quads` is the index count the shared quad indices hold.
+    pub fn draw_streaks(&self, pass: &mut wgpu::RenderPass<'_>, entities: &wgpu::BindGroup) {
+        let instances = self.count / 4;
+        let kinds = [0..self.rain, self.rain..instances];
+        // A kind with columns but no streaks keeps the whole-quad path for both.
+        if self.count == 0
+            || (kinds.iter().zip(&self.covers)).any(|(k, c)| !k.is_empty() && c.slots == 0)
+        {
+            return self.draw(pass, entities);
+        }
+        pass.set_pipeline(&self.streak_pipeline);
+        pass.set_bind_group(0, entities, &[]);
+        pass.set_bind_group(1, &self.group, &[]);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        for (instances, cover) in kinds.into_iter().zip(&self.covers) {
+            if !instances.is_empty() {
+                pass.set_bind_group(2, &cover.group, &[]);
+                pass.draw_indexed(0..cover.slots * 6, 0, instances);
+            }
+        }
     }
     /// The classic pipeline, for its layouts.
     pub fn pipeline(&self) -> &wgpu::RenderPipeline {
@@ -172,6 +296,53 @@ impl Weather {
         // The renderer binds the shared triangle-list quad indices.
         pass.draw_indexed(0..self.count / 4 * 6, 0, 0..1);
     }
+}
+
+fn streak_pipeline(
+    device: &wgpu::Device,
+    (format, linear): (wgpu::TextureFormat, bool),
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+) -> wgpu::RenderPipeline {
+    const VERTEX: u64 = std::mem::size_of::<Vertex>() as u64;
+    // One instance is a column's four vertices: the first (top left) whole, and
+    // the third's (bottom right) position and uv.
+    let mut attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4,
+        3=>Float32x4,4=>Uint32x4,5=>Unorm8x4,6=>Uint8x4,7=>Uint32,8=>Float32x3,9=>Float32x2];
+    attributes[8].offset = 2 * VERTEX;
+    attributes[9].offset = 2 * VERTEX + 12;
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Weather streaks"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_weather_streaks"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: 4 * VERTEX,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &attributes,
+            })],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(depth_stencil()),
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_weather_streaks"),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &super::linear_blend::frame_constants(format, linear),
+                ..Default::default()
+            },
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// RenderPipelines.WEATHER: depth-tested, but no depth write, so the water

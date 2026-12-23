@@ -6129,6 +6129,36 @@ impl Renderer {
         self.light_palettes = palettes;
         self.lightmap_key = None;
     }
+    /// Reads the streaks of `atlas`'s rain and snow sprites, which the renderer
+    /// holds, so the classic weather pass can draw only those.
+    pub fn set_weather_streaks(&mut self, atlas: &crate::hud::HudAtlas) {
+        let pixels = atlas.pixels();
+        for (kind, name) in ["environment/rain", "environment/snow"]
+            .into_iter()
+            .enumerate()
+        {
+            let Some(&r) = atlas.sprites.get(name) else {
+                self.weather.set_streaks(&self.queue, kind, [0.0; 2], None);
+                continue;
+            };
+            let (x, y) = (
+                (r.u0 * atlas.width as f32).round() as u32,
+                (r.v0 * atlas.height as f32).round() as u32,
+            );
+            let (w, h) = r.texels((atlas.width, atlas.height));
+            // A pack's animated sheet changes its streaks frame by frame.
+            let animated =
+                (atlas.sprite_animations.iter()).any(|(a, _)| [a.u0, a.v0] == [r.u0, r.v0]);
+            let streaks = (!animated)
+                .then(|| {
+                    crate::weather::streaks(w, h, |i, j| {
+                        pixels[((y + j) * atlas.width + x + i) as usize * 4 + 3]
+                    })
+                })
+                .flatten();
+            (self.weather).set_streaks(&self.queue, kind, [r.u0, r.v0], streaks.as_deref());
+        }
+    }
     /// The resource packs' `core/position_tex_color` on the underwater overlay
     /// (`HudAtlas::water_shader`) over `misc/underwater` of `atlas`, or the native overlay.
     pub fn set_water_shader(
@@ -15675,7 +15705,14 @@ impl Renderer {
                 if !native
                     .is_some_and(|n| n.draw_weather(&mut pass, &self.weather, &self.entity_group))
                 {
-                    self.weather.draw(&mut pass, &self.entity_group);
+                    if frame.dynamic_lights.is_empty()
+                        && frame.colored_lights.is_empty()
+                        && frame.world_warp.is_none()
+                    {
+                        self.weather.draw_streaks(&mut pass, &self.entity_group);
+                    } else {
+                        self.weather.draw(&mut pass, &self.entity_group);
+                    }
                 }
                 pass.set_bind_group(0, &self.group, &[]);
             }
