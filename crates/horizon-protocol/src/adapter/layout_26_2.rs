@@ -339,8 +339,8 @@ fn map_item_data(ids: &Ids, payload: &[u8]) -> Result<Vec<u8>> {
     Ok(w.data)
 }
 
-/// Stats with their type and value in 26.2's numbering; one naming what 26.2 lacks isn't sent.
-fn award_stats(ids: &Ids, payload: &[u8]) -> Result<Vec<u8>> {
+/// Stats with their type and value in the client's numbering; one naming what it lacks isn't sent.
+pub(super) fn award_stats(ids: &Ids, payload: &[u8]) -> Result<Vec<u8>> {
     let mut p = play::AwardStats::read(&mut Reader::new(payload))?;
     p.stats.retain_mut(|(kind, value, _)| {
         let renumbered = match *kind {

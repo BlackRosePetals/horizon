@@ -6,9 +6,10 @@
 //! Entity data: 26.4 added `Zombie.DATA_FROSTBITE_CONVERSION_ID` at 19, so 26.3 drops
 //! that field for the zombie types and reads ZombieVillager's converting/villager data/
 //! finalized one index lower.
+use super::world;
 use crate::{
     Result, State,
-    adapter::pinned_ids::particle_type,
+    adapter::{ids::down_or_substitute, pinned_ids::particle_type},
     buf::{Codec, Opt, Reader, Vec3d, Writer},
     chunk::{self, Paletted, Section, Strategy},
     entity_data::Particle,
@@ -65,12 +66,29 @@ pub(super) fn clientbound(
     })
 }
 
-/// 26.4's explode in 26.3's layout (still in the pinned ids where it starts): the knockback is
+/// 26.4's explode in 26.3's layout and ids (it arrives in the pinned ones): the knockback is
 /// empty here, as 26.4 sends the push as its own packet; a missing particle or sound takes the
 /// explosion particle and the empty sound 26.3's packet always carries, with its flag saying
-/// whether the sound plays.
+/// whether the sound plays. What 26.3 has no id for goes the same way, and a scattered particle
+/// it lacks is left out.
 fn explode_down(payload: &[u8]) -> Result<Vec<u8>> {
-    let e = play::Explode::read(&mut Reader::new(payload))?;
+    let mut e = play::Explode::read(&mut Reader::new(payload))?;
+    if let Some(ids) = super::CLIENT_IDS.get() {
+        e.particle = e.particle.and_then(|p| world::particle_down(ids, &p));
+        if let Some((sound, None)) = &mut e.sound {
+            // Without an id here it is written as the empty sound.
+            *sound = down_or_substitute(ids.sound_event, ids.substitutes.sound_event, *sound)
+                .unwrap_or(-1);
+        }
+        e.block_particles
+            .retain_mut(|b| match world::particle_down(ids, &b.particle) {
+                Some(particle) => {
+                    b.particle = particle;
+                    true
+                }
+                None => false,
+            });
+    }
     let plays = e.sound.is_some();
     Ok(super::write_in_client_ids(|w| {
         Vec3d::write(&e.center, w);
