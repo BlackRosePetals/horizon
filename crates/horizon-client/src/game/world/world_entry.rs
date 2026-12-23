@@ -950,13 +950,8 @@ impl Game<'_> {
             Providers::load_with_overlay(root, &overlay)
         });
         drop(registries);
-        // The startup variants carry no content overlay either; a code mod's
-        // server keeps reading them with this world's.
-        let painting_variants = if shared.is_some() && !code_mods {
-            self.painting_variants.clone()
-        } else {
-            paintings::PaintingVariants::load_with_overlay(root, &overlay)
-        };
+        // Nor do the startup variants: a content mod's would be missing until `/reload`.
+        let painting_variants = paintings::PaintingVariants::load_with_overlay(root, &overlay);
         // The variant registries are the server's, frozen when it starts: a `/reload` keeps
         // their entries. Their biome tags refresh only when the staged tables install
         // (`install_world_tables`), so a reload a later validation step refuses leaves the

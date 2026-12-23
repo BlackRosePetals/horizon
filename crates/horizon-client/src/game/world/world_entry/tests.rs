@@ -3,7 +3,7 @@ use horizon_assets::resource_source::{ResourceRoot, ResourceSource};
 
 #[test]
 #[ignore = "daily"]
-fn content_only_provider_override_applies_on_initial_open_and_reload() {
+fn content_only_data_applies_on_initial_open_and_reload() {
     let root = std::env::var_os("HORIZON_TEST_RESOURCES")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
@@ -28,6 +28,13 @@ fn content_only_provider_override_applies_on_initial_open_and_reload() {
     std::fs::create_dir_all(&override_dir).unwrap();
     std::fs::create_dir_all(&world_root).unwrap();
     std::fs::write(override_dir.join("time_coal.json"), "640").unwrap();
+    let paintings_dir = content_dir.join("data/mymod/painting_variant");
+    std::fs::create_dir_all(&paintings_dir).unwrap();
+    std::fs::write(
+        paintings_dir.join("tall.json"),
+        r#"{"asset_id":"mymod:tall","width":1,"height":2}"#,
+    )
+    .unwrap();
 
     let content_source = ResourceSource::directory(content_dir);
     let resource_root = ResourceRoot::directory(root.clone()).with_data(
@@ -92,6 +99,7 @@ fn content_only_provider_override_applies_on_initial_open_and_reload() {
     game.open_world_tables(&stack, &root).unwrap();
     assert_eq!(game.active_providers().int_value(&coal_provider), 640);
     assert_eq!(game.item_burn_time(coal_item), Some(640));
+    assert!(game.painting_variants().get("mymod:tall").is_some());
 
     // `/reload` (`reload = true`) must produce the same overridden value.
     let (reloaded, _, _) = game.stage_world_tables(&stack, true, &root).unwrap();
