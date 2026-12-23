@@ -7,6 +7,8 @@
 //! thread, frame, compress and encrypt what the game queues, and keep the
 //! keep-alive schedule on their own so a long tick never times a client out.
 mod cauldron_wire;
+#[cfg(test)]
+mod payload_order_tests;
 mod payloads;
 use super::config_payloads::{
     ConfigIo, LockedConfigSink, negotiation_disconnect, payload_disconnect, receive_configuration,
@@ -3372,6 +3374,7 @@ fn play(
         undrained,
         packet_counts,
         deferred: None,
+        fences: Vec::new(),
         far,
     };
     // The ServerPlayer is made with the configuration's client information (updateOptions).
@@ -3453,6 +3456,8 @@ struct PlayConn {
     packet_counts: Arc<super::packet_counts::PacketCounts>,
     /// Already-decoded play event awaiting ingress budget after `Refusal::Pressure`.
     deferred: Option<NetEvent>,
+    /// Export fences not echoed yet: packets received before them wait behind a mod's payload.
+    fences: Vec<Vec<u8>>,
     /// Its far terrain requests are answered on this thread, not by the tick.
     far: Option<Arc<crate::lod_net::Seat>>,
 }
@@ -3531,7 +3536,7 @@ impl io_pool::Session for PlayConn {
             let mut body = horizon_protocol::buf::Writer::new();
             body.varint(id);
             body.bytes(&payload);
-            self.payload_sender.send(body.data);
+            self.fence(body.data);
             return Verdict::Go;
         }
         // Only the ids the protocol has: a client sending others (up to 2^31 of them) must not grow the
@@ -3677,11 +3682,7 @@ impl io_pool::Session for PlayConn {
                 if !self.undrained.handed(payload.len()) {
                     return kick(undrained_exceeded(&self.shared, &self.name));
                 }
-                let event = NetEvent::Packet(self.conn, Box::new(p), payload.len());
-                match self.shared.events.send(event) {
-                    Ok(()) => Verdict::Go,
-                    Err(err) => self.refused(err),
-                }
+                self.forward(NetEvent::Packet(self.conn, Box::new(p), payload.len()))
             }
             // A malformed packet disconnects like vanilla's decoder exception.
             Err(e) => Verdict::Close(format!("Invalid packet {id}: {e}")),
@@ -3692,10 +3693,7 @@ impl io_pool::Session for PlayConn {
         let Some(event) = self.deferred.take() else {
             return Verdict::Go;
         };
-        match self.shared.events.send(event) {
-            Ok(()) => Verdict::Go,
-            Err(err) => self.refused(err),
-        }
+        self.forward(event)
     }
     /// ServerCommonPacketListenerImpl.keepConnectionAlive: a keep-alive 15 s
     /// after the last was answered. The game thread times a client out
@@ -4184,6 +4182,7 @@ fn test_play_conn(lan: &crate::lan::Lan, conn: u32, uuid: u128, pending: Option<
         undrained: Arc::default(),
         packet_counts: Arc::default(),
         deferred: None,
+        fences: Vec::new(),
         far: None,
     }
 }

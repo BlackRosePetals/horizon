@@ -1,6 +1,6 @@
 //! Connection epochs and main-executor barriers, independent of gameplay ownership.
 mod payload_queue;
-pub(super) use payload_queue::PayloadTurn;
+pub(super) use payload_queue::{PayloadTurn, Waiting};
 #[cfg(test)]
 mod tests;
 use super::{Local, Peer, Side};

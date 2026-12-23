@@ -70,7 +70,7 @@ use heard_packet::HeardPacket;
 pub use pending_move::{
     Accepted, Hearing, MOVE_PACKET_BUDGET, MOVE_PACKET_QUEUE, MovePacket, PendingMove,
 };
-use raw_inbox::{DeferredPayload, PacketDrain, yield_raw};
+use raw_inbox::{PacketDrain, yield_raw};
 pub(super) use tab_list::TabState;
 pub use vehicle_effects::VehicleEffect;
 pub use view_center::ViewCenterRefusal;
@@ -428,7 +428,9 @@ fn take_tracking(
 
 pub struct Hub {
     packet_drain: Option<PacketDrain>,
-    deferred_payloads: std::collections::HashMap<Option<u32>, DeferredPayload>,
+    /// Payloads of connections still in configuration, refused by a busy guest. A player's wait
+    /// at the head of their own inbox instead.
+    deferred_payloads: Vec<crate::raw_payloads::Delivery>,
     /// Main-thread world identity used to bind typed network-context player handles.
     pub payload_player_epoch: Option<mod_api::WorldEpoch>,
     /// Clicks on and closings of native mods' menus, for the game.
@@ -1405,7 +1407,7 @@ impl Hub {
             chunk_watches: ChunkWatchLog::default(),
             terrain_resident: None,
             packet_drain: None,
-            deferred_payloads: Default::default(),
+            deferred_payloads: Vec::new(),
             pending_kicks: Vec::new(),
             pending_logouts: Default::default(),
             failed_logout_saves: Default::default(),
@@ -4155,7 +4157,7 @@ impl Hub {
         let inbox = Arc::clone(&self.away_inbox);
         let taken = inbox.take_for(&mine, |e| self.region_handles_event(e));
         self.replay.extend(taken);
-        let mut events = Vec::new();
+        let mut events = self.begin_payload_poll();
         let mut credits = Vec::new();
         for (event, credit) in std::mem::take(&mut self.replay) {
             self.handle_net_event(event, credit, ctx, &mut events, &mut credits);

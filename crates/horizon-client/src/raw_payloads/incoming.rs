@@ -76,6 +76,10 @@ impl Failure {
     }
 }
 impl Incoming {
+    /// Whether the main thread runs it: queued work, or a payload whose handler asks for main.
+    pub(super) fn runs_on_main(&self) -> bool {
+        matches!(self.body, Body::Work(_)) || self.receiver.thread == mod_api::HandlerThread::Main
+    }
     /// Restore the exact buffer after a guest declined to enter its busy group.
     /// The original lease, phase barrier and deadline remain attached.
     pub fn defer(

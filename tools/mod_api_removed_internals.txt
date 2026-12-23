@@ -759,6 +759,9 @@ horizon_client::game::item_draw::ItemCrashGuard::new  kind=method  #27090
 horizon_client::game::item_draw::ItemCrashGuard::previous  kind=field  #27090
 horizon_client::game::item_draw::item_crash_details  kind=fn  #27090
 
+# A payload a busy guest refused waits at the head of its player's inbox, not in a map of the hub's.
+horizon_client_lib::lan::hub::raw_inbox::DeferredPayload  kind=struct  #27074
+
 # Every player list follows from one comparison (`Hub::sync_tab_list`), not from packets sent per event.
 horizon_client_lib::lan::hub::Hub::INFO_ACTIONS  kind=const  #25381
 horizon_client_lib::lan::hub::Hub::broadcast_watching  kind=method  #25381

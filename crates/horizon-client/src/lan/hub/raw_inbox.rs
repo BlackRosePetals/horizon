@@ -9,12 +9,6 @@ pub(super) struct PacketDrain {
     pub(super) movement_held: bool,
 }
 
-pub(super) struct DeferredPayload {
-    delivery: Option<Box<crate::raw_payloads::Delivery>>,
-    retrying: bool,
-    movement_held: bool,
-}
-
 impl Hub {
     /// Handle the players in this level's packets (`ServerGamePacketListenerImpl`
     /// for each), before the level's scheduled block ticks so a place landed in
@@ -35,17 +29,6 @@ impl Hub {
             movement_held: false,
         });
         while let Some(&conn) = pass.conns.get(pass.next) {
-            if let Some(held) = self.deferred_payloads.get(&Some(conn)) {
-                if held.retrying || held.delivery.is_some() {
-                    pass.next += 1;
-                    pass.started = false;
-                    pass.movement_held = false;
-                    continue;
-                }
-                pass.started = true;
-                pass.movement_held = held.movement_held;
-                self.deferred_payloads.remove(&Some(conn));
-            }
             let Some(i) = self.guests.iter().position(|g| g.conn == conn) else {
                 pass.next += 1;
                 pass.started = false;
@@ -104,47 +87,29 @@ impl Hub {
         self.packet_drain.is_some()
     }
 
-    /// A refused guest call retains the same receiving root at the queue head.
+    /// A busy guest refused `delivery`: it goes back to the head of its player's inbox, which
+    /// goes with them to another region's hub, and their turn ends until the next tick.
     pub fn defer_raw_payload(&mut self, delivery: Box<crate::raw_payloads::Delivery>) {
-        let movement_held = self
-            .packet_drain
-            .as_ref()
-            .is_some_and(|pass| pass.movement_held);
-        let held = self
-            .deferred_payloads
-            .entry(delivery.conn)
-            .or_insert(DeferredPayload {
-                delivery: None,
-                retrying: false,
-                movement_held,
-            });
-        held.retrying = false;
-        held.delivery = Some(delivery);
-    }
-
-    pub fn payload_deferred(&self) -> bool {
-        self.deferred_payloads
-            .values()
-            .any(|held| held.retrying || held.delivery.is_some())
-    }
-
-    pub fn finish_raw_payload(&mut self, conn: Option<u32>) {
-        if let Some(held) = self.deferred_payloads.get_mut(&conn) {
-            held.retrying = false;
+        let Some(conn) = delivery.conn else {
+            self.deferred_payloads.push(*delivery);
+            return;
+        };
+        self.update_guest(conn, |g| {
+            g.inbox.push_front(InboxItem::Raw(delivery, None));
+        });
+        if let Some(pass) = self.packet_drain.as_mut()
+            && pass.conns.get(pass.next) == Some(&conn)
+        {
+            pass.next += 1;
+            pass.started = false;
+            pass.movement_held = false;
         }
     }
 
     pub(super) fn begin_payload_poll(&mut self) -> Vec<HostEvent> {
         let mut events = std::mem::take(&mut self.pending_kicks);
-        // Departed physical connections no longer own a receiving turn or its credit.
-        self.deferred_payloads.retain(|conn, _| {
-            conn.is_none_or(|conn| self.guests.iter().any(|guest| guest.conn == conn))
-        });
-        for held in self.deferred_payloads.values_mut() {
-            if let Some(delivery) = held.delivery.take() {
-                held.retrying = true;
-                events.push(HostEvent::RawPayload(delivery));
-            }
+        for delivery in self.deferred_payloads.drain(..) {
+            events.push(HostEvent::RawPayload(Box::new(delivery)));
         }
         events
     }
@@ -171,7 +136,7 @@ impl Hub {
         if let Some(conn) = delivery.conn {
             self.update_guest(conn, |g| {
                 if g.left_reason.is_empty() {
-                    g.inbox.push_back(InboxItem::Raw(delivery, credit));
+                    g.inbox.push_back(InboxItem::Raw(delivery, Some(credit)));
                 }
             });
         } else {
@@ -198,11 +163,11 @@ impl Hub {
 
 pub(super) fn yield_raw(
     delivery: Box<crate::raw_payloads::Delivery>,
-    credit: crate::net::ingress::ReceiveLease<NetEvent>,
+    credit: Option<crate::net::ingress::ReceiveLease<NetEvent>>,
     events: &mut Vec<HostEvent>,
     credits: &mut Vec<crate::net::ingress::ReceiveLease<NetEvent>>,
 ) -> bool {
-    credits.push(credit);
+    credits.extend(credit);
     if !delivery.incoming.epoch.active() {
         return false;
     }

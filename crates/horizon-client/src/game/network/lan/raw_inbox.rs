@@ -90,13 +90,8 @@ impl Game<'_> {
             Some(finished) => finished,
             None => self.receive_server_payload(delivery.endpoint.clone(), &mut delivery.incoming),
         };
-        let Some(host) = self.lan.as_mut() else {
-            return;
-        };
-        if !finished {
+        if !finished && let Some(host) = self.lan.as_mut() {
             host.hub.defer_raw_payload(delivery);
-        } else {
-            host.hub.finish_raw_payload(delivery.conn);
         }
     }
 }
