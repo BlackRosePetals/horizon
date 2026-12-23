@@ -4,7 +4,8 @@ Exports the surface of the merge base and of the checked-out tree with the head'
 and core (`--calls`: what the game compares when a wasm mod loads), diffs them, and writes the classified report to the
 job summary. It also compares what both builds compiled (`--layouts`): the core layout and every call's hash, as the
 game compares them, which `crates/horizon-mod-api/examples/wire_layouts.rs` prints. The head's are built here; the
-base's are read from the build folder's store (`--store-layouts`, which only main's pushes fill, one file per commit;
+base's are read from the build folder's store (`--store-layouts`, which only main's pushes and the merge queue fill, one
+file per commit, carried to pull requests by tools/ci/mod_api_baseline.py;
 a symlink, another schema, no calls or a call count other than the one written beside them is a miss) or built by checking the base
 out in place, with its own copy of the example, then the head again. A base without the example is compared by source
 alone, with a warning. A pull request that changes the gate's own code gets a warning line that the result needs a
@@ -243,9 +244,11 @@ def compiled_layouts(sha: str, work: Path, store: Path | None, build=build_layou
 
 def store_layouts(store: Path, build=build_layouts, run_git=git) -> Path:
     """Stores the checked-out commit's compiled layouts in store, keeping the newest LAYOUTS_KEPT. Only a push to
-    main stores, so no pull request's code can leave a baseline for another."""
-    if (os.environ.get("GITHUB_EVENT_NAME"), os.environ.get("GITHUB_REF")) != ("push", "refs/heads/main"):
-        raise SystemExit("compiled layouts are stored only by a push to main")
+    main or the merge queue stores, so no pull request's code can leave a baseline for another."""
+    event, ref = os.environ.get("GITHUB_EVENT_NAME"), os.environ.get("GITHUB_REF", "")
+    if not ((event, ref) == ("push", "refs/heads/main")
+            or event == "merge_group" and ref.startswith("refs/heads/gh-readonly-queue/main/")):
+        raise SystemExit("compiled layouts are stored only by a push to main or the merge queue")
     if store.is_symlink():
         raise SystemExit(f"{store} is a symlink")
     text = build()
@@ -261,14 +264,15 @@ def store_layouts(store: Path, build=build_layouts, run_git=git) -> Path:
 
 
 # The gate's own code: a pull request that changes it is checked by the code it changes.
-GATE_PATHS = ("tools/ci/surface_report.py", "tools/ci/surface.toml", "crates/horizon-mod-surface/",
+GATE_PATHS = ("tools/ci/surface_report.py", "tools/ci/surface.toml", "tools/ci/mod_api_baseline.py", "crates/horizon-mod-surface/",
               "crates/horizon-stage/", LAYOUTS_EXAMPLE)
 WORKFLOW = ".github/workflows/ci.yml"
 
 
 def gate_steps(workflow: str) -> list[str]:
-    """The workflow's steps that run this script."""
-    return [step for step in workflow.split("\n      - ") if "tools/ci/surface_report.py" in step]
+    """The workflow's steps that run this script, or store, upload or fetch what it compares with."""
+    marks = ("tools/ci/surface_report.py", "tools/ci/mod_api_baseline.py", "name: mod-api-base-")
+    return [step for step in workflow.split("\n      - ") if any(mark in step for mark in marks)]
 
 
 def gate_changed(sha: str, run_git=git) -> str:

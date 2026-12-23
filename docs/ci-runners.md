@@ -110,10 +110,17 @@ branch than main ("... is not the default branch"), the merge queue's excepted: 
 fork's copy of the workflow cannot write this repository's disks. Forks' pull requests mount main's disks as well:
 until 2026-11-17 they had a set of their own that nothing could save, so each built the whole workspace (7-10 minutes
 per Rust part, against ~2 for a branch here).
-Because no pull request can save a disk, `verify (mod API)` keeps there what pull requests trust: each saved run's
-mod API snapshot of its commit (`mod-points-snapshots`, the newest 30, a name kept from the job's earlier name), which a
-pull request whose `HEAD^1` is stored compares with instead of building the base
-(`tools/check_mod_api_unchanged.py --snapshots`).
+`verify (mod API)` also keeps two results by commit, on main's pushes and in the merge queue: the generated mod API's
+snapshot (`mod-points-snapshots`, the newest 30, a name kept from the job's earlier name) and the compiled wire layouts
+(`wire-layouts`). A pull request whose `HEAD^1` has them compares with them instead of building the base
+(`tools/check_mod_api_unchanged.py --snapshots`, `tools/ci/surface_report.py`). The disk alone lost most of them, as runs
+that save it side by side replace each other's, so each run also uploads its commit's two as the artifact
+`mod-api-base-<commit>` (7 days), which a pull request fetches (`tools/ci/mod_api_baseline.py`). Any pull request can
+upload an artifact of that name, so one is taken only from a run of `ci.yml` on that very commit for a push to main or a
+`merge_group` event: code of the commit itself. They are keyed by commit rather than by the content of the generator's
+inputs because the generator reads the sources of every `horizon-*` crate, and 212 of 250 merges (2026-12-23) changed
+something under `crates/`. A commit merged past the queue whose push run GitHub cancelled has no results: the pull
+request builds the base.
 
 ## Try runs
 

@@ -320,7 +320,8 @@ class LayoutsTests(unittest.TestCase):
     def test_only_a_push_to_main_stores_and_the_newest_are_kept(self):
         store = self.dir / "kept"
         for event in ({}, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/1/merge"},
-                      {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/feature"}):
+                      {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/feature"},
+                      {"GITHUB_EVENT_NAME": "merge_group", "GITHUB_REF": "refs/heads/gh-readonly-queue/other/pr-1"}):
             with patched_environment(event, clear=True), self.assertRaises(SystemExit):
                 surface_report.store_layouts(store, build=lambda: LAYOUTS, run_git=lambda *args: "a\n")
         self.assertFalse(store.exists())
@@ -331,6 +332,10 @@ class LayoutsTests(unittest.TestCase):
                 os.utime(store / f"{sha}.json", (ord(sha), ord(sha)))
             surface_report.store_layouts(store, build=lambda: LAYOUTS, run_git=lambda *args: "d\n")
         self.assertEqual(sorted(path.name for path in store.iterdir()), ["c.json", "d.json"])
+        queue = {"GITHUB_EVENT_NAME": "merge_group", "GITHUB_REF": "refs/heads/gh-readonly-queue/main/pr-1-a"}
+        with patched_environment(queue):
+            stored = surface_report.store_layouts(store, build=lambda: LAYOUTS, run_git=lambda *args: "e\n")
+        self.assertEqual(stored.read_text(), LAYOUTS)
 
 
 STEP = '''      - name: The mod API keeps what mods built before it use

@@ -630,12 +630,14 @@ jobs:
       # On main's pushes and in the merge queue, where the build folder's disk is saved (SAVE_BUILD_DISK), the job only
       # builds what the check builds: the same cargo package, example, profile and features, in this folder, so a pull
       # request's run finds the generator's crates and dependencies built. A pull request does the comparison.
-      # On Blacksmith those runs also run the generator and keep this commit's snapshot on the disk
-      # (mod-points-snapshots, by commit), and a pull request whose HEAD^1 is stored compares with it instead of
-      # building the base: the base side took 135-281 s in every pull request (#18840). Pull requests mount the disk
-      # but never save it (Blacksmith refuses), so none can leave a snapshot for another; our checks runners keep what
-      # a job leaves in the build folder, so there nothing is stored or read. Likewise the compiled layouts the surface
-      # report compares (wire-layouts, by commit), which also leaves the API crates built for a pull request's head.
+      # On Blacksmith those runs also run the generator and keep this commit's snapshot (mod-points-snapshots, by
+      # commit) and its compiled layouts (wire-layouts, by commit; the surface report compares them), and upload both as
+      # the artifact mod-api-base-<commit>. A pull request takes HEAD^1's from the disk or from that artifact and
+      # compares with them instead of building the base (the base side took 135-281 s in every pull request, #18840).
+      # The disk alone missed in most runs: runs that save it side by side replace each other's entries (#27156). Pull
+      # requests mount the disk but never save it (Blacksmith refuses), and take an artifact only from a main or merge
+      # queue run of that very commit (tools/ci/mod_api_baseline.py), so none can leave a result for another; our checks
+      # runners keep what a job leaves in the build folder, so there nothing is stored or read.
       - name: Warm the build folder with the generator, and keep this commit's mod API snapshot
         if: github.event_name != 'pull_request'
         env:
@@ -643,16 +645,36 @@ jobs:
         run: |
           if [ "$STORE" = true ]; then
             python3 tools/check_mod_api_unchanged.py --store-snapshot "$CARGO_TARGET_DIR/mod-points-snapshots"
-            # Only main's pushes store compiled layouts, not the merge queue: a baseline is main's own code.
-            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
-              python3 tools/ci/surface_report.py --store-layouts "$CARGO_TARGET_DIR/wire-layouts"
-            else
-              cargo build --locked -p horizon-mod-api --example wire_layouts
-            fi
           else
             cargo build --locked -p horizon-mod-api-gen --example hook_snapshot
-            cargo build --locked -p horizon-mod-api --example wire_layouts
           fi
+          cargo build --locked -p horizon-mod-api --example wire_layouts
+      # The builds above must pass; keeping, uploading and fetching their results need not: a failure only costs pull
+      # requests the time of building the base, and must not hold up the merge queue.
+      - name: Keep this commit's compiled layouts, and stage both results
+        id: stage
+        if: github.event_name != 'pull_request' && env.SAVE_BUILD_DISK == 'true' && startsWith(runner.name, 'blacksmith-')
+        continue-on-error: true
+        run: |
+          python3 tools/ci/surface_report.py --store-layouts "$CARGO_TARGET_DIR/wire-layouts"
+          python3 tools/ci/mod_api_baseline.py stage "$CARGO_TARGET_DIR" "$GITHUB_SHA" "$RUNNER_TEMP/mod-api-base"
+      - name: Upload this commit's mod API results for pull requests
+        if: steps.stage.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mod-api-base-${{ github.sha }}
+          path: ${{ runner.temp }}/mod-api-base
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+      - name: Fetch the base's stored mod API results
+        if: github.event_name == 'pull_request' && startsWith(runner.name, 'blacksmith-')
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/mod_api_baseline.py fetch "$CARGO_TARGET_DIR" --commit HEAD^1
       - name: The generated mod API stays as it was
         if: github.event_name == 'pull_request'
         env:
@@ -668,8 +690,8 @@ jobs:
       # fails, and so does a change that makes the game refuse wasm mods built before it: a changed wire layout of a
       # type that crosses, or an argument added to a hook (the check above compares the generated text, which
       # shows neither). horizon-stage is built from the package and profile the check built hook_snapshot from. The
-      # compiled layouts of HEAD^1 come from the store main's pushes fill, or are built by checking it out here, with its
-      # own wire_layouts example, and then this commit again. A base without the example is compared by source alone,
+      # compiled layouts of HEAD^1 come from the store main's pushes and the merge queue fill, or are built by checking
+      # it out here, with its own wire_layouts example, and then this commit again. A base without the example is compared by source alone,
       # with a warning.
       - name: The mod API keeps what mods built before it use
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
