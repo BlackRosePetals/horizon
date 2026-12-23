@@ -256,6 +256,75 @@ fn posed_scene_sections_move_independently_in_one_depth_pass() {
     });
 }
 
+/// A vanilla block entity draws in a scene by its built-in renderer: a chest,
+/// whose block model is empty.
+#[test]
+#[ignore = "daily"]
+fn a_scene_draws_a_chest_with_the_built_in_renderer() {
+    use crate::game::api_values::TryIntoApi as _;
+    crate::game::native_entity_refs::tests::with_client_game(|game| {
+        let chest = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:chest")
+            .unwrap()
+            .try_into_api()
+            .unwrap();
+        let entity = || {
+            mod_api::SceneBlockEntity::new(
+                mod_api::Identifier::parse("minecraft:chest").unwrap(),
+                mod_api::item::containers::ModBlockEntityFields::default(),
+            )
+        };
+        let drawn = |blocks| {
+            let mut batch = HudBatch::scratch([320, 240]);
+            GameDrawContext::new(game, &mut batch)
+                .draw_scene(RECT, &Scene::new(blocks), view())
+                .unwrap();
+            batch.vertices.len()
+        };
+        let plain = drawn(vec![mod_api::SceneBlock::new([0, 0, 0], chest, None)]);
+        let one = drawn(vec![mod_api::SceneBlock::new(
+            [0, 0, 0],
+            chest,
+            Some(entity()),
+        )]);
+        assert!(one > plain, "the lid and body: {one} > {plain}");
+        // Two at one position stay a valid scene, as two blocks there always were.
+        let two = drawn(vec![
+            mod_api::SceneBlock::new([0, 0, 0], chest, Some(entity())),
+            mod_api::SceneBlock::new([0, 0, 0], chest, Some(entity())),
+        ]);
+        assert_eq!(two, 2 * one);
+        // At the edge of the coordinates, and beyond what is drawn.
+        let at = |pos| mod_api::SceneBlock::new(pos, chest, Some(entity()));
+        assert_eq!(drawn(vec![at([i32::MAX, 400, i32::MIN])]), one);
+        let refused = |held: usize, blocks| {
+            let mut batch = HudBatch::scratch([320, 240]);
+            batch.vertices.resize(held, bytemuck::Zeroable::zeroed());
+            let result = GameDrawContext::new(game, &mut batch).draw_scene(
+                RECT,
+                &Scene::new(blocks),
+                view(),
+            );
+            assert_eq!(batch.vertices.len(), held, "nothing is drawn");
+            result
+        };
+        assert_eq!(
+            refused(0, vec![at([0; 3]), at([0, 384, 0])]),
+            Err(SceneError::BadView)
+        );
+        assert_eq!(
+            refused(
+                crate::game::native_scene::SCENE_MAX_VERTICES - 1,
+                vec![at([0; 3])]
+            ),
+            Err(SceneError::TooManyBlocks)
+        );
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn textured_faces_use_the_real_atlas_and_share_the_scene_clip_and_depth() {

@@ -320,6 +320,7 @@ impl Game<'_> {
         self.spectated_camera_last.set(None);
         // Mod screens' living scenes go with the world their entities were copied from.
         self.live_scenes.get_mut().clear();
+        self.scene_world_cache.get_mut().clear();
         if self.external_server() {
             return self.leave_server(None);
         }

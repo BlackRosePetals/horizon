@@ -87,9 +87,17 @@ The entity is made for drawing only. It never joins a level and never ticks, and
 part's `register_goals` runs for it. Its age is the clock's tick, so the model's idle
 animations follow the scene's clock. A scene takes at most 16 entities.
 
-## Mod block entities
+## Block entities
 
-A native mod can implement `BlockEntityPart::block_entity_scene_tick` on a Part attached
+A `SceneBlockEntity` whose identifier is in the `minecraft` namespace uses the client's
+built-in block entity renderer. Its saved NBT and item slots provide the sign, banner, skull,
+container, lectern and other renderer data, so a block entity's special geometry appears
+alongside its block model. End portal and gateway surfaces and beams are not drawn in a
+scene. Scene-local light from `SceneBlock::with_light` applies to both. Vanilla animation starts at its default state in a static scene; a scene clock advances the
+mod block entity copies as documented below.
+
+A non-vanilla identifier uses the native mod block entity callback path. A native mod can
+implement `BlockEntityPart::block_entity_scene_tick` on a Part attached
 to its block entity **type** with `Registrar::block_entity_part`. This opts that type into
 scene ticks, including when another mod displays it. The hook gets no host: it can change
 the scene copy's NBT, item slots and menu data, but is never given a level or a live
