@@ -86,10 +86,22 @@ pub fn profile(
     Ok(Ok(profile))
 }
 
+/// Shared, so logins reuse the session service's connections. It is replaced after a minute:
+/// something on the way may have dropped an idle one without saying.
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    static AGENT: Mutex<Option<(ureq::Agent, Instant)>> = Mutex::new(None);
+    let mut shared = AGENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((agent, made)) = shared.as_ref()
+        && made.elapsed() < Duration::from_secs(60)
+    {
+        return agent.clone();
+    }
+    let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
-        .build()
+        .max_idle_connections_per_host(8)
+        .build();
+    *shared = Some((agent.clone(), Instant::now()));
+    agent
 }
 
 fn discovery_url() -> String {
