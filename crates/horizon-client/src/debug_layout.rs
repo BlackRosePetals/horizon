@@ -2,7 +2,7 @@
 //! `DebugGroupContents`): titled groups of facts and lines in a left and a right column, each
 //! group staying in the column it was last drawn in.
 use crate::{
-    hud_layout::{GuiDraw, fill},
+    hud_layout::{GuiDraw, PoseOp, fill},
     text::Text,
 };
 
@@ -123,12 +123,21 @@ impl Fact {
     }
 }
 
+/// `DebugCustomRenderer`: what a group draws under its lines, from (0, 0).
+#[derive(Debug)]
+pub struct Widget {
+    pub width: i32,
+    pub height: i32,
+    pub draws: Vec<GuiDraw>,
+}
+
 /// `DebugGroupContents`.
 #[derive(Debug)]
 struct Contents {
     group: Group,
     facts: Vec<(String, Text)>,
     lines: Vec<String>,
+    widgets: Vec<Widget>,
 }
 
 impl Contents {
@@ -137,6 +146,7 @@ impl Contents {
             group,
             facts: Vec::new(),
             lines: Vec::new(),
+            widgets: Vec::new(),
         }
     }
 }
@@ -191,6 +201,10 @@ impl Displayer {
     pub fn fact(&mut self, group: Group, name: impl Into<String>, value: Fact) {
         self.group(group).facts.push((name.into(), value.result()));
     }
+    /// `addToGroup` with a custom renderer.
+    pub fn widget(&mut self, group: Group, widget: Widget) {
+        self.group(group).widgets.push(widget);
+    }
     /// The facts of `group` as `name: value` strings.
     #[cfg(test)]
     pub fn facts_of(&self, group: Group) -> Vec<String> {
@@ -240,7 +254,7 @@ fn text(out: &mut Vec<GuiDraw>, text: Text, x: i32, y: i32, color: u32) {
 
 impl Column<'_> {
     /// `DebugGroupContents.extract` under the column's last group, 9 pixels below it.
-    fn add(&mut self, c: &Contents, out: &mut Vec<GuiDraw>) {
+    fn add(&mut self, c: Contents, out: &mut Vec<GuiDraw>) {
         let measure = self.measure;
         let title = c.group.title();
         let title_width = if title.is_empty() {
@@ -265,6 +279,10 @@ impl Column<'_> {
         let mut full_height = (c.lines.len() + c.facts.len()) as i32 * LINE_HEIGHT;
         if title_width > 0 {
             full_height += LINE_HEIGHT;
+        }
+        for widget in &c.widgets {
+            full_width = full_width.max(widget.width);
+            full_height += widget.height;
         }
         let top = self.height;
         let left = match self.side {
@@ -305,6 +323,15 @@ impl Column<'_> {
                 text(out, line, left, y, TEXT);
             }
             y += LINE_HEIGHT;
+        }
+        for widget in c.widgets {
+            out.push(GuiDraw::Push(vec![PoseOp::Translate(
+                left as f32,
+                y as f32,
+            )]));
+            out.extend(widget.draws);
+            out.push(GuiDraw::Pop);
+            y += widget.height;
         }
         if let Some(rgb) = c.group.accent() {
             let x = match self.side {
@@ -356,7 +383,7 @@ impl Columns {
             measure,
             width,
         });
-        for (column, contents) in columns.iter_mut().zip(&displayer.priority) {
+        for (column, contents) in columns.iter_mut().zip(displayer.priority) {
             if !contents.lines.is_empty() {
                 column.add(contents, &mut out);
             }
@@ -368,24 +395,20 @@ impl Columns {
                 if column.height < height
                     && let Some(i) = groups.iter().position(|c| c.group == *group)
                 {
-                    column.add(&groups.remove(i), &mut out);
+                    column.add(groups.remove(i), &mut out);
                 }
             }
         }
         // Then the groups that ask for a column.
-        groups.retain(|c| {
-            let Some(side) = c.group.preferred() else {
-                return true;
-            };
-            let column = &mut columns[side as usize];
-            if column.height >= height {
-                return true;
+        let mut rest = Vec::new();
+        for c in groups {
+            match c.group.preferred().map(|side| &mut columns[side as usize]) {
+                Some(column) if column.height < height => column.add(c, &mut out),
+                _ => rest.push(c),
             }
-            column.add(c, &mut out);
-            false
-        });
+        }
         // The rest go to the shorter column; past both columns' ends they are left out.
-        for c in &groups {
+        for c in rest {
             let [left, right] = &mut columns;
             if left.height < right.height && left.height < height {
                 left.add(c, &mut out);

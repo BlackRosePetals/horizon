@@ -130,7 +130,7 @@ struct Flags {
     upgrade: Arc<horizon_world::datafix::progress::UpgradeProgress>,
     /// Where the window's debug entries want the server's lines for (its
     /// dimension and feet), and the lines of the last tick there.
-    debug_at: Mutex<Option<(Dim, [i32; 3])>>,
+    debug_at: Mutex<Option<(Dim, [i32; 3], bool)>>,
     debug: Mutex<super::debug_lines::ServerDebug>,
     /// The world's station tables, its packs' stonecutter and smithing recipes
     /// included: the window lists its station menus by them, as the server
@@ -383,10 +383,11 @@ impl Integrated {
     pub fn smoothed_tick_ms(&self) -> f32 {
         f32::from_bits(self.flags.smoothed_tick_ms.load(Ordering::Relaxed))
     }
-    /// Asks for the debug entries' server lines at `at`, or stops asking.
-    pub(super) fn request_debug(&self, at: Option<(Dim, [i32; 3])>) {
+    /// Asks for the debug entries' server lines at `at`, or stops asking; `load_map` for the
+    /// chunk statuses around it too.
+    pub(super) fn request_debug(&self, at: Option<(Dim, [i32; 3])>, load_map: bool) {
         if let Ok(mut want) = self.flags.debug_at.lock() {
-            *want = at;
+            *want = at.map(|(dim, feet)| (dim, feet, load_map));
         }
     }
     /// The debug entries' server lines of the last tick.
@@ -1165,10 +1166,10 @@ impl Game<'_> {
             return;
         };
         let want = serving.flags.debug_at.lock().ok().and_then(|w| *w);
-        if let Some((at, feet)) = want
+        if let Some((at, feet, load_map)) = want
             && at == dim
         {
-            let lines = self.server_debug_lines(feet);
+            let lines = self.server_debug_lines(feet, load_map);
             if let Ok(mut debug) = serving.flags.debug.lock() {
                 *debug = lines;
             }

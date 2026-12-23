@@ -2977,6 +2977,10 @@ impl Streaming {
     pub fn is_meshing(&self, section: (i32, i32, i32)) -> bool {
         self.meshing.contains_key(&section)
     }
+    /// The columns of the sections being meshed, one for each section.
+    pub fn meshing_columns(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.meshing.keys().map(|&(x, _, z)| (x, z))
+    }
     pub fn pending(&self) -> usize {
         self.shared.queue.lock().unwrap().len()
     }

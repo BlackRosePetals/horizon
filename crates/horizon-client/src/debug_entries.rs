@@ -127,7 +127,7 @@ const fn renderer(path: &'static str) -> Entry {
 }
 
 /// `DebugScreenEntries`' registrations, in their order.
-pub const ENTRIES: [Entry; 46] = [
+pub const ENTRIES: [Entry; 49] = [
     text("game_version", true),
     text("fps", true),
     text("tps", true),
@@ -144,11 +144,14 @@ pub const ENTRIES: [Entry; 46] = [
     text("chunk_generation_stats", false),
     text("entity_render_stats", true),
     text("particle_render_stats", false),
+    text("chunk_section_status", false),
+    text("chunk_load_status", false),
     text("chunk_source_stats", true),
     text("player_position", false),
     text("player_section_position", true),
     text("player_speed", false),
     text("light_levels", false),
+    text("lightmap_texture", true),
     text("heightmap", false),
     text("biome", false),
     text("local_difficulty", false),
@@ -632,7 +635,7 @@ mod tests {
     #[test]
     fn the_list_sorts_text_before_renderers() {
         let all = search("");
-        assert_eq!(all.len(), 46);
+        assert_eq!(all.len(), 49);
         assert_eq!(all[0].path, "biome");
         let first_renderer = all
             .iter()

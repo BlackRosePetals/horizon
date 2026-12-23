@@ -90,6 +90,7 @@ pub mod debug_keys;
 pub mod debug_layout;
 pub mod debug_overlay;
 pub mod debug_subscriber;
+pub mod debug_widgets;
 pub mod debugworld;
 pub mod desktop;
 pub mod dialog;
