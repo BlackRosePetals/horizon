@@ -801,9 +801,10 @@ mod tests {
             assert_eq!(game.entity_hurt_time(stand), Some(5));
 
             let mut dragon = super::super::dragon::Dragon::new(Vec3::ZERO, 0.0, 0);
-            dragon.id = 15;
+            // Its parts take the eight ids after its own.
+            dragon.id = 400;
             game.dragon.replace(dragon);
-            let dragon = game.entity(15).unwrap();
+            let dragon = game.entity(400).unwrap();
             assert!(game.entity_set_hurt_time(dragon, 9));
             assert_eq!(game.entity_hurt_time(dragon), Some(9));
             assert_eq!(game.dragon.as_ref().unwrap().hurt_time, 9);

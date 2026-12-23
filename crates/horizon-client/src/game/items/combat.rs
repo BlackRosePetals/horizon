@@ -1889,8 +1889,12 @@ mod pet_credit_tests {
     #[ignore = "daily"]
     fn hurt_by_names_the_attacker_by_id_not_the_kill_credit() {
         use horizon_client::mobs::HurtWho;
+        use horizon_client::motion::PlayerMotion;
         use horizon_client::text::Text;
         crate::game::native_guest_turn_tests::with_guests(|game| {
+            let mut host = PlayerMotion::new(game.motion, Vec3::ZERO).unwrap();
+            host.entity_id = 14;
+            game.player = Some(host);
             let wolf_kind = game.res.mob_types().get("minecraft:wolf").cloned().unwrap();
             game.mobs.push(Mob::new(7, wolf_kind, Vec3::ZERO, 0.0));
             let at = game.world.game_time;

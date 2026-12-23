@@ -42,6 +42,8 @@ fn game<'a>(resources: &'a mut Option<Arc<crate::game::Resources>>) -> Game<'a> 
     assert!(game.run_command("difficulty normal"));
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)).unwrap());
     game.player.as_mut().unwrap().entity_id = HOST as i32;
+    // New entities take ids after the players' own.
+    game.next_entity = HOST;
     game.lan_host(
         super::lan::LanSettings {
             port: 0,

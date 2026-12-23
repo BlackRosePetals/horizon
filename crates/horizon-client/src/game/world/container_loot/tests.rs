@@ -994,6 +994,11 @@ impl mod_api::Hooks for FillListener {
 fn container_fill_listener_contract() {
     with_game(|g| {
         g.options.dedicated = Some(Vec::new());
+        // Opening a chest draws its sound's pitch from the level random, and so does closing
+        // the one the guest still has open: `setblock` keeps the chest. So open it once first.
+        place(g, POS, TABLE, 37);
+        open(g, POS, 0.0);
+        *g.world.random = LegacyRandom::new(123);
         place(g, POS, TABLE, 37);
         open(g, POS, 0.0);
         let baseline = g.world.block_entities[&POS].slots().to_vec();
@@ -1001,6 +1006,7 @@ fn container_fill_listener_contract() {
         mod_platform::testing::with_mods(
             vec![mod_api::ModEntry::new("empty", Box::new(EmptyFillMod))].into(),
             || {
+                *g.world.random = LegacyRandom::new(123);
                 place(g, POS, TABLE, 37);
                 open(g, POS, 0.0);
                 assert_eq!(g.world.block_entities[&POS].slots(), baseline);

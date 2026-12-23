@@ -328,6 +328,13 @@ pub(super) fn mod_container_set_loot_table_and_unpack() {
 
 pub(super) fn mod_container_guest_open_respects_spectator_lock_and_rolls_in_guest_turn() {
     crate::game::native_guest_turn_tests::with_guests(|game| {
+        game.options.dedicated = Some(Vec::new());
+        // A level's alias is set before its first chunk.
+        game.world.chunks.clear();
+        game.world
+            .set_alias(horizon_core::chunk_alias::LevelAlias::new(Some(Arc::new(
+                horizon_core::chunk_alias::RepeatX(4),
+            ))));
         game.build_registries();
         game.world
             .chunks
@@ -410,10 +417,6 @@ pub(super) fn mod_container_guest_open_respects_spectator_lock_and_rolls_in_gues
             .conn;
 
         // Spectator is refused while the table waits, including via a chunk alias.
-        game.world
-            .set_alias(horizon_core::chunk_alias::LevelAlias::new(Some(Arc::new(
-                horizon_core::chunk_alias::RepeatX(4),
-            ))));
         let alias_pos = (pos.0 + 64, pos.1, pos.2);
         let _ = game.as_guest(conn, |g| {
             g.change_game_mode(horizon_client::command::args::GameMode::Spectator);

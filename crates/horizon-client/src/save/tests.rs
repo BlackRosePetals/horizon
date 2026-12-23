@@ -1415,8 +1415,8 @@ fn loaded_chunk_uses_saved_monument_from_its_referenced_start_chunk() {
     random.set_large_feature_seed(12345, -2, 3);
     random_horizontal(&mut random);
     let top = MonumentBuilding::new(&mut random, 100, -300, Direction::East);
+    // `StructureStart.createTag` writes no `id` since 26.4.
     let expected = Tag::compound([
-        ("id", string("minecraft:monument")),
         ("ChunkX", Tag::Int(-2)),
         ("ChunkZ", Tag::Int(3)),
         ("references", Tag::Int(5)),

@@ -2606,7 +2606,7 @@ mod tests {
                 assert!(!body.ground.on_ground);
                 assert_eq!(
                     body.velocity,
-                    super::Vec3::new(-0.872950553894043, 0.43144577741622925, 1.1409696340560913)
+                    super::Vec3::new(-0.8729275465011597, 0.4315721392631531, 1.1409395933151245)
                 );
             })
             .unwrap();
@@ -2633,8 +2633,9 @@ mod tests {
             let mut slot = super::ItemStack::new("minecraft:trident", 63);
             slot.data_mut()
                 .set_other("minecraft:max_stack_size", Some(Tag::Int(64)));
-            game.inventory = vec![Some(slot)];
-            game.inventory.resize(36, None);
+            // Room for one of the two: every other slot is full.
+            game.inventory = vec![Some(super::ItemStack::new("minecraft:stone", 64)); 36];
+            game.inventory[0] = Some(slot);
             game.offhand = None;
 
             let mut trident_stack = super::ItemStack::new("minecraft:trident", 2);

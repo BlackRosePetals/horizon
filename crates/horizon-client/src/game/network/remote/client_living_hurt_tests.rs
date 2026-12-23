@@ -58,6 +58,11 @@ fn client_living_hurt_keeps_same_tick_notices_and_ignores_tilt_and_stale_victims
             let remote = game.remote.as_mut().unwrap();
             remote.logged_in = true;
             remote.entity_id = 7;
+            // A player spawns only once its player info is known.
+            remote.tab_players.insert(
+                34,
+                horizon_client::tab_list::TabPlayer::new(34, "Victim"),
+            );
             game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO).unwrap());
 
             for (id, kind) in [
