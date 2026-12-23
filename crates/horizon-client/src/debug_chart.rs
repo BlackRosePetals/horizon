@@ -1,4 +1,5 @@
-//! The debug charts (26.3 `debugchart`): F3+2 shows the frame times and, in
+//! The debug charts (26.3 `debugchart`): F3+1 shows the profiler pie chart
+//! ([`crate::profiler_chart`]); F3+2 the frame times and, in
 //! single player, the integrated server's tick times; F3+3 the ping and, on a
 //! remote server, the bandwidth. Each chart keeps the last 240 samples
 //! (`LocalSampleLogger`) and draws one bar per sample over a 60 pixel high
@@ -64,6 +65,8 @@ impl SampleLogger {
 /// `DebugScreenOverlay`'s chart switches and the samples behind them.
 #[derive(Clone, Debug, Default)]
 pub struct DebugCharts {
+    /// `renderProfilerChart` (F3+1) and its pie chart.
+    pub profiler: crate::profiler_chart::ProfilerChart,
     /// `renderFpsCharts` (F3+2).
     pub fps: bool,
     /// `renderNetworkCharts` (F3+3).
@@ -171,13 +174,13 @@ impl DebugCharts {
     pub fn corners(&self, remote: bool) -> [bool; 2] {
         [
             self.fps || (self.network && remote),
-            (self.fps && !self.tick_times.is_empty()) || self.network,
+            (self.fps && !self.tick_times.is_empty()) || self.network || self.profiler.shown,
         ]
     }
     /// The charts along the bottom of the screen (`extractRenderState`):
     /// frame times left and tick times right, or bandwidth left (remote
     /// servers only) and ping right. `mspt` is the level's milliseconds
-    /// per tick.
+    /// per tick. The profiler's pie chart sits above the right-hand chart.
     pub fn draw(
         &self,
         font: &Font,
@@ -216,6 +219,13 @@ impl DebugCharts {
                 height,
             ));
         }
+        // `ProfilerPieChart.setBottomOffset`: over the TPS or ping chart's full height.
+        let offset = if self.fps || self.network {
+            crate::profiler_chart::OVER_CHART_OFFSET
+        } else {
+            crate::profiler_chart::BOTTOM_OFFSET
+        };
+        out.extend(self.profiler.draw(font, width, height, offset));
         out
     }
 }
@@ -550,6 +560,10 @@ mod tests {
         c.network = true;
         assert_eq!(c.corners(false), [false, true]);
         assert_eq!(c.corners(true), [true, true]);
+        // The profiler's pie chart takes the bottom right.
+        c.network = false;
+        c.profiler.shown = true;
+        assert_eq!(c.corners(true), [false, true]);
     }
 
     #[test]

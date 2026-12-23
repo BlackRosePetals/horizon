@@ -38,6 +38,24 @@ pub(super) fn warm_debug_cpu() {
         });
 }
 
+/// `InputConstants.Key.getNumericKeyValue`: the digit of a top-row or keypad number key.
+fn numeric_key_value(key: KeyCode) -> Option<u8> {
+    use KeyCode::*;
+    Some(match key {
+        Digit0 | Numpad0 => 0,
+        Digit1 | Numpad1 => 1,
+        Digit2 | Numpad2 => 2,
+        Digit3 | Numpad3 => 3,
+        Digit4 | Numpad4 => 4,
+        Digit5 | Numpad5 => 5,
+        Digit6 | Numpad6 => 6,
+        Digit7 | Numpad7 => 7,
+        Digit8 | Numpad8 => 8,
+        Digit9 | Numpad9 => 9,
+        _ => return None,
+    })
+}
+
 /// The game as `KeyboardHandler` sees it while it runs one key event.
 struct Host<'g, 'a> {
     game: &'g mut Game<'a>,
@@ -194,6 +212,14 @@ impl Game<'_> {
         if !pressed {
             return false;
         }
+        // A number key (top row or keypad) opens a section of the profiler's pie chart while
+        // it shows and the debug modifier is up; the key still reaches the game (the hotbar).
+        if !modifier_was_down
+            && self.debug_charts.profiler.collects(self.debug)
+            && let Some(digit) = numeric_key_value(key)
+        {
+            self.debug_charts.profiler.key_press(digit);
+        }
         // The debug modifier does nothing else.
         if name == binds.get("key.debug.modifier") || name == binds.get("key.debug.overlay") {
             return true;
@@ -305,7 +331,7 @@ impl Game<'_> {
         [
             format!(
                 "Debug charts: {}; {};",
-                chart("key.debug.profilingChart", "Profiler", false),
+                chart("key.debug.profilingChart", "Profiler", c.profiler.shown),
                 chart(
                     "key.debug.fpsCharts",
                     if remote { "fps" } else { "fps + tps" },
@@ -808,6 +834,12 @@ impl Game<'_> {
                 self.set_debug_overlay(visible);
                 true
             }
+            DebugAction::ProfilingChart => {
+                let mut visible = self.debug;
+                self.debug_charts.profiler.toggle(&mut visible);
+                self.set_debug_overlay(visible);
+                true
+            }
             DebugAction::LightmapTexture => {
                 // `DebugScreenOverlay.toggleLightmapTexture`.
                 let enable = !self.lightmap_shown();
@@ -879,9 +911,9 @@ impl Game<'_> {
                 }
                 true
             }
-            // Screens and overlays Horizon does not draw yet (the profiler and
-            // its chart): the keys are used up as in vanilla.
-            DebugAction::Profiling | DebugAction::ProfilingChart => true,
+            // The profiler's recording (F3+L) Horizon does not have yet: the key is
+            // used up as in vanilla.
+            DebugAction::Profiling => true,
             DebugAction::ShowHitboxes
             | DebugAction::ShowChunkBorders
             | DebugAction::SwitchGameMode
@@ -1762,6 +1794,59 @@ mod tests {
             12,
             "only the rider slab, no delta arrow"
         );
+    }
+
+    /// `KeyboardHandler`: F3+1 shows the profiler's pie chart (and the overlay); while it
+    /// shows, a number key without F3 opens a section and still reaches the game, 0 goes back,
+    /// and with F3 held a number key is a debug key, not the chart's.
+    #[test]
+    fn f3_1_shows_the_pie_chart_and_number_keys_open_its_sections() {
+        use horizon_client::{debug_keys::KeyAction, spans::Span};
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        let mut resources = None;
+        let mut game = crate::game::game_tests::tests::server_game(&mut resources);
+        game.debug_key(KeyCode::F3, KeyAction::Press);
+        assert!(game.debug_key(KeyCode::Digit1, KeyAction::Press));
+        game.debug_key(KeyCode::Digit1, KeyAction::Release);
+        game.debug_key(KeyCode::F3, KeyAction::Release);
+        assert!(game.debug && game.debug_charts.profiler.shown);
+        assert!(game.debug_chart_lines()[0].contains("Profiler visible"));
+        let spans = [
+            Span {
+                name: "tick",
+                ms: 12.0,
+                cpu_ms: None,
+                depth: 0,
+            },
+            Span {
+                name: "renderer",
+                ms: 4.0,
+                cpu_ms: None,
+                depth: 0,
+            },
+        ];
+        // The first frame turns the render thread's spans on; the second is collected.
+        for _ in 0..2 {
+            let overlay = game.debug;
+            game.debug_charts
+                .profiler
+                .frame(overlay, Duration::from_millis(20), &spans);
+        }
+        // [1] tick, [2] unspecified, [3] renderer (a tie goes by name, backwards).
+        assert!(!game.debug_key(KeyCode::Digit1, KeyAction::Press));
+        game.debug_key(KeyCode::Digit1, KeyAction::Release);
+        assert_eq!(game.debug_charts.profiler.path(), ["tick"]);
+        game.debug_key(KeyCode::Numpad0, KeyAction::Press);
+        game.debug_key(KeyCode::Numpad0, KeyAction::Release);
+        assert!(game.debug_charts.profiler.path().is_empty());
+        game.debug_key(KeyCode::F3, KeyAction::Press);
+        game.debug_key(KeyCode::Digit2, KeyAction::Press);
+        game.debug_key(KeyCode::Digit2, KeyAction::Release);
+        game.debug_key(KeyCode::F3, KeyAction::Release);
+        assert!(game.debug_charts.profiler.path().is_empty());
+        horizon_client::spans::record_for_chart(false);
     }
 
     #[test]

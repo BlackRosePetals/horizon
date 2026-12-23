@@ -164,6 +164,7 @@ pub mod portal_sections;
 pub mod pose;
 pub mod postprocess_ready;
 pub mod pregen;
+pub mod profiler_chart;
 pub mod projectile_reach;
 pub mod projectiles;
 pub mod raid;

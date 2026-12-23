@@ -11478,6 +11478,10 @@ impl Game<'_> {
                     } else {
                         Vec::new()
                     };
+                    // The profiler's pie chart (F3+1) collects the frame from the same spans.
+                    self.debug_charts
+                        .profiler
+                        .frame(self.debug, now.elapsed(), &frame_spans);
                     let mut perf_times = None;
                     if let Some(r) = self.renderer.as_mut() {
                         let cpu = now.elapsed().saturating_sub(r.last_wait);

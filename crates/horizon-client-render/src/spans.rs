@@ -13,6 +13,9 @@ thread_local! {
     static SPANS: RefCell<Vec<Span>> = const { RefCell::new(Vec::new()) };
     /// Spans recorded on this thread alone, wall time only ([`record_here`]).
     static HERE: Cell<bool> = const { Cell::new(false) };
+    /// The profiler's pie chart wants this thread's spans ([`record_for_chart`]): its own
+    /// request, so opening or closing the chart never changes a capture's [`record_here`].
+    static CHART: Cell<bool> = const { Cell::new(false) };
     /// A resident tick in a server-only capture, including beside an integrated client.
     static WORKER_CPU: Cell<bool> = const { Cell::new(false) };
     /// How many timed spans the thread is inside: the next span's [`Span::depth`].
@@ -59,6 +62,11 @@ pub fn enabled() -> bool {
 pub fn record_here(on: bool) {
     HERE.with(|h| h.set(on));
 }
+/// [`record_here`] for the profiler's pie chart (F3+1), kept apart from it: each turns off
+/// only its own request.
+pub fn record_for_chart(on: bool) {
+    CHART.with(|c| c.set(on));
+}
 /// Request both clocks on this worker alone without turning on the render thread.
 pub fn record_worker(on: bool) {
     WORKER_CPU.set(on);
@@ -66,7 +74,11 @@ pub fn record_worker(on: bool) {
 /// Whether this thread records spans: all of them on, or a local recording.
 #[inline]
 pub fn recording_here() -> bool {
-    ENABLED.load(Ordering::Relaxed) || HERE.with(Cell::get) || WORKER_CPU.get() || timeline::on()
+    ENABLED.load(Ordering::Relaxed)
+        || HERE.with(Cell::get)
+        || CHART.with(Cell::get)
+        || WORKER_CPU.get()
+        || timeline::on()
 }
 /// Whether a [`guard`] here would be seen by anything: this thread records spans, the
 /// sampler runs, or a heap-census build tags allocations. A caller that boxes its guard
