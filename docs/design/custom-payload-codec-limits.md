@@ -50,6 +50,7 @@ Existing codec constraints remain with their owners:
 | `horizon:head_rotation_sync` | `head_rotation_sync`, at most 65,536 heads, each a varint entity id and a finite f32 yaw, no trailing bytes |
 | `horizon:menu_extra` | `menu_extra`, 32,768 extra-data bytes plus window/position/framing |
 | `horizon:anvil_cost` | `anvil_cost`, one VarInt window and one fixed i32 cost, no trailing bytes |
+| `horizon:menu_data` | `menu_data`, one VarInt window and at most 256 slots, each a VarInt id under 256 and a fixed i32 value, no trailing bytes; at most 2,314 body bytes, checked by the packet codec before the body is copied |
 | `horizon:lod` | `lod_net`, fixed offer/request fields; replies at most 524,288 bytes |
 | `horizon:block_registry` | `content_identity`, an empty digest query or exactly 32 digest bytes |
 | `horizon:recipe_content` | `lan::recipes`, content parts at most 1,047,552 bytes |

@@ -22,6 +22,7 @@ pub mod item;
 pub mod login_client;
 pub mod login_server;
 pub mod map_custom_data;
+pub mod menu_data;
 pub mod menu_extra;
 pub mod menu_extra_inventory;
 pub mod mod_list;

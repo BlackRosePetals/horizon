@@ -41,6 +41,14 @@ ordinary behavior; an aborted outer transaction restores the vector that existed
 before its first write, including writes committed by children. The normal menu
 broadcast delivers committed changes to viewers.
 
+Each value reaches the screen whole, as the `i32` the server holds: `ContainerSetData`
+carries a short, as vanilla's, and when a broadcast changes more than one slot, or one whose
+value is outside the short (an energy amount in the millions) or was when last sent, the slots
+it changed go to a Horizon client whole on `horizon:menu_data` first, so a screen never shows a
+short in between. One change inside the short goes as the short alone. A 64-bit amount takes two
+slots, its low and high halves, with no cap at 2³² − 1; halves that change in the same broadcast
+reach the screen together.
+
 The public handle resolves one entity's lifecycle generation as well as its level
 and position. Removal, replacement and chunk reload make it stale; in-place data
 edits preserve it. It is not a borrowed-payload API.

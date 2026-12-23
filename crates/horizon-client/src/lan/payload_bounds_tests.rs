@@ -7,7 +7,7 @@ use horizon_protocol::{
 #[test]
 fn every_registered_engine_codec_refuses_a_hostile_oversized_body() {
     type Rejects = fn(&[u8]) -> bool;
-    let cases: [(&str, Rejects); 15] = [
+    let cases: [(&str, Rejects); 16] = [
         ("minecraft:brand", |body| {
             let mut packet = Writer::new();
             packet.string("minecraft:brand");
@@ -39,6 +39,9 @@ fn every_registered_engine_codec_refuses_a_hostile_oversized_body() {
         }),
         ("horizon:anvil_cost", |body| {
             protocol::anvil_cost::decode(body).is_err()
+        }),
+        ("horizon:menu_data", |body| {
+            protocol::menu_data::decode(body).is_err()
         }),
         ("horizon:passage_sync", |body| {
             protocol::passage_sync::decode(body).is_err()
