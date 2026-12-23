@@ -1487,6 +1487,8 @@ struct Game<'a> {
     debug_hitboxes: Vec<mod_api::DebugEntityHitbox>,
     /// Next undrawn mod layer in HUD `gui_layers::order`; `None` while hidden or outside its pass.
     hud_layer_next: Option<usize>,
+    /// What drew in this HUD pass, for the elements that show with a parent.
+    hud_pass: horizon_client::gui_layers::HudPass,
     /// Where each HUD layer drew this frame and the last (`hud_layer_bounds`).
     hud_layers_drawn: horizon_client::gui_layers::LayerBounds,
     /// The mod block entities' view distances, asked of the parts once (`native_block_entity_draw`).
@@ -11993,6 +11995,7 @@ impl<'a> Game<'a> {
             debug_renderers_version: None,
             debug_hitboxes: Vec::new(),
             hud_layer_next: None,
+            hud_pass: Default::default(),
             hud_layers_drawn: Default::default(),
             mod_view_distances: Default::default(),
             item_level_cache: Default::default(),

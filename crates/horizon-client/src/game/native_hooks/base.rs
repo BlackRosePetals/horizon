@@ -722,10 +722,10 @@ impl Game<'_> {
     /// draw here to put something below the layer, or set `canceled` to hide
     /// it. `layer` is the layer's id, in the order Horizon draws them:
     /// `minecraft:crosshair`, `hotbar`, `effects`, `boss_overlay`,
-    /// `vehicle_health` (only riding a mount), `contextual_info_bar` (the
+    /// `vehicle_health` (only riding a mount), `player_health` (the health,
+    /// armor, food and air rows, drawn in one pass), `contextual_info_bar` (the
     /// mount's jump bar, the locator bar or the experience bar, with the level
-    /// number when the shared HUD status layout permits it), `player_health` (the
-    /// health, armor, food and air rows, drawn in one pass), `selected_item_name` or, for
+    /// number when the shared HUD status layout permits it), `selected_item_name` or, for
     /// a spectator, `spectator_tooltip`
     /// (the spectator menu's prompt or selected entry), `sleep_overlay`,
     /// `overlay_message` (the action bar), `title`, `scoreboard_sidebar`,

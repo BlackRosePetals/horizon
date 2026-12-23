@@ -317,7 +317,7 @@ impl Game<'_> {
             !dialog && in_game_ui(self.screen, self.book.is_some() || self.sign_edit.is_some()),
         );
         // The mods' layers (`register_gui_layers`) draw among vanilla's while the HUD shows.
-        self.hud_layer_next = show_hud.then_some(0);
+        self.begin_hud_layers(show_hud);
         self.ui.room = self.hud_room(w, h, show_hud);
         let mut guide_from = 0;
         let mut draws = std::mem::take(&mut self.hud_draws);
@@ -661,12 +661,6 @@ impl Game<'_> {
             // mod hiding the tab list.
             self.skins_frame_without_tab_list();
         }
-        // The mod layers above the last vanilla layer drawn.
-        self.draw_mod_gui_layers(None, batch);
-        self.hud_layer_next = None;
-        // Screen.extractBlurredBackground blurs the world and HUD, while the
-        // screen's background, widgets, toasts and debug overlay stay sharp.
-        batch.blur_at = batch.vertices.len() as u32;
         // PackConfirmScreen takes the open screen's place (it comes back once
         // the prompt is answered): the screen under the prompt isn't drawn.
         let screen = if self.server_packs.prompt.is_some() || self.book.is_some() {
@@ -674,6 +668,15 @@ impl Game<'_> {
         } else {
             self.screen
         };
+        // The mod layers above the last vanilla layer drawn. The focused chat is still to
+        // come: the ones above it follow it (`draw_chat_screen`).
+        let focused_chat = !dialog && screen == Screen::Chat;
+        if !focused_chat {
+            self.end_hud_layers(batch);
+        }
+        // Screen.extractBlurredBackground blurs the world and HUD, while the
+        // screen's background, widgets, toasts and debug overlay stay sharp.
+        batch.blur_at = batch.vertices.len() as u32;
         let drawn = !dialog && self.draw_screen_with_pre_hook(batch);
         match screen {
             _ if !drawn => {}
@@ -730,6 +733,10 @@ impl Game<'_> {
             Screen::Chat => self.draw_chat_screen(batch),
             Screen::Playing | Screen::Options | Screen::Win => {}
         }
+        if focused_chat && !drawn {
+            self.end_hud_layers(batch);
+        }
+        self.settle_hud_elements(batch);
         glyph_scratch.clear();
         self.hud_glyph_scratch = glyph_scratch;
         // An ordinary screen's Post follows its tooltips. Gameplay editors

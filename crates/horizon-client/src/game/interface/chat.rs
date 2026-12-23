@@ -2079,11 +2079,11 @@ impl Game<'_> {
         // on a draft) reaches mods by the next frame.
         self.ask_chat_suggestions();
         self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
+        let chat = self.gui_layer("minecraft:chat", batch, |g, batch| g.draw_chat(batch));
+        // The mod layers above the chat, under the screen's own widgets.
+        self.end_hud_layers(batch);
         // A mod that hid the chat's layer hid its links with it.
-        if self
-            .gui_layer("minecraft:chat", batch, |g, batch| g.draw_chat(batch))
-            .is_some()
-        {
+        if chat.is_some() {
             self.register_chat_log_targets(batch.height as i32);
         }
         let Some(mut screen) = self.ui.chat_screen.take() else {

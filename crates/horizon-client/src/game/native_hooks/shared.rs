@@ -2953,6 +2953,25 @@ impl Game<'_> {
             self.clear_client_particles();
         }
     }
+    /// Starts the HUD pass for the mods' layers and elements; none draw while the HUD is hidden.
+    pub(super) fn begin_hud_layers(&mut self, show_hud: bool) {
+        self.hud_layer_next = show_hud.then_some(0);
+        self.hud_pass.begin();
+    }
+    /// Draws the mod layers above the last vanilla layer drawn.
+    pub(super) fn end_hud_layers(&mut self, batch: &mut HudBatch) {
+        self.draw_mod_gui_layers(None, batch);
+        self.hud_layer_next = None;
+    }
+    /// Takes back what the elements drew whose parent drew nothing this frame
+    /// (`register_hud_elements`), once the open screen drew: the chat screen draws the chat layer.
+    pub(super) fn settle_hud_elements(&mut self, batch: &mut HudBatch) {
+        let order = horizon_client::gui_layers::order();
+        for (element, vertices) in self.hud_pass.hidden(order) {
+            batch.remove(vertices);
+            self.hud_layers_drawn.forget(element);
+        }
+    }
     /// Draws one vanilla HUD layer between the mods' hooks: first the mods' layers
     /// placed below it (`draw_mod_gui_layers`), then `native_gui_layer_pre` (which
     /// may hide it), the layer, then `native_gui_layer_post`. `None` when a mod hid
@@ -2970,11 +2989,18 @@ impl Game<'_> {
         let drawn = (!canceled).then(|| draw(self, batch));
         let vertices = batch.vertices.get(start..).unwrap_or_default();
         self.hud_layers_drawn.record(layer, vertices);
+        let order = horizon_client::gui_layers::order();
+        if order.has_elements()
+            && !vertices.is_empty()
+            && let Some(at) = order.position(layer)
+        {
+            self.hud_pass.drew(at);
+        }
         self.native_gui_layer_post(layer, batch);
         drawn
     }
-    /// `GuiLayerManager.renderInner` for the mods' layers (`native_register_gui_layers`) not
-    /// drawn yet this frame and placed below vanilla layer `until`, or for all that are left
+    /// `GuiLayerManager.renderInner` for the mods' layers (`native_register_gui_layers`,
+    /// `native_register_hud_elements`) not drawn yet this frame and placed below vanilla layer `until`, or for all that are left
     /// with `None`, at the HUD's end. Each fires `native_gui_layer_pre` (which may hide it),
     /// `native_gui_layer_draw`, then `native_gui_layer_post`, as a vanilla layer does. So a
     /// vanilla layer that is not drawn this frame keeps its place: the mods' layers around it
@@ -2996,6 +3022,7 @@ impl Game<'_> {
             let Some(layer) = order.mod_layer(at) else {
                 continue;
             };
+            let first = batch.vertices.len();
             let mut canceled = false;
             self.native_gui_layer_pre(layer, batch, &mut canceled);
             if !canceled {
@@ -3003,8 +3030,12 @@ impl Game<'_> {
                 self.native_gui_layer_draw(layer, batch);
                 let vertices = batch.vertices.get(start..).unwrap_or_default();
                 self.hud_layers_drawn.record(layer, vertices);
+                if !vertices.is_empty() {
+                    self.hud_pass.drew(at);
+                }
             }
             self.native_gui_layer_post(layer, batch);
+            self.hud_pass.added(order, at, first..batch.vertices.len());
         }
         // Past `until` itself: it is drawn next, by `gui_layer`.
         self.hud_layer_next = Some(next.max(end + usize::from(until.is_some())));

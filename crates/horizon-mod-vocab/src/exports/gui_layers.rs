@@ -1,1 +1,1 @@
-pub use client::gui_layers::{GuiLayer, GuiLayerPlacement};
+pub use client::gui_layers::{GuiLayer, GuiLayerPlacement, HudElement};

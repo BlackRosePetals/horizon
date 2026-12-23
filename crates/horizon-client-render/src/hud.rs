@@ -2759,6 +2759,17 @@ impl HudBatch {
         self.pictures.append(&mut other.pictures);
         self.inline_profiles.append(&mut other.inline_profiles);
     }
+    /// Takes back the geometry in `vertices`: what follows moves down, with its blends.
+    pub fn remove(&mut self, vertices: std::ops::Range<usize>) {
+        let (start, end) = (vertices.start as u32, vertices.end as u32);
+        let moved = |at: u32| at.min(start) + at.saturating_sub(end);
+        self.blends.retain_mut(|(range, _)| {
+            *range = moved(range.start)..moved(range.end);
+            range.start < range.end
+        });
+        self.blur_at = moved(self.blur_at);
+        self.vertices.drain(vertices);
+    }
     /// Draw the vertices added since `start` with the inverting blend.
     pub fn invert_since(&mut self, start: usize) {
         self.blend_since(start, Blend::Invert);
@@ -8727,6 +8738,35 @@ texture=wide",
                 .collect();
             assert_eq!(actual, expected, "blur at {split}");
         }
+    }
+    #[test]
+    fn removing_geometry_moves_the_rest_down_with_its_blends() {
+        let vertex = |n: usize| HudVertex {
+            pos: [n as f32, 0.0],
+            uv: [0.0; 2],
+            color: u32::MAX,
+            depth: 0.0,
+            glint_uv: [0.0; 2],
+            cit_tint: u32::MAX,
+            text: 0,
+        };
+        let mut batch = HudBatch::scratch([320, 240]);
+        for n in 0..12 {
+            batch.vertices.push(vertex(n));
+            match n {
+                3 => batch.blend_since(1, Blend::Invert),
+                6 => batch.blend_since(5, Blend::Additive),
+                10 => batch.blend_since(8, Blend::Invert),
+                _ => {}
+            }
+        }
+        // Cuts the end of the first run, the whole second and the start of the third.
+        batch.blur_at = 10;
+        batch.remove(3..9);
+        assert_eq!(batch.blur_at, 4);
+        let left: Vec<f32> = batch.vertices.iter().map(|v| v.pos[0]).collect();
+        assert_eq!(left, [0.0, 1.0, 2.0, 9.0, 10.0, 11.0]);
+        assert_eq!(batch.blends, [(1..3, Blend::Invert), (3..5, Blend::Invert)]);
     }
     #[test]
     fn container_origins_use_java_integer_division() {

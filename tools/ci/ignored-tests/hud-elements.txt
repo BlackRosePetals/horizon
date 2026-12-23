@@ -1,0 +1,4 @@
+# HUD elements (#26997): a child shows exactly when its parent draws.
+horizon-client game::gui_layer_tests::an_element_shows_exactly_when_its_parent_draws lib daily resources
+# Mod layers next to every vanilla layer: the list's order is the order the HUD draws in.
+horizon-client game::gui_layer_tests::the_hud_draws_every_layer_in_the_order_of_the_list lib daily resources

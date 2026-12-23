@@ -289,6 +289,33 @@ fn level_loading_style(
 }
 ```
 
+## Showing something only with a HUD layer
+
+To draw a badge on the hotbar that goes away whenever the hotbar does, register a `HudElement` with
+the hotbar as its `parent`:
+
+```rust,ignore
+fn register_hud_elements(
+    &self,
+    _: &RegistrationContext,
+    event: &mut RegisterHudElementsEvent<'_>,
+) {
+    event.elements.push(HudElement::new(
+        "mymod:badge",
+        GuiLayerPlacement::Below("minecraft:hotbar".into()),
+        "minecraft:hotbar",
+    ));
+}
+```
+
+Draw it in `gui_layer_draw`, like a layer from `register_gui_layers`. It shows exactly when its
+parent draws something: not when another mod cancels the parent, and not when the parent has nothing
+to draw, such as `minecraft:vehicle_health` off a mount. The parent may be a vanilla layer, a
+`GuiLayer` or another element, and the element may be placed below or above it.
+
+The `gui_layer` hooks fire for the element every frame, even if it turns out not to show, because
+the parent may draw after it. What they drew is then taken back.
+
 ## Drawing over the crosshair
 
 Use `gui_layer_post` with `event.layer == "minecraft:crosshair"` to draw above vanilla's crosshair
