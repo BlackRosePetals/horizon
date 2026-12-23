@@ -93,7 +93,11 @@ def program():
     def criteria(label):
         for advancement in ADVANCEMENTS:
             for sign in ['if', 'unless']:
-                cmd(f'/execute {sign} entity @s[advancements={{{advancement}=true}}]', f'{label}-{advancement}-{sign}')
+                # Two ticks at score 2 hold the every-20-ticks LOCATION read or not, by when the player joined:
+                # only `player-location`, which always holds one, records what that read finds.
+                by_chance = (label, advancement) == ('player-score2', 'h270:player_by_id')
+                cmd(f'/execute {sign} entity @s[advancements={{{advancement}=true}}]', f'{label}-{advancement}-{sign}',
+                    diagnostic=by_chance)
     cmd('/execute if entity @s[type=player,nbt={Pos:[14.5d,200d,14.5d]}]', 'player-standing', 1)
     for value, label in [(None, 'unscored'), (1, 'score1'), (2, 'score2')]:
         if value is not None:
