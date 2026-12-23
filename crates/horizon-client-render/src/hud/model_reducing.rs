@@ -98,13 +98,14 @@ impl HudAtlas {
         images: &mut Vec<PackedImage>,
         animated: &mut Vec<String>,
         extras: &HashSet<String>,
+        pinned: &HashSet<String>,
         max: u32,
     ) -> Result<(u32, Vec<(u32, u32)>, u32)> {
-        match Self::layout(images, max) {
+        match Self::layout(images, pinned, max) {
             Err(e) if !extras.is_empty() => {
                 images.retain(|i| !extras.contains(&i.0));
                 animated.retain(|n| !extras.contains(n));
-                let layout = Self::layout(images, max)?;
+                let layout = Self::layout(images, pinned, max)?;
                 log::warn!("left out the custom item textures: {e}");
                 Ok(layout)
             }
@@ -118,10 +119,11 @@ impl HudAtlas {
         images: &mut [PackedImage],
         gui_sizes: &mut HashMap<String, (u32, u32)>,
         models: &HashSet<String>,
+        pinned: &HashSet<String>,
         max: u32,
     ) -> Result<(u32, Vec<(u32, u32)>, u32)> {
         loop {
-            let error = match Self::layout(images, max) {
+            let error = match Self::layout(images, pinned, max) {
                 Ok(layout) => return Ok(layout),
                 Err(error) => error,
             };
@@ -155,6 +157,7 @@ impl HudAtlas {
         gui_sizes: &mut HashMap<String, (u32, u32)>,
         keep: &HashSet<String>,
         mods: &HashSet<String>,
+        pinned: &HashSet<String>,
         max: u32,
     ) -> Result<(u32, Vec<(u32, u32)>, u32)> {
         let capped = |name: &str, pixels: &[u8]| {
@@ -171,7 +174,7 @@ impl HudAtlas {
             .max()
             .unwrap_or(0);
         loop {
-            let error = match Self::layout(images, max) {
+            let error = match Self::layout(images, pinned, max) {
                 Ok(layout) => return Ok(layout),
                 Err(error) => error,
             };
@@ -209,10 +212,11 @@ impl HudAtlas {
     pub(super) fn layout_reducing_hires(
         images: &mut [PackedImage],
         gui_sizes: &HashMap<String, (u32, u32)>,
+        pinned: &HashSet<String>,
         max: u32,
     ) -> Result<(u32, Vec<(u32, u32)>, u32)> {
         loop {
-            let error = match Self::layout(images, max) {
+            let error = match Self::layout(images, pinned, max) {
                 Ok(layout) => return Ok(layout),
                 Err(error) => error,
             };
@@ -260,10 +264,11 @@ impl HudAtlas {
         bordered: &HashSet<String>,
         keep: &HashSet<String>,
         bitmap_fonts: &HashSet<String>,
+        pinned: &HashSet<String>,
         max: u32,
     ) -> Result<(u32, Vec<(u32, u32)>, u32)> {
         loop {
-            let error = match Self::layout(images, max) {
+            let error = match Self::layout(images, pinned, max) {
                 Ok(layout) => return Ok(layout),
                 Err(error) => error,
             };
@@ -337,13 +342,15 @@ mod tests {
     use super::{HashMap, HashSet, HudAtlas, PackedImage};
     use crate::hud::{GLYPH_ROWS, MAX_ATLAS_SIZE, clamp_atlas_limit, wrap_border};
 
+    /// A square of `value`, but for its first texel, which tells images of one colour
+    /// apart: the atlas lays out repeats once, and these tests need every image placed.
     fn solid(name: &str, side: u32, value: u8) -> PackedImage {
-        (
-            name.into(),
-            side,
-            side,
-            vec![value; (side * side * 4) as usize],
-        )
+        let mut pixels = vec![value; (side * side * 4) as usize];
+        let marker = name
+            .bytes()
+            .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+        pixels[..4].copy_from_slice(&marker.to_le_bytes());
+        (name.into(), side, side, pixels)
     }
 
     fn sorted(mut images: Vec<PackedImage>) -> Vec<PackedImage> {
@@ -380,8 +387,8 @@ mod tests {
         images.push(solid("entity/small", 32, 6));
         images.push(bordered_particle());
         let mut images = sorted(images);
-        assert!(HudAtlas::layout(&images, MAX_ATLAS_SIZE).is_ok());
-        assert!(HudAtlas::layout(&images, 4096).is_err());
+        assert!(HudAtlas::layout(&images, &HashSet::new(), MAX_ATLAS_SIZE).is_ok());
+        assert!(HudAtlas::layout(&images, &HashSet::new(), 4096).is_err());
         let bordered = HashSet::from(["particle/big".to_owned()]);
         let keep = HashSet::from(["particle/big".to_owned(), "entity/fontsheet".to_owned()]);
         let bitmap_fonts = HashSet::from(["entity/fontsheet".to_owned()]);
@@ -392,6 +399,7 @@ mod tests {
             &bordered,
             &keep,
             &bitmap_fonts,
+            &HashSet::new(),
             4096,
         )
         .unwrap();
@@ -399,7 +407,7 @@ mod tests {
         // Halved once (1024 -> 512), drawn at their original size.
         let mob = find(&images, "entity/mob0");
         assert_eq!((mob.1, mob.2, mob.3.len()), (512, 512, 512 * 512 * 4));
-        assert!(mob.3.iter().all(|&v| v == 9));
+        assert!(mob.3[4..].iter().all(|&v| v == 9));
         assert_eq!(sizes["entity/mob0"], (1024, 1024));
         // The blurred particle: its inside halved once (256 -> 128), the border
         // wrapped again from the halved edges, at its original size.
@@ -445,7 +453,7 @@ mod tests {
         let expected = font_sheet.clone();
         images.push(font_sheet);
         let mut images = sorted(images);
-        assert!(HudAtlas::layout(&images, 4096).is_err());
+        assert!(HudAtlas::layout(&images, &HashSet::new(), 4096).is_err());
         let bordered = HashSet::from(["entity/blurredfontsheet".to_owned()]);
         let keep = HashSet::from(["entity/blurredfontsheet".to_owned()]);
         let bitmap_fonts = HashSet::from(["entity/blurredfontsheet".to_owned()]);
@@ -456,6 +464,7 @@ mod tests {
             &bordered,
             &keep,
             &bitmap_fonts,
+            &HashSet::new(),
             4096,
         )
         .unwrap();
@@ -481,6 +490,7 @@ mod tests {
             &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
+            &HashSet::new(),
             1024,
         )
         .unwrap();
@@ -503,6 +513,7 @@ mod tests {
             &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
+            &HashSet::new(),
             8192,
         )
         .unwrap();
@@ -522,6 +533,7 @@ mod tests {
         let error = HudAtlas::layout_halving(
             &mut images,
             &mut HashMap::new(),
+            &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
