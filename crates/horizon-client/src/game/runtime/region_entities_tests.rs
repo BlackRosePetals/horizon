@@ -938,22 +938,24 @@ fn abandoned_region_cannot_overwrite_recovered_raids_or_dragon_fight() {
             let abandoned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             b.regions.abandoned = Some(std::sync::Arc::clone(&abandoned));
 
-            // 1. Raids: B holds stale raid #1 (center x=100), server recovers and writes newer
-            // state for raid #1 (center x=999). Abandoned B must not overwrite `raids.dat`.
+            // 1. Raids: B holds a stale raid (center x=100), server recovers and writes newer
+            // state for it (center x=999). Abandoned B must not overwrite `raids.dat`.
             let raids_path = a.raids_path(a.dim);
-            let stale_raid = horizon_client::raid::Raid::new([100, 64, 0], 2, 1);
             b.load_raids();
-            b.raiding.raids.map.insert(1, stale_raid);
-            b.raiding.raids.next_id = 1;
-            b.raiding.raids.dirty = true;
+            let (id, _) = b.raiding.raids.create_or_extend([100, 64, 0], 2, None, 1);
             b.post_raids_copy();
 
             abandoned.store(true, std::sync::atomic::Ordering::Release);
             a.recover_level_owned(born.id);
             a.load_raids();
+            assert_eq!(
+                a.raiding.raids.map.get(&id).map(|r| r.center),
+                Some([100, 64, 0]),
+                "the server takes the abandoned region's raid back"
+            );
             let mut newer_raid = horizon_client::raid::Raid::new([999, 64, 0], 2, 2);
             newer_raid.groups_spawned = 3;
-            a.raiding.raids.map.insert(1, newer_raid);
+            a.raiding.raids.map.insert(id, newer_raid);
             a.raiding.raids.dirty = true;
             assert!(a.write_shared_raids(&raids_path));
 
@@ -968,7 +970,7 @@ fn abandoned_region_cannot_overwrite_recovered_raids_or_dragon_fight() {
                 .map(|d| horizon_client::raid::Raids::from_nbt(&d, 0))
                 .expect("raids.dat must exist");
             assert_eq!(
-                disk_raids.map.get(&1).map(|r| (r.center, r.groups_spawned)),
+                disk_raids.map.get(&id).map(|r| (r.center, r.groups_spawned)),
                 Some(([999, 64, 0], 3)),
                 "abandoned region must not overwrite newer recovered raids.dat"
             );

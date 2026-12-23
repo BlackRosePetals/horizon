@@ -600,6 +600,8 @@ mod tests {
                 events.lock().unwrap().clear();
                 std::fs::remove_file(&marker_path).unwrap();
                 game.save_game_with(false).unwrap();
+                // Told once the players' files are written: a tick's poll, waited for here.
+                game.finish_player_autosaves(true).unwrap();
                 assert_eq!(
                     *events.lock().unwrap(),
                     vec![

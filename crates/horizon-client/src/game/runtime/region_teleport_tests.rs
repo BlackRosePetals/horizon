@@ -973,16 +973,7 @@ fn bots_exploring_in_separate_regions_load_their_terrain_without_landing() {
         until(&mut game, "the terrain around the bots", 120, |g| {
             still += 1;
             still > 100
-                && bots.iter().all(|b| {
-                    let h = find(g, b.name).unwrap();
-                    let (cx, cz) = (
-                        (h.position[0].floor() as i32) >> 4,
-                        (h.position[2].floor() as i32) >> 4,
-                    );
-                    let seen = b.seen.lock().unwrap();
-                    (cx - 3..=cx + 3)
-                        .all(|x| (cz - 3..=cz + 3).all(|z| seen.chunks.contains(&(x, z))))
-                })
+                && bots.iter().all(|b| b.has_terrain_at(find(g, b.name).unwrap().position))
         });
         // A third player joins at the world spawn, where no region is any more: a region is made there, and its
         // streamer loads the spawn's chunks.
@@ -1146,9 +1137,7 @@ fn a_big_fill_converges(regions: bool) {
     let mut waited = 0;
     until(&mut game, "the terrain around Alpha", 120, |_| {
         waited += 1;
-        waited > 100
-            && (-3..=3)
-                .all(|x| (-3..=3).all(|z| bots[0].seen.lock().unwrap().chunks.contains(&(x, z))))
+        waited > 100 && bots[0].has_terrain()
     });
     // Alpha lights the sky and the ground over 31 x 21 x 31 blocks from two chunks east to the third, then
     // hollows it out.
@@ -1166,6 +1155,13 @@ fn a_big_fill_converges(regions: bool) {
     );
     let tables = game.pack.context.light.clone();
     let compared = if regions {
+        // Grass under the glowstone turns to dirt at random: a region at rest may hold an edit for its next tick.
+        until(&mut game, "a rest with no light edit left", 60, |g| {
+            in_region(g, "Alpha", |w| {
+                w.world.light_edits.is_empty() && w.world.dirty_light.is_empty()
+            })
+            .unwrap()
+        });
         let h = find(&mut game, "Alpha").unwrap();
         let slot = game
             .regions
@@ -1175,7 +1171,6 @@ fn a_big_fill_converges(regions: bool) {
             .find(|s| Some(s.uid) == h.region)
             .unwrap();
         let w = slot.game.as_deref().unwrap();
-        assert!(w.world.light_edits.is_empty() && w.world.dirty_light.is_empty());
         light_matches_blocks(&w.world, &tables)
     } else {
         light_matches_blocks(&game.world, &tables)
@@ -3460,9 +3455,7 @@ fn alpha_in_a_region_in<'a>(
     let mut waited = 0;
     until(&mut game, "the terrain around Alpha", 120, |_| {
         waited += 1;
-        waited > 100
-            && (-3..=3)
-                .all(|x| (-3..=3).all(|z| bots[0].seen.lock().unwrap().chunks.contains(&(x, z))))
+        waited > 100 && bots[0].has_terrain()
     });
     (game, bots)
 }
@@ -4417,8 +4410,9 @@ fn a_native_mod_reaches_players_in_every_region_and_its_tasks_run_where_their_pl
             // are now, not where they were handed over.
             delta.send(S::PlayerLoaded(Empty));
             let west = [west[0] + 2.0, y, west[2]];
-            delta.step_to(west[0], west[1], west[2]);
             until(&mut game, "Delta's step in their region", 60, |g| {
+                // Again until it counts: a step before their client took the teleport is ignored.
+                delta.step_to(west[0], west[1], west[2]);
                 find(g, "Delta").is_some_and(|h| is(Some(h.position), west))
             });
 
