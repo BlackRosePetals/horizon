@@ -105,30 +105,7 @@ impl DensityRegistry {
         densities: &BTreeMap<String, String>,
         types: &'static ModDensityFunctionTypes,
     ) -> Result<Self, DecodeError> {
-        let mut loader = Loader {
-            types: ModTypes(types),
-            graph: DensityGraph::new(),
-            noises: BTreeMap::new(),
-            definitions: BTreeMap::new(),
-            values: BTreeMap::new(),
-            active: BTreeSet::new(),
-        };
-        for (name, json) in noises {
-            let name = identifier(name)?;
-            let noise = loader
-                .graph
-                .register_noise(name.clone(), decode_noise(json)?)?;
-            loader.noises.insert(name, noise);
-        }
-        for (name, json) in densities {
-            let name = identifier(name)?;
-            let raw: &RawValue = serde_json::from_str(json)?;
-            if loader.definitions.insert(name.clone(), raw).is_some() {
-                return Err(DecodeError::Registry(format!(
-                    "duplicate density identifier: {name}"
-                )));
-            }
-        }
+        let mut loader = Loader::new(noises, densities, types)?;
         let names: Vec<_> = loader.definitions.keys().cloned().collect();
         for name in names {
             loader.resolve(&name, 0)?;
@@ -139,6 +116,23 @@ impl DensityRegistry {
             noises: loader.noises,
             types: loader.types,
         })
+    }
+    /// Which of the density functions `ids` can't be decoded, with why: a data pack's filter or file
+    /// may have taken what they refer to. Empty when the registry can't be read at all.
+    pub(crate) fn undecodable<'a>(
+        noises: &BTreeMap<String, String>,
+        densities: &BTreeMap<String, String>,
+        ids: impl Iterator<Item = &'a str>,
+    ) -> Vec<(String, DecodeError)> {
+        let Ok(mut loader) = Loader::new(noises, densities, mod_density_function_types()) else {
+            return Vec::new();
+        };
+        ids.filter_map(|id| {
+            loader.active.clear();
+            let error = loader.resolve(id, 0).err()?;
+            Some((id.to_owned(), error))
+        })
+        .collect()
     }
     pub fn graph(&self) -> &DensityGraph {
         &self.graph
@@ -185,6 +179,39 @@ struct Loader<'a> {
     definitions: BTreeMap<String, &'a RawValue>,
     values: BTreeMap<String, FunctionId>,
     active: BTreeSet<String>,
+}
+impl<'a> Loader<'a> {
+    fn new(
+        noises: &BTreeMap<String, String>,
+        densities: &'a BTreeMap<String, String>,
+        types: &'static ModDensityFunctionTypes,
+    ) -> Result<Self, DecodeError> {
+        let mut loader = Self {
+            types: ModTypes(types),
+            graph: DensityGraph::new(),
+            noises: BTreeMap::new(),
+            definitions: BTreeMap::new(),
+            values: BTreeMap::new(),
+            active: BTreeSet::new(),
+        };
+        for (name, json) in noises {
+            let name = identifier(name)?;
+            let noise = loader
+                .graph
+                .register_noise(name.clone(), decode_noise(json)?)?;
+            loader.noises.insert(name, noise);
+        }
+        for (name, json) in densities {
+            let name = identifier(name)?;
+            let raw: &RawValue = serde_json::from_str(json)?;
+            if loader.definitions.insert(name.clone(), raw).is_some() {
+                return Err(DecodeError::Registry(format!(
+                    "duplicate density identifier: {name}"
+                )));
+            }
+        }
+        Ok(loader)
+    }
 }
 impl Loader<'_> {
     fn resolve(&mut self, name: &str, depth: usize) -> Result<FunctionId, DecodeError> {

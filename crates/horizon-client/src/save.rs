@@ -36,6 +36,8 @@ struct LodDecoded {
 mod far_regions;
 pub mod level_mods;
 mod respawn;
+mod saved_range;
+pub use saved_range::check_saved_ranges;
 mod section_nbt;
 mod writes;
 pub use writes::WriteFenced;
@@ -4008,6 +4010,9 @@ impl SaveDir {
         };
         if backend.is_some() && root.join(NATIVE_STORE).is_dir() && is_native_world(world) {
             finish_native_creation(world)?;
+        }
+        if backend.is_none() {
+            saved_range::check(&root, dimension, shape)?;
         }
         Ok(Self::with_optional_backend(root, shape, backend))
     }

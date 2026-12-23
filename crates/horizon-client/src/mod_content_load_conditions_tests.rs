@@ -331,3 +331,341 @@ fn a_higher_mod_adds_back_what_a_lower_one_removed() {
         ["a:x", "minecraft:sand", "b:y"]
     );
 }
+
+/// A content root over a made-up base with empty terrain registries: the mods'
+/// files, the warnings and the root, kept by the returned folder.
+fn terrain_root(mods: &[(&str, &[(&str, &str)])]) -> (tempfile::TempDir, PathBuf, Vec<String>) {
+    let scratch = tempfile::tempdir().unwrap();
+    let base = scratch.path().join("base");
+    fs::create_dir_all(base.join("worldgen")).unwrap();
+    for (name, text) in [
+        (
+            "facts.json",
+            r#"{"states":[["minecraft:stone"]],"defaults":{"minecraft:stone":0}}"#,
+        ),
+        (
+            "gameplay-facts.json",
+            r#"{"states":[{"item":"minecraft:stone"}]}"#,
+        ),
+        ("items.json", r#"{"minecraft:stone":{}}"#),
+        (
+            "registries.json",
+            r#"{"minecraft:item":{"entries":{"minecraft:stone":{"protocol_id":0}}},"minecraft:block":{"entries":{"minecraft:stone":{"protocol_id":0}}}}"#,
+        ),
+    ] {
+        fs::write(base.join(name), text).unwrap();
+    }
+    for name in ["noises", "densities", "settings", "world_presets"] {
+        fs::write(base.join(format!("worldgen/{name}.json")), "{}").unwrap();
+    }
+    let mods: Vec<ContentMod> = mods
+        .iter()
+        .map(|(id, files)| {
+            let mod_manifest = manifest(id, "");
+            let mut all = vec![("horizon-mod.toml", mod_manifest.as_str())];
+            all.extend_from_slice(files);
+            folder_mod(&scratch.path().join(id), &all)
+        })
+        .collect();
+    let out = scratch.path().join("root");
+    let warnings = super::super::build(
+        &base,
+        Path::new(""),
+        &mods,
+        &out,
+        &horizon_mod_package::enabled::EnabledMods::default(),
+    )
+    .unwrap();
+    (scratch, out, warnings)
+}
+
+fn bundle(root: &Path, name: &str) -> BTreeMap<String, String> {
+    let path = root.join(format!("worldgen/{name}.json"));
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn a_mods_own_terrain_reaches_the_generator() {
+    let (_scratch, root, warnings) = terrain_root(&[(
+        "litho",
+        &[
+            ("data/litho/worldgen/noise_settings/gameplay.json", "{}"),
+            ("data/litho/worldgen/density_function/flat.json", "0.5"),
+            ("data/litho/worldgen/world_preset/litho.json", "{}"),
+            ("data/litho/dimension_type/tall.json", r#"{"min_y":-128}"#),
+            ("data/litho/worldgen/unknown_kind/x.json", "{}"),
+        ],
+    )]);
+    assert!(bundle(&root, "settings").contains_key("litho:gameplay"));
+    assert_eq!(bundle(&root, "densities")["litho:flat"], "0.5");
+    assert!(bundle(&root, "world_presets").contains_key("litho:litho"));
+    assert_eq!(
+        bundle(&root, "mod_dimension_types")["litho:tall"],
+        r#"{"min_y":-128}"#
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("data/litho/worldgen/unknown_kind/x.json: not read")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_mods_unreadable_density_function_is_left_out_alone() {
+    let (_scratch, root, warnings) = terrain_root(&[
+        (
+            "alpha",
+            &[("data/alpha/worldgen/density_function/a.json", "1.0")],
+        ),
+        (
+            "broken",
+            &[(
+                "data/broken/worldgen/density_function/b.json",
+                r#"{"type":"broken:missing"}"#,
+            )],
+        ),
+        (
+            "gamma",
+            &[("data/gamma/worldgen/density_function/c.json", "2.0")],
+        ),
+    ]);
+    let densities = bundle(&root, "densities");
+    assert_eq!(densities.keys().collect::<Vec<_>>(), ["alpha:a", "gamma:c"]);
+    assert!(
+        warnings.iter().any(|w| w.starts_with("mod broken:")),
+        "{warnings:?}"
+    );
+}
+
+/// A jar may ship files under `minecraft`: its terrain must not reach
+/// vanilla's worlds.
+#[test]
+fn vanillas_terrain_is_not_read_from_mods() {
+    for file in [
+        "data/minecraft/worldgen/noise_settings/overworld.json",
+        "data/minecraft/worldgen/density_function/overworld/base_3d_noise.json",
+        "data/minecraft/dimension_type/overworld.json",
+        "data/minecraft/dimension/overworld.json",
+    ] {
+        assert_eq!(worldgen_entry(file), None, "{file}");
+        assert_eq!(mod_layer_entry(file), None, "{file}");
+        assert!(ignored_worldgen(file).is_some(), "{file}");
+    }
+}
+
+/// A mod may name a library mod's density function, whichever comes first.
+#[test]
+fn a_density_function_may_name_a_later_mods() {
+    let (_scratch, root, warnings) = terrain_root(&[
+        (
+            "alpha",
+            &[("data/alpha/worldgen/density_function/a.json", r#""beta:x""#)],
+        ),
+        (
+            "beta",
+            &[("data/beta/worldgen/density_function/x.json", "1.0")],
+        ),
+        (
+            "broken",
+            &[(
+                "data/broken/worldgen/density_function/b.json",
+                r#""broken:gone""#,
+            )],
+        ),
+    ]);
+    let densities = bundle(&root, "densities");
+    assert_eq!(densities.keys().collect::<Vec<_>>(), ["alpha:a", "beta:x"]);
+    assert!(
+        warnings.iter().any(|w| w.starts_with("mod broken:")),
+        "{warnings:?}"
+    );
+}
+
+/// Two mods that name each other's density functions stay when a third is broken, also when
+/// one mentions it in a field the decoder ignores.
+#[test]
+fn mods_that_need_each_other_survive_a_broken_one() {
+    let (_scratch, root, warnings) = terrain_root(&[
+        (
+            "alpha",
+            &[
+                (
+                    "data/alpha/worldgen/density_function/a.json",
+                    r#"{"type":"minecraft:abs","input":"beta:b","comment":"broken:b"}"#,
+                ),
+                ("data/alpha/worldgen/density_function/d.json", "0.0"),
+            ],
+        ),
+        (
+            "beta",
+            &[
+                ("data/beta/worldgen/density_function/b.json", "1.0"),
+                ("data/beta/worldgen/density_function/c.json", r#""alpha:d""#),
+            ],
+        ),
+        (
+            "broken",
+            &[(
+                "data/broken/worldgen/density_function/b.json",
+                r#"{"type":"broken:missing"}"#,
+            )],
+        ),
+    ]);
+    assert_eq!(
+        bundle(&root, "densities").keys().collect::<Vec<_>>(),
+        ["alpha:a", "alpha:d", "beta:b", "beta:c"]
+    );
+    assert!(
+        warnings.iter().any(|w| w.starts_with("mod broken:")),
+        "{warnings:?}"
+    );
+}
+
+/// A density function that is not JSON takes the rest of its mod's with it.
+#[test]
+fn a_malformed_density_function_leaves_out_all_of_its_mods() {
+    let (_scratch, root, warnings) = terrain_root(&[
+        (
+            "alpha",
+            &[("data/alpha/worldgen/density_function/a.json", "1.0")],
+        ),
+        (
+            "broken",
+            &[
+                ("data/broken/worldgen/density_function/bad.json", "{"),
+                ("data/broken/worldgen/density_function/good.json", "2.0"),
+            ],
+        ),
+    ]);
+    assert_eq!(
+        bundle(&root, "densities").keys().collect::<Vec<_>>(),
+        ["alpha:a"]
+    );
+    assert!(
+        warnings.iter().any(|w| w.contains("bad.json: left out:")),
+        "{warnings:?}"
+    );
+}
+
+/// Another mod's file of the same id doesn't hide the malformed one, but the mod's own, over
+/// its jar's, does.
+#[test]
+fn a_malformed_density_function_is_replaced_only_by_its_own_mod() {
+    let entry = |id: &str, text: &str| (DENSITIES, id.to_owned(), text.to_owned());
+    let scratch = tempfile::tempdir().unwrap();
+    fs::create_dir_all(scratch.path().join("worldgen")).unwrap();
+    for name in [NOISES, DENSITIES] {
+        fs::write(scratch.path().join(name), "{}").unwrap();
+    }
+    let mods = vec![
+        (
+            "broken".to_owned(),
+            vec![entry("shared:x", ""), entry("broken:good", "2.0")],
+        ),
+        (
+            "alpha".to_owned(),
+            vec![entry("shared:x", ""), entry("shared:x", "1.0")],
+        ),
+    ];
+    let mut warnings = Vec::new();
+    let taken = decodable_densities(scratch.path(), mods, &mut warnings).unwrap();
+    assert_eq!(taken, [entry("shared:x", "1.0")]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
+/// A broken mod's noise doesn't stand in for the density function of the same id that two mods
+/// need of each other.
+#[test]
+fn a_noise_is_no_density_function_of_the_same_id() {
+    let entry = |bundle, id: &str, text: &str| (bundle, id.to_owned(), text.to_owned());
+    let scratch = tempfile::tempdir().unwrap();
+    fs::create_dir_all(scratch.path().join("worldgen")).unwrap();
+    for name in [NOISES, DENSITIES] {
+        fs::write(scratch.path().join(name), "{}").unwrap();
+    }
+    let alpha = vec![
+        entry(DENSITIES, "alpha:a", r#""library:b""#),
+        entry(DENSITIES, "library:d", "0.0"),
+    ];
+    let beta = vec![
+        entry(DENSITIES, "beta:c", r#""library:d""#),
+        entry(DENSITIES, "library:b", "1.0"),
+    ];
+    let broken = vec![
+        entry(NOISES, "library:b", "{}"),
+        entry(NOISES, "library:d", "{}"),
+    ];
+    let mods = [("alpha", alpha), ("beta", beta), ("broken", broken)]
+        .map(|(id, entries)| (id.to_owned(), entries));
+    let mut warnings = Vec::new();
+    let taken = decodable_densities(scratch.path(), mods.into(), &mut warnings).unwrap();
+    let ids: Vec<&str> = taken.iter().map(|(_, id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["alpha:a", "library:d", "beta:c", "library:b"]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
+/// A string the decoder ignores is no reference to the broken mod it names.
+#[test]
+fn a_mod_that_only_mentions_a_broken_ones_file_stays() {
+    let (_scratch, root, _) = terrain_root(&[
+        (
+            "alpha",
+            &[(
+                "data/alpha/worldgen/density_function/a.json",
+                r#"{"type":"minecraft:abs","input":-1.0,"comment":"broken:b"}"#,
+            )],
+        ),
+        (
+            "broken",
+            &[(
+                "data/broken/worldgen/density_function/b.json",
+                r#"{"type":"broken:missing"}"#,
+            )],
+        ),
+    ]);
+    assert_eq!(
+        bundle(&root, "densities").keys().collect::<Vec<_>>(),
+        ["alpha:a"]
+    );
+}
+
+/// A jar may hold files of any namespace, but not another mod's terrain.
+#[test]
+fn terrain_in_another_mods_namespace_is_its_owners() {
+    let scratch = tempfile::tempdir().unwrap();
+    let mods = ["alpha", "beta"].map(|id| {
+        let mod_manifest = manifest(id, "");
+        folder_mod(
+            &scratch.path().join(id),
+            &[("horizon-mod.toml", mod_manifest.as_str())],
+        )
+    });
+    let owner = |file: &str| terrain_owner(&mods, &mods[0], file);
+    assert_eq!(owner("data/beta/dimension_type/tall.json"), Some("beta"));
+    assert_eq!(owner("data/alpha/dimension_type/tall.json"), None);
+    assert_eq!(owner("data/library/worldgen/noise/a.json"), None);
+}
+
+#[test]
+fn a_parameter_list_names_one_of_vanillas_presets() {
+    let read = |preset: &str| {
+        let text = format!(r#"{{"preset":"{preset}"}}"#);
+        readable_terrain(MULTI_NOISE_PARAMETER_LISTS, text.into_bytes())
+    };
+    for preset in ["overworld", ":overworld", "minecraft:nether"] {
+        assert!(read(preset).is_ok(), "{preset}");
+    }
+    for preset in ["", "minecraft:end", "litho:overworld"] {
+        assert!(read(preset).is_err(), "{preset}");
+    }
+}
+
+#[test]
+fn terrain_that_is_not_utf_8_is_refused_with_a_reason() {
+    assert!(readable_terrain(DIMENSION_TYPES, vec![b'"', 0xff, b'"']).is_err());
+    assert_eq!(
+        readable_terrain(DIMENSION_TYPES, b"{}".to_vec()).as_deref(),
+        Ok("{}")
+    );
+}

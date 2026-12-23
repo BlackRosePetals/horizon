@@ -1938,6 +1938,11 @@ mod preset_dimensions_tests {
             .unwrap();
         assert_eq!(preset, "minecraft:normal");
         assert!(fallback);
+        // A content mod's preset is below the pack even when the pack is below vanilla.
+        bundled.insert("fixture:terraces".into(), r#"{"dimensions":{}}"#.into());
+        let selection = vec!["file/b".into(), "vanilla".into()];
+        super::load_world_presets(&selection, &packs, &mut bundled).unwrap();
+        assert_eq!(bundled.keys().collect::<Vec<_>>(), ["minecraft:normal"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2025,11 +2030,11 @@ fn load_world_presets(
         };
         if let Some(filter) = pack.filter() {
             overrides.hide_lower(&filter);
-            if seen_vanilla {
-                bundled.retain(|preset_id, _| {
-                    !filter.hides_resource(WORLD_PRESET_FOLDER, preset_id, ".json")
-                });
-            }
+            // Content mods' presets sit below every world pack, those under vanilla too.
+            bundled.retain(|preset_id, _| {
+                (!seen_vanilla && preset_id.starts_with("minecraft:"))
+                    || !filter.hides_resource(WORLD_PRESET_FOLDER, preset_id, ".json")
+            });
         }
         for file in pack.list_folder(WORLD_PRESET_FOLDER) {
             if overrides.add_file(&pack.id, &file, || {

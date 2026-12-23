@@ -309,7 +309,9 @@ pub fn main() -> Result<(), Error> {
     // HORIZON_FLAT: a flat_level_generator_preset id; the overworld is that superflat world.
     let generator = match flat {
         Ok(preset) => {
-            OverworldGenerator::flat(data.clone(), seed, &flat_preset(&resources, &preset)?, true)?
+            let flat = flat_preset(&resources, &preset)?;
+            let level_type = "minecraft:overworld".into();
+            OverworldGenerator::flat(data.clone(), seed, &flat, true, &level_type)?
         }
         Err(_) => {
             let stem = preset_text

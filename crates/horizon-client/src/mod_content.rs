@@ -28,6 +28,9 @@ use horizon_mod_package::content::{
 use horizon_mod_package::manifest::{
     JarInputsError, JarRef, collect_jar_requirements, missing_jars,
 };
+use horizon_world::worldgen::overrides::{
+    DIMENSION_TYPES, DIMENSIONS, MULTI_NOISE_PARAMETER_LISTS, mod_layer_file,
+};
 use serde::{Deserialize, Serialize, de};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -2926,10 +2929,11 @@ const TAG_BUNDLES: [&str; 2] = ["block-tags.json", "worldgen/block_tags.json"];
 const BIOME_TAGS: &str = "worldgen/biome_tags.json";
 /// Worldgen registries a content mod may add to, and the bundle the
 /// worldgen loader reads each from (id → the file's text): what structure
-/// mods hold, and a mod's own biomes (never vanilla's: `worldgen_entry`) and
-/// the carvers they name. Noise and density functions change the terrain and
-/// are not read from mods.
-const WORLDGEN_BUNDLES: [(&str, &str); 8] = [
+/// mods hold, a mod's own biomes and the carvers they name, and its own
+/// terrain (`TERRAIN_KINDS`). A mod's files sit over vanilla's and below a
+/// world's data packs. Vanilla's biomes and terrain are never read from mods
+/// (`worldgen_entry`): they would change ordinary worlds.
+const WORLDGEN_BUNDLES: [(&str, &str); 12] = [
     ("biome", BIOMES),
     ("carver", CARVERS),
     ("structure", "worldgen/structures.json"),
@@ -2938,7 +2942,20 @@ const WORLDGEN_BUNDLES: [(&str, &str); 8] = [
     ("processor_list", "worldgen/processor_lists.json"),
     ("feature", "worldgen/features.json"),
     ("placed_feature", "worldgen/placed_features.json"),
+    ("noise", NOISES),
+    ("density_function", DENSITIES),
+    ("noise_settings", "worldgen/settings.json"),
+    ("world_preset", "worldgen/world_presets.json"),
 ];
+/// The kinds that shape terrain: read from a mod's own namespaces only.
+const TERRAIN_KINDS: [&str; 4] = [
+    "noise",
+    "density_function",
+    "noise_settings",
+    "world_preset",
+];
+const NOISES: &str = "worldgen/noises.json";
+const DENSITIES: &str = "worldgen/densities.json";
 
 /// The registry of `command-registries.json` that each bundle's ids join,
 /// for the commands that suggest them (`/locate`, `/place`).
@@ -2971,11 +2988,183 @@ fn worldgen_entry(file: &str) -> Option<(&'static str, String)> {
     let (ns, rest) = file.strip_prefix("data/")?.split_once('/')?;
     let rest = rest.strip_prefix("worldgen/")?;
     let (kind, path) = rest.split_once('/')?;
-    if kind == "biome" && ns == "minecraft" {
+    if ns == "minecraft" && (kind == "biome" || TERRAIN_KINDS.contains(&kind)) {
         return None;
     }
     let (_, bundle) = WORLDGEN_BUNDLES.iter().find(|(k, _)| *k == kind)?;
     Some((bundle, format!("{ns}:{}", path.strip_suffix(".json")?)))
+}
+
+/// A mod's own level stem, dimension type or multi-noise parameter list:
+/// (registry, id). No prepared bundle holds these, so the content root keeps
+/// them in `mod_layer_file`, which `worldgen_overrides_in` reads.
+fn mod_layer_entry(file: &str) -> Option<(&'static str, String)> {
+    let (ns, rest) = file.strip_prefix("data/")?.split_once('/')?;
+    if ns == "minecraft" {
+        return None;
+    }
+    let (bundle, path) = [
+        ("dimension/", DIMENSIONS),
+        ("dimension_type/", DIMENSION_TYPES),
+        (
+            "worldgen/multi_noise_biome_source_parameter_list/",
+            MULTI_NOISE_PARAMETER_LISTS,
+        ),
+    ]
+    .into_iter()
+    .find_map(|(folder, bundle)| Some((bundle, rest.strip_prefix(folder)?)))?;
+    let id = format!("{ns}:{}", path.strip_suffix(".json")?);
+    // A level's id is a folder of the world.
+    horizon_core::level_id::valid_level_id(&id).then_some((bundle, id))
+}
+
+/// Why a mod's worldgen file that neither `worldgen_entry` nor
+/// `mod_layer_entry` takes is not read; None for any other file.
+fn ignored_worldgen(file: &str) -> Option<&'static str> {
+    let (ns, rest) = file.strip_prefix("data/")?.split_once('/')?;
+    let worldgen = ["worldgen/", "dimension/", "dimension_type/"];
+    if !rest.ends_with(".json") || !worldgen.iter().any(|folder| rest.starts_with(folder)) {
+        return None;
+    }
+    Some(if ns == "minecraft" {
+        "a mod may not change vanilla's terrain; a world's data pack may"
+    } else {
+        "the world generator does not read this file from mods"
+    })
+}
+
+/// The text of a mod's terrain file, or why it can't be used. The world reads
+/// these registries whole, so one bad file would stop every world.
+fn readable_terrain(bundle: &str, bytes: Vec<u8>) -> std::result::Result<String, String> {
+    let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let preset = value["preset"].as_str().unwrap_or_default();
+    let preset = horizon_core::identifier::parse_or_keep(preset);
+    let known = ["minecraft:overworld", "minecraft:nether"].contains(&preset.as_str());
+    if bundle == MULTI_NOISE_PARAMETER_LISTS && !known {
+        return Err(format!("unknown preset {preset:?}"));
+    }
+    Ok(text)
+}
+
+/// A mod's noises and density functions: (bundle, id, text).
+type Terrain = Vec<(&'static str, String, String)>;
+
+/// The other mod that owns the namespace of `m`'s terrain `file`. A package's own files are held
+/// to its namespaces, but a jar it carries may hold any.
+fn terrain_owner<'a>(mods: &'a [ContentMod], m: &ContentMod, file: &str) -> Option<&'a str> {
+    let namespace = file.split('/').nth(1)?;
+    let owns = |m: &ContentMod| m.content.namespaces.iter().any(|n| n == namespace);
+    if owns(m) {
+        return None;
+    }
+    mods.iter().find(|other| owns(other)).map(|m| m.id.as_str())
+}
+
+/// The noises and density functions of each mod (`mods`, lowest first) that
+/// decode over vanilla's. The world decodes all of them when it starts, so a
+/// mod with one it can't read is left out of both. One mod may name another's.
+/// Of a mod's entries with the same id, the last is its own (`load_layers`).
+fn decodable_densities(
+    base: &Path,
+    mods: Vec<(String, Terrain)>,
+    warnings: &mut Vec<String>,
+) -> Result<Terrain> {
+    if !base.join(NOISES).exists() || !base.join(DENSITIES).exists() {
+        return Ok(Vec::new());
+    }
+    let bundle = |name: &str| -> Result<BTreeMap<String, String>> {
+        Ok(serde_json::from_slice(&fs::read(base.join(name))?)?)
+    };
+    let vanilla = (bundle(NOISES)?, bundle(DENSITIES)?);
+    let mods: Vec<(String, Terrain)> = mods
+        .into_iter()
+        .map(|(id, entries)| {
+            let last: BTreeMap<_, _> = entries.into_iter().map(|(b, i, t)| ((b, i), t)).collect();
+            (id, last.into_iter().map(|((b, i), t)| (b, i, t)).collect())
+        })
+        .collect();
+    // What vanilla's and the mods `taken` marks fail to decode with.
+    let refusal = |taken: &[bool]| {
+        let (mut noises, mut densities) = vanilla.clone();
+        for ((_, entries), _) in mods.iter().zip(taken).filter(|(_, taken)| **taken) {
+            for (bundle, id, text) in entries {
+                // Another mod's entry of the same id must not hide it.
+                if text.is_empty() {
+                    return Some(format!("{id} can't be read"));
+                }
+                let into = if *bundle == NOISES {
+                    &mut noises
+                } else {
+                    &mut densities
+                };
+                into.insert(id.clone(), text.clone());
+            }
+        }
+        horizon_world::worldgen::density::DensityRegistry::from_json(&noises, &densities)
+            .err()
+            .map(|e| e.to_string())
+    };
+    let mut taken = vec![true; mods.len()];
+    if refusal(&taken).is_some() {
+        taken.fill(false);
+        // `taken` with mod `i` and the mods whose files the decoder asks for by name, and what
+        // that still fails to decode with. Only the decoder knows which strings are references.
+        let joined = |taken: &[bool], i: usize| {
+            let mut with = taken.to_vec();
+            with[i] = true;
+            loop {
+                let Some(error) = refusal(&with) else {
+                    return (with, None);
+                };
+                let mut grew = false;
+                if let Some((kind, missing)) = error.rsplit_once(" reference: ") {
+                    // A noise and a density function may share an id.
+                    let wanted = if kind.ends_with("noise") {
+                        NOISES
+                    } else {
+                        DENSITIES
+                    };
+                    for (with, (_, entries)) in with.iter_mut().zip(&mods) {
+                        let has =
+                            |(b, id, _): &(&str, String, String)| *b == wanted && id == missing;
+                        if !*with && entries.iter().any(has) {
+                            (*with, grew) = (true, true);
+                        }
+                    }
+                }
+                if !grew {
+                    return (with, Some(error));
+                }
+            }
+        };
+        loop {
+            let before = taken.clone();
+            for i in 0..mods.len() {
+                if let (with, None) = joined(&taken, i) {
+                    taken = with;
+                }
+            }
+            if taken == before {
+                break;
+            }
+        }
+        for i in 0..mods.len() {
+            if !taken[i] {
+                warnings.push(format!(
+                    "mod {}: its noises and density functions are left out: {}",
+                    mods[i].0,
+                    joined(&taken, i).1.unwrap_or_default()
+                ));
+            }
+        }
+    }
+    Ok(mods
+        .into_iter()
+        .zip(taken)
+        .filter(|(_, taken)| *taken)
+        .flat_map(|((_, entries), _)| entries)
+        .collect())
 }
 
 /// The key of a mod's structure set, template pool or processor list file
@@ -4043,10 +4232,17 @@ fn stamp(
         ))
     };
     let mut parts = vec![
-        "horizon mod content 7".to_owned(),
+        "horizon mod content 8".to_owned(),
         serde_json::to_string(inventory)?,
     ];
     parts.push(meta(&std::env::current_exe()?)?);
+    // Which mods' density functions decode depends on the registered types.
+    let types = mod_api::__private::density_function_type_declarations();
+    parts.extend(
+        types
+            .into_iter()
+            .map(|(id, ..)| format!("density type {id}")),
+    );
     let base = std::path::absolute(base)?;
     parts.push(
         String::from_utf8_lossy(&fs::read(base.join("horizon-resources.json"))?).into_owned(),

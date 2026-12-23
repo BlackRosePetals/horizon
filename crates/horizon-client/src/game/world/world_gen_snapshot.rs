@@ -43,8 +43,11 @@ pub(super) fn resolve_world_gen_snapshot(
                 .collect();
             let biomes =
                 super::world_loading::biomes_for_packs(&options.resources, res.biomes(), &enabled);
-            let (overrides, _) =
-                horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b));
+            let (overrides, _) = horizon_client::datapack::worldgen_overrides_in(
+                &options.resources,
+                &enabled,
+                |b| biomes.contains(b),
+            );
             horizon_client::save::fallback_world_gen_settings(level.seed, &overrides)
         }
     };
@@ -69,5 +72,5 @@ pub(super) fn worldgen_overrides_with_selection(
         .iter()
         .filter_map(|id| packs.iter().find(|p| &p.id == id))
         .collect();
-    horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b))
+    horizon_client::datapack::worldgen_overrides_in(resources, &enabled, |b| biomes.contains(b))
 }

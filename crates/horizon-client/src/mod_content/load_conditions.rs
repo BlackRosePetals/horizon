@@ -206,6 +206,8 @@ pub fn build_with_conditions(
     // Carvers the root leaves out: the worldgen loader drops a biome's
     // reference to one only when no data pack supplies it.
     let mut left_out_carvers: BTreeSet<String> = BTreeSet::new();
+    let mut mod_layer: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
+    let mut densities = Vec::new();
     let mut modifiers = Vec::new();
     let mut structure_modifiers = Vec::new();
     let mut namespaces: std::collections::BTreeSet<String> = mods
@@ -215,6 +217,7 @@ pub fn build_with_conditions(
     for group in &loaded {
         let m = group.source;
         let declarations = format!("data/{}/horizon/", m.id);
+        let mut mod_densities = Terrain::new();
         for layer in &group.layers {
             if let Some(jar) = layer.jar {
                 for name in layer.data.list("assets/").into_iter().filter(|name| {
@@ -235,12 +238,17 @@ pub fn build_with_conditions(
                     namespaces.insert(namespace.to_owned());
                 }
                 let is_tag = file.contains("/tags/") && file.ends_with(".json");
+                let own_layer = mod_layer_entry(&file);
                 if !is_tag
                     && (file.starts_with(&declarations)
                         || (!biomes::is_modifier(&file)
                             && !structures::is_modifier(&file)
-                            && worldgen_entry(&file).is_none()))
+                            && worldgen_entry(&file).is_none()
+                            && own_layer.is_none()))
                 {
+                    if let Some(why) = ignored_worldgen(&file) {
+                        warnings.push(format!("mod {}: {file}: not read: {why}", m.id));
+                    }
                     continue;
                 }
                 let bytes = layer.data.read(&file).ok_or_else(|| {
@@ -252,7 +260,26 @@ pub fn build_with_conditions(
                 // Dynamic registry entries use the same owning-load conditions as tags.
                 // Evaluate before parsing required modifier fields.
                 let carver = worldgen_entry(&file).filter(|(bundle, _)| *bundle == CARVERS);
-                if biomes::is_modifier(&file) || structures::is_modifier(&file) || carver.is_some()
+                let terrain = own_layer.is_some()
+                    || file
+                        .split('/')
+                        .nth(3)
+                        .is_some_and(|kind| TERRAIN_KINDS.contains(&kind));
+                if terrain && let Some(owner) = terrain_owner(mods, m, &file) {
+                    warnings.push(format!(
+                        "mod {}: {file}: not read: the namespace is mod {owner}'s",
+                        m.id
+                    ));
+                    continue;
+                }
+                // A terrain file that is not JSON is reported below.
+                let conditional = terrain
+                    && serde_json::from_slice::<J>(&bytes)
+                        .is_ok_and(|doc| doc.get("neoforge:conditions").is_some());
+                if biomes::is_modifier(&file)
+                    || structures::is_modifier(&file)
+                    || carver.is_some()
+                    || conditional
                 {
                     let doc: J = serde_json::from_slice(&bytes)
                         .map_err(|e| format!("mod {}: {file}: {e}", m.id))?;
@@ -292,8 +319,36 @@ pub fn build_with_conditions(
                             &text,
                             &mut warnings,
                         )?);
+                    } else if let Some((bundle, id)) = own_layer {
+                        match readable_terrain(bundle, bytes) {
+                            Err(e) => {
+                                warnings.push(format!("mod {}: {file}: left out: {e}", m.id));
+                            }
+                            Ok(text) => {
+                                mod_layer.entry(bundle).or_default().insert(id, text);
+                            }
+                        }
                     } else if let Some((bundle, id)) = worldgen_entry(&file) {
-                        let text = String::from_utf8(bytes).map_err(|e| format!("{file}: {e}"))?;
+                        let text = if terrain {
+                            match readable_terrain(bundle, bytes) {
+                                Ok(text) => text,
+                                Err(e) => {
+                                    warnings.push(format!("mod {}: {file}: left out: {e}", m.id));
+                                    // `decodable_densities` leaves out all of a mod's
+                                    // when one has no text.
+                                    if bundle == NOISES || bundle == DENSITIES {
+                                        mod_densities.push((bundle, id, String::new()));
+                                    }
+                                    continue;
+                                }
+                            }
+                        } else {
+                            String::from_utf8(bytes).map_err(|e| format!("{file}: {e}"))?
+                        };
+                        if bundle == NOISES || bundle == DENSITIES {
+                            mod_densities.push((bundle, id, text));
+                            continue;
+                        }
                         // The world decodes every carver at start, used or
                         // not: one it can't read is left out.
                         if bundle == CARVERS
@@ -313,6 +368,17 @@ pub fn build_with_conditions(
                 }
             }
         }
+        if !mod_densities.is_empty() {
+            densities.push((m.id.clone(), mod_densities));
+        }
+    }
+    if !densities.is_empty() {
+        for (bundle, id, text) in decodable_densities(base, densities, &mut warnings)? {
+            worldgen.entry(bundle).or_default().push((id, text));
+        }
+    }
+    for (bundle, entries) in &mod_layer {
+        overlay.write(&mod_layer_file(bundle), &serde_json::to_vec(entries)?)?;
     }
     // A tag naming an id nobody registers fails as a whole in vanilla, and
     // carried-over mods name blocks left out or other mods' ids: such

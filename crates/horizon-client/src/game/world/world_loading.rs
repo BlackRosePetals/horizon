@@ -216,6 +216,24 @@ impl WorldRequest {
         let rand_sequences = super::trading::read_random_sequences(&save_root);
         let existing = Level::read_with_registry(&save_root, rule_registry.clone());
         let created = existing.is_none();
+        // Before anything below changes the world's files: a level whose range would cut its saved
+        // chunks refuses the whole world.
+        let saved_settings = horizon_client::save::world_gen_settings(&save_root);
+        let mut saved_shapes = None;
+        if let Some(level) = &existing {
+            let shapes = level_shapes(
+                &save_root,
+                &options.resources,
+                res.biomes(),
+                &level.enabled_features,
+                &pack.additional_data,
+                saved_settings.as_ref(),
+            );
+            horizon_client::save::check_saved_ranges(&save_root, &shapes)
+                .map_err(|why| format!("Failed to load world \"{folder}\": {why}"))?;
+            // Without saved settings the level gets new ones below, which its shapes read.
+            saved_shapes = saved_settings.is_some().then_some(shapes);
+        }
         let fallback_seed = || {
             seed.unwrap_or_else(|| {
                 let t = std::time::SystemTime::now()
@@ -372,14 +390,16 @@ impl WorldRequest {
                 &pack.additional_data,
             ),
         );
-        let shapes = level_shapes(
-            &save_root,
-            &options.resources,
-            res.biomes(),
-            &level.enabled_features,
-            &pack.additional_data,
-            level.world_gen_settings.as_ref(),
-        );
+        let shapes = saved_shapes.unwrap_or_else(|| {
+            level_shapes(
+                &save_root,
+                &options.resources,
+                res.biomes(),
+                &level.enabled_features,
+                &pack.additional_data,
+                level.world_gen_settings.as_ref(),
+            )
+        });
         Dim::set_extra(shapes.extra.iter().map(|level| level.id));
         // The bounded registry-loader leaf slice: fail world preparation before streaming,
         // rather than letting the flat-generator fallback swallow a selected pack's codec error.
@@ -876,7 +896,9 @@ pub(super) fn creation_worldgen_overrides(
         .filter_map(|id| packs.iter().find(|p| &p.id == id))
         .collect();
     let (overrides, _) =
-        horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b));
+        horizon_client::datapack::worldgen_overrides_in(resources, &enabled, |b| {
+            biomes.contains(b)
+        });
     overrides
 }
 /// The worldgen entries of the world's enabled data packs, logging what
@@ -918,7 +940,9 @@ pub(super) fn level_shapes(
         .collect();
     // What the packs leave out is logged when the generator reads them.
     let (mut overrides, _) =
-        horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b));
+        horizon_client::datapack::worldgen_overrides_in(resources, &enabled, |b| {
+            biomes.contains(b)
+        });
     horizon_client::save::merge_saved_world_gen_dimensions_from(gen_settings, &mut overrides);
     let shapes = shapes_of(&overrides);
     set_level_types(&overrides, &shapes);
@@ -964,6 +988,8 @@ pub(super) fn set_level_sea_levels(
     resources: &std::path::Path,
 ) {
     use horizon_world::worldgen::overrides::{DIMENSIONS, NOISE_SETTINGS, stem_sea_level};
+    // The content mods' noise settings are in the root's bundle.
+    let bundled = std::cell::OnceCell::new();
     let read = |id: &str| -> Option<serde_json::Value> {
         if let Some((_, json)) = overrides
             .entries(NOISE_SETTINGS)
@@ -975,7 +1001,21 @@ pub(super) fn set_level_sea_levels(
         let file = resources.join(format!(
             "data/{namespace}/worldgen/noise_settings/{path}.json"
         ));
-        serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+        if let Ok(bytes) = std::fs::read(file) {
+            return serde_json::from_slice(&bytes).ok();
+        }
+        let bundled = bundled.get_or_init(|| {
+            std::fs::read(resources.join("worldgen/settings.json"))
+                .ok()
+                .and_then(|b| {
+                    serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&b).ok()
+                })
+                .unwrap_or_default()
+        });
+        if overrides.hides(NOISE_SETTINGS, id) {
+            return None;
+        }
+        serde_json::from_str(bundled.get(id)?).ok()
     };
     let mut levels: Vec<(horizon_core::LevelKey, i32)> = Vec::new();
     for (id, stem) in overrides.entries(DIMENSIONS) {
@@ -1116,9 +1156,16 @@ fn set_level_types(
     for level in &levels {
         match overrides.level_facts(level) {
             Some(Ok(found)) => facts.extend(LevelKey::parse(level).ok().map(|key| (key, found))),
-            Some(Err(why)) => log::warn!(
-                "Horizon: data pack worldgen: the dimension type of {level} sets a field the game                  refuses ({why}); the level keeps the type it would have without it"
-            ),
+            Some(Err(why)) => {
+                // A vanilla type without the pack's file is vanilla's.
+                let vanilla = overrides.checked_level_type(level).ok().and_then(|ty| {
+                    horizon_world::dimension_type::DimensionFacts::vanilla(ty.as_str()?).cloned()
+                });
+                facts.extend(LevelKey::parse(level).ok().zip(vanilla));
+                log::warn!(
+                    "Horizon: data pack worldgen: the dimension type of {level} sets a field the game                  refuses ({why}); the level keeps the type it would have without it"
+                );
+            }
             None => {}
         }
     }
@@ -1180,8 +1227,9 @@ fn mod_terrain(
     if generators.is_empty() {
         return None;
     }
-    let (overrides, _) =
+    let (mut overrides, _) =
         worldgen_overrides_of(world_root, resources, biomes, enabled_features, additional);
+    horizon_client::save::keep_saved_levels(gen_settings, &mut overrides);
     let replacement = horizon_world::worldgen::mod_generators::level_generator_replacements()
         .get(dim.id())
         .cloned();
@@ -1414,7 +1462,7 @@ pub(super) fn make_streaming(
         .is_some_and(|s| s.features || s.lakes);
     // A generator that cannot be built (a layer block the registry lacks, a level shorter
     // than the noise) leaves the world on its flat ground, as it was before.
-    let flat_vanilla = if let Some(settings) = flat_settings {
+    let flat_overrides = if flat.is_some() || flat_settings.is_some() || debug.is_some() {
         let overrides = world_worldgen_overrides(
             world_root,
             &options.resources,
@@ -1422,12 +1470,27 @@ pub(super) fn make_streaming(
             enabled_features,
             &pack.additional_data,
         );
+        // The generator checks this for the other levels; the flat ground and the Debug
+        // world's grid build without one.
+        let mut resolved = overrides.clone();
+        horizon_client::save::merge_saved_world_gen_dimensions_from(gen_settings, &mut resolved);
+        let level_type = resolved
+            .checked_level_type(dim.id())
+            .map_err(|e| e.to_string())?;
+        Some((overrides, level_type))
+    } else {
+        None
+    };
+    let flat_vanilla = if let (Some(settings), Some((overrides, level_type))) =
+        (flat_settings, &flat_overrides)
+    {
         match VanillaTerrain::for_flat(
             terrain_resources,
-            &overrides,
+            overrides,
             seed,
             &settings,
             automatic_structures,
+            level_type,
         ) {
             Ok(mut terrain) => {
                 terrain.add_mod_signs(res.facts());
@@ -1617,13 +1680,14 @@ pub(super) fn make_streaming(
         // WorldOptions.generateStructures, from the world's settings.
         let structures = automatic_structures;
         let preset = horizon_client::save::WorldGen::preset_from_settings(gen_settings);
-        let overrides = world_worldgen_overrides(
+        let mut overrides = world_worldgen_overrides(
             world_root,
             &options.resources,
             &biomes,
             enabled_features,
             &pack.additional_data,
         );
+        horizon_client::save::keep_saved_levels(gen_settings, &mut overrides);
         let saved_stem = gen_settings
             .and_then(|s| s.get("dimensions")?.get(dim.id()))
             .map(horizon_client::scoreboard::tag_to_json);
@@ -1640,8 +1704,20 @@ pub(super) fn make_streaming(
         } else {
             None
         };
+        // A mod's noise settings the save names: a failure may be that mod's.
+        let mod_terrain = saved_stem
+            .as_ref()
+            .and_then(|stem| stem["generator"]["settings"].as_str())
+            .and_then(horizon_world::worldgen::generator::added_namespace);
         let mut inner = VanillaTerrain::for_world_with_settings(terrain_resources, &overrides, seed, preset, dim.id(), structures, saved_stem.as_ref(), regions).map_err(|e| {
-                if overrides.is_empty() {
+                // Preparing again can't bring back what a mod or a pack adds.
+                if e.downcast_ref::<horizon_world::worldgen::generator::GeneratorError>()
+                    .is_some_and(|e| e.is_added_resource())
+                {
+                    e.to_string()
+                } else if let Some(namespace) = mod_terrain {
+                    format!("{e}\nThe world's terrain is \"{namespace}\"'s: horizon-mod-content-warnings.txt lists the files of that mod that were left out")
+                } else if overrides.is_empty() {
                     format!("{e}\nPrepare the worldgen bundle with the launcher, or: horizon-prepare --prepare")
                 } else {
                     format!("{e}\nThe world's data packs change its world generation: one of them may not be made for this version")

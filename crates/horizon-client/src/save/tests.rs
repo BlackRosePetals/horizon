@@ -902,6 +902,34 @@ fn saved_preset_editor_stems_supply_shapes_and_facts_below_pack_stems() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A world generated with its saved stem keeps it when a content mod's file for the same level is
+/// read for the first time; a data pack's still wins, as in vanilla.
+#[test]
+fn a_saved_stem_wins_over_a_content_mods_file() {
+    use super::*;
+    use horizon_world::worldgen::overrides::{DIMENSIONS, WorldgenOverrides};
+    let settings = json_tag(&serde_json::json!({"dimensions": {"litho:deep": {
+        "type": {"min_y": -128, "height": 448},
+        "generator": {"type": "minecraft:debug"}
+    }}}));
+    let stem = r#"{"type":"minecraft:the_nether","generator":{"type":"minecraft:flat"}}"#;
+    let range = |overrides: &WorldgenOverrides, level: &str| {
+        let height = overrides.level_height(level).unwrap();
+        (height.min_y, height.height)
+    };
+    let mut content = WorldgenOverrides::default();
+    content.set_content_level("litho:deep", stem.into());
+    content.set_content_level("litho:new", stem.into());
+    let mut pack = content.clone();
+    merge_saved_world_gen_dimensions_from(Some(&settings), &mut content);
+    assert_eq!(range(&content, "litho:deep"), (-128, 448));
+    assert_eq!(range(&content, "litho:new"), (0, 256));
+
+    pack.set(DIMENSIONS, "litho:deep", stem.into());
+    merge_saved_world_gen_dimensions_from(Some(&settings), &mut pack);
+    assert_eq!(range(&pack, "litho:deep"), (0, 256));
+}
+
 #[test]
 fn an_ender_chest_saves_none_of_the_players_items() {
     use crate::containers::BlockEntity;

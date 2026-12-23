@@ -33,21 +33,23 @@ pub struct FlatSettings {
 const Y_SIZE: i32 = 4064;
 
 impl OverworldGenerator {
-    /// A superflat overworld (`FlatLevelSource`): the layers where the terrain would be, a
-    /// fixed biome, and the structure sets `structure_overrides` allows (every one when it
-    /// names none) generating on the flat ground, with or without structures.
+    /// A superflat overworld of dimension type `level_type` (`FlatLevelSource`): the layers
+    /// where the terrain would be, a fixed biome, and the structure sets `structure_overrides`
+    /// allows (every one when it names none) generating on the flat ground, with or without
+    /// structures.
     pub fn flat(
         data: Arc<GeneratorData>,
         seed: i64,
         flat: &FlatSettings,
         structures: bool,
+        level_type: &Value,
     ) -> Result<Self, GeneratorError> {
         Self::flat_of_type(
             data,
             seed,
             flat,
             structures,
-            &Value::from("minecraft:overworld"),
+            level_type,
             None,
             "minecraft:overworld",
         )
@@ -182,9 +184,8 @@ impl OverworldGenerator {
         dimension: &str,
     ) -> Result<Pipeline<XoroshiroRandom>, GeneratorError> {
         let registry = data.registry;
-        let (level_min_y, level_height) =
-            overrides::LevelHeight::of_type(level_type, &data.dimension_types)
-                .map_or((-64, 384), |h| (h.min_y, h.height));
+        let height = super::checked_height(&data.dimension_types, level_type)?;
+        let (level_min_y, level_height) = (height.min_y, height.height);
         // The overworld's own noise settings give the level its sea level and the rest of
         // the generator its data; no noise is ever sampled.
         let mut settings_json: Value = serde_json::from_str(
