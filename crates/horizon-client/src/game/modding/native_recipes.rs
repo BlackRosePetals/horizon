@@ -375,6 +375,20 @@ impl Game<'_> {
                 "recipe {book_id} is not in the player's recipe book"
             ));
         }
+        match self.mod_recipe_fits(book_id) {
+            Some(true) => {}
+            Some(false) => {
+                let size = self.open_craft_size();
+                return Err(format!(
+                    "recipe {book_id} does not fit the {size}x{size} grid"
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "recipe {book_id} is not in the player's recipe book"
+                ));
+            }
+        }
         self.mod_place_recipe(book_id, all);
         Ok(())
     }

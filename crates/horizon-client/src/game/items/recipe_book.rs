@@ -1459,6 +1459,28 @@ impl Game<'_> {
             .and_then(|(_, menu)| horizon_client::containers::mod_menu_type(menu))
             .is_some_and(|t| t.crafting.is_some())
     }
+    /// The open crafting grid's side length: a mod menu type's own crafting
+    /// grid size when one is open, otherwise `craft_size` (2 for the inventory,
+    /// 3 for a crafting table).
+    pub(super) fn open_craft_size(&self) -> usize {
+        self.remote
+            .as_ref()
+            .and_then(|r| r.menu.as_ref())
+            .and_then(|(_, menu)| horizon_client::containers::mod_menu_type(menu))
+            .and_then(|t| t.crafting)
+            .map_or(self.craft_size, |c| c.size)
+    }
+    /// Whether the recipe book entry with `display_id` fits the open grid;
+    /// None when the book does not hold that display.
+    pub(super) fn mod_recipe_fits(&mut self, display_id: i32) -> Option<bool> {
+        self.ensure_book();
+        let size = self.open_craft_size();
+        self.recipe_ui
+            .book
+            .as_ref()
+            .and_then(|b| b.entries.iter().find(|e| e.display_id == display_id))
+            .map(|e| e.fits(size, size))
+    }
     /// `native_place_recipe`: the book's click on the recipe with this display
     /// id, refused as `handlePlaceRecipe` refuses it (no crafting screen,
     /// not in the player's book; an impossible one in `place_recipe`).

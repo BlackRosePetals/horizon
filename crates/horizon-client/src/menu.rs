@@ -5602,6 +5602,7 @@ pub(crate) mod tests {
     mod crafting_take_tests;
     mod hook_result_tests;
     mod mod_grid_tests;
+    mod recipe_grid_fit_tests;
     mod recipe_hint_tests;
     mod stonecutter_server_tests;
 
