@@ -2,9 +2,9 @@
 //! the command, as vanilla's `kill` does, so the death message reaches
 //! the guest before the command's feedback — not on its next tick.
 
+use crate::game::lan_actions::GuestCommand;
 use crate::game::native_entity_refs::tests::with_game;
 use crate::game::native_item_places::tests::open_to_lan;
-use crate::game::lan_actions::GuestCommand;
 use horizon_client::lan::{Joined, Out, PlayerSender, guest::Guest};
 use horizon_client::motion::PlayerMotion;
 use horizon_core::geometry::Vec3;

@@ -490,10 +490,9 @@ mod tests {
                 game.world.set(3, 100, 3, stone).unwrap();
                 let chest = registry.default_state("minecraft:chest").unwrap();
                 game.world.set(1, 64, 1, chest).unwrap();
-                game.world.block_entities.insert(
-                    (1, 64, 1),
-                    crate::game::BlockEntity::Chest(vec![None; 27]),
-                );
+                game.world
+                    .block_entities
+                    .insert((1, 64, 1), crate::game::BlockEntity::Chest(vec![None; 27]));
                 let api_level = game.level(game.dim.id()).unwrap();
                 let chest_ref = game.block_entity(api_level, [1, 64, 1]).unwrap();
                 game.level.enabled_features = [

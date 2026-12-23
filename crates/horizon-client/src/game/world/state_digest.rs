@@ -297,8 +297,8 @@ impl Game<'_> {
                 }
             })
         };
-        let walk =
-            entity_lists_of!(self).walk_in_join_order(|handle, seq| visit(&mut walk_state, handle, seq));
+        let walk = entity_lists_of!(self)
+            .walk_in_join_order(|handle, seq| visit(&mut walk_state, handle, seq));
         let walk_error = walk.err().map(|e| format!("{e:?}"));
         if walk_error.is_some() {
             // The join-order walk refused the lists after visiting some entities; hash them list
@@ -2024,7 +2024,9 @@ mod tests {
         };
         tape.sources = tape.segments.keys().map(|(_, s)| s.clone()).collect();
         let restored: std::collections::HashSet<String> =
-            ["level".to_string(), "entity:a".to_string()].into_iter().collect();
+            ["level".to_string(), "entity:a".to_string()]
+                .into_iter()
+                .collect();
         let no_random: std::collections::HashSet<String> =
             ["entity:b".to_string()].into_iter().collect();
         let unserved = tick0_unserved(&tape, &restored, &no_random);
@@ -2033,7 +2035,10 @@ mod tests {
         assert!(unserved[0].1.contains("source=entity:b"), "{unserved:?}");
         assert!(unserved[0].1.contains("no own random"), "{unserved:?}");
         assert!(unserved[1].1.contains("source=entity:c"), "{unserved:?}");
-        assert!(unserved[1].1.contains("holds no such source"), "{unserved:?}");
+        assert!(
+            unserved[1].1.contains("holds no such source"),
+            "{unserved:?}"
+        );
     }
 
     fn sample_player(uuid: u128, name: &str, vehicle: Option<u32>) -> PlayerDigestEntry {

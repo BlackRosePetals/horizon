@@ -33,9 +33,7 @@ impl Game<'_> {
         // (`getTargetNearestMe` keeps the current one only then).
         let current_nearer = match current {
             Some(current) => match (position(current, true), position(target, false)) {
-                (Some(now), Some(new)) => {
-                    receiver.distance_sqr(now) < receiver.distance_sqr(new)
-                }
+                (Some(now), Some(new)) => receiver.distance_sqr(now) < receiver.distance_sqr(new),
                 _ => false,
             },
             None => false,

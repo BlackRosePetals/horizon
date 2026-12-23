@@ -264,9 +264,7 @@ fn decode_object_content(fields: &Map<String, Value>, depth: usize) -> Option<Te
 }
 
 fn valid_player_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 16
-        && name.bytes().all(|b| (0x21..=0x7e).contains(&b))
+    !name.is_empty() && name.len() <= 16 && name.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }
 
 fn decode_profile(value: &Value) -> Option<TextProfile> {
@@ -439,7 +437,9 @@ fn decode_click(event: &Map<String, Value>) -> Option<TextClick> {
             if !dialog.is_string() && !dialog.is_object() {
                 return None;
             }
-            json_nbt::json_to_tag(dialog).ok().map(TextClick::ShowDialog)
+            json_nbt::json_to_tag(dialog)
+                .ok()
+                .map(TextClick::ShowDialog)
         }
         "custom" => {
             let id = Identifier::parse(event.get("id")?.as_str()?)
@@ -636,9 +636,7 @@ fn encode_component(text: &Text, depth: usize) -> Option<Value> {
         }
         map.insert("extra".into(), Value::Array(extra));
     }
-    if !no_metadata
-        && let Ok(Value::Object(extra_meta)) = json_nbt::tag_to_json(&text.metadata)
-    {
+    if !no_metadata && let Ok(Value::Object(extra_meta)) = json_nbt::tag_to_json(&text.metadata) {
         for (k, v) in extra_meta {
             map.entry(k).or_insert(v);
         }
@@ -694,7 +692,10 @@ fn encode_style(style: &TextStyle, map: &mut Map<String, Value>, depth: usize) -
         map.insert("color".into(), Value::String(color.clone()));
     }
     if let Some(shadow) = style.shadow_color {
-        map.insert("shadow_color".into(), Value::Number(Number::from(shadow as i32)));
+        map.insert(
+            "shadow_color".into(),
+            Value::Number(Number::from(shadow as i32)),
+        );
     }
     if let Some(bold) = style.bold {
         map.insert("bold".into(), Value::Bool(bold));

@@ -115,16 +115,27 @@ fn item_to_snbt_reads_back_to_the_same_stack() {
             r#"{id:"minecraft:written_book",count:1,components:{"minecraft:written_book_content":{title:{raw:"Log"},author:"guest13",pages:[{raw:"one"}]}}}"#,
             r#"{id:"minecraft:shield",count:1,components:{"!minecraft:max_damage":{}}}"#,
         ] {
-            let stack = host.item_from_snbt(snbt).unwrap_or_else(|| panic!("{snbt}"));
-            let written = host.item_to_snbt(&stack).unwrap_or_else(|| panic!("{snbt}"));
-            assert_eq!(host.item_from_snbt(&written).as_ref(), Some(&stack), "{written}");
+            let stack = host
+                .item_from_snbt(snbt)
+                .unwrap_or_else(|| panic!("{snbt}"));
+            let written = host
+                .item_to_snbt(&stack)
+                .unwrap_or_else(|| panic!("{snbt}"));
+            assert_eq!(
+                host.item_from_snbt(&written).as_ref(),
+                Some(&stack),
+                "{written}"
+            );
             let engine = game.item_from_snbt(snbt).unwrap();
             assert_eq!(
                 parse_snbt(&written).unwrap().0,
                 horizon_items::item_nbt::item_to_nbt_with_items(&engine, game.items()),
                 "{written}"
             );
-            assert_eq!(host.item_to_snbt(&host.item_from_snbt(&written).unwrap()), Some(written));
+            assert_eq!(
+                host.item_to_snbt(&host.item_from_snbt(&written).unwrap()),
+                Some(written)
+            );
         }
     });
 }
@@ -197,7 +208,11 @@ fn item_to_snbt_refuses_components_its_text_cannot_carry() {
         let max = 2 * 1024 * 1024;
         let around = written(text(0)).unwrap();
         assert_eq!(written(text(max - around)), Some(max), "2 MiB is written");
-        assert_eq!(written(text(max - around + 1)), None, "one byte more is not");
+        assert_eq!(
+            written(text(max - around + 1)),
+            None,
+            "one byte more is not"
+        );
 
         let nested = |levels: usize| (0..levels).fold(Tag::Int(0), |tag, _| Tag::List(vec![tag]));
         assert!(written(nested(8)).is_some());

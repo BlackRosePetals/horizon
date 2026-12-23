@@ -139,14 +139,7 @@ fn empty_slot_icon_draws_at_16x16_only_when_slot_is_empty_and_refuses_unknown_sp
         // neither its item nor the empty-slot icon.
         drag.slots.insert(300, None);
         let mut hidden_batch = horizon_client::hud::HudBatch::scratch([640, 480]);
-        game.draw_slot_item(
-            &mut hidden_batch,
-            Some(&drag),
-            300,
-            &stack,
-            60.0,
-            54.0,
-        );
+        game.draw_slot_item(&mut hidden_batch, Some(&drag), 300, &stack, 60.0, 54.0);
         assert!(
             !batch_has_sprite_quad(&hidden_batch, rect, 60.0, 54.0, 16.0, 16.0),
             "filled slot hidden by the drag must not draw icon"

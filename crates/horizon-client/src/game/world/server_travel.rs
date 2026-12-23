@@ -1605,7 +1605,12 @@ impl Game<'_> {
             hurt: None,
         });
         self.run_level_teleports();
-        if !in_region || self.lan.as_ref().is_some_and(|h| h.hub.guest(conn).is_some()) {
+        if !in_region
+            || self
+                .lan
+                .as_ref()
+                .is_some_and(|h| h.hub.guest(conn).is_some())
+        {
             if in_region
                 && let Some(host) = self.lan.as_mut()
                 && let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn)

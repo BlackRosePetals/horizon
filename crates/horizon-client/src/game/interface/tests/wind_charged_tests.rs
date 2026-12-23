@@ -266,8 +266,14 @@ fn a_breeze_killed_by_its_deflected_charge_records_the_charge_as_direct() {
             Vec3::new(at.x, at.y + 1.0, at.z),
             Some(Who::Player),
         );
-        game.wind_charge_hit(&charge, Hit::Entity { who: Who::Mob(id), at })
-            .unwrap();
+        game.wind_charge_hit(
+            &charge,
+            Hit::Entity {
+                who: Who::Mob(id),
+                at,
+            },
+        )
+        .unwrap();
         let dead = game.mobs.iter().find(|m| m.id == id).unwrap();
         assert_eq!(dead.health, 0.0, "the charge's point killed the breeze");
         assert_eq!(

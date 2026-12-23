@@ -71,7 +71,10 @@ fn a_stand_advances_its_living_counters_and_rests_when_they_settle() {
     game.tick_armor_stands().unwrap();
     assert_eq!(counters(&game, 0), (1, 300, 6.5, false));
     let saved = saved_tag(&game, 0);
-    assert_eq!(saved.get("HurtTime"), Some(&horizon_core::nbt::Tag::Short(1)));
+    assert_eq!(
+        saved.get("HurtTime"),
+        Some(&horizon_core::nbt::Tag::Short(1))
+    );
     assert_eq!(saved.get("Air"), Some(&horizon_core::nbt::Tag::Short(300)));
     assert_eq!(
         saved.get("AbsorptionAmount"),
@@ -116,7 +119,10 @@ fn a_fall_flying_stand_counts_glide_ticks_until_it_cannot_glide() {
         vec![(8.5, true, 1), (10.5, false, 0)],
         "the elytra stand glides on; the bare one stops at once"
     );
-    assert!(game.armor_stands[0].rest.is_none(), "a gliding stand never rests");
+    assert!(
+        game.armor_stands[0].rest.is_none(),
+        "a gliding stand never rests"
+    );
     game.tick_armor_stands().unwrap();
     assert_eq!(glide(&game), vec![(8.5, true, 2), (10.5, false, 0)]);
     let gliding_saved = saved_tag(&game, 0);
@@ -165,8 +171,14 @@ fn a_dying_stand_does_not_refill_air() {
     }
     let saved = saved_tag(&game, 0);
     assert_eq!(saved.get("Air"), Some(&horizon_core::nbt::Tag::Short(100)));
-    assert_eq!(saved.get("DeathTime"), Some(&horizon_core::nbt::Tag::Short(3)));
-    assert_eq!(saved.get("HurtTime"), Some(&horizon_core::nbt::Tag::Short(0)));
+    assert_eq!(
+        saved.get("DeathTime"),
+        Some(&horizon_core::nbt::Tag::Short(3))
+    );
+    assert_eq!(
+        saved.get("HurtTime"),
+        Some(&horizon_core::nbt::Tag::Short(0))
+    );
 }
 
 /// `PortalCooldown` lives in the portal pass's state, not on the stand:

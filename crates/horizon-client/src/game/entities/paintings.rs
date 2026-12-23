@@ -1085,12 +1085,7 @@ mod tests {
         let ids: Vec<&str> = loaded.all.iter().map(|v| &*v.id).collect();
         assert_eq!(
             ids,
-            vec![
-                "minecraft:alban",
-                "minecraft:x-y",
-                "minecraft:x",
-                "aaa:zzz",
-            ]
+            vec!["minecraft:alban", "minecraft:x-y", "minecraft:x", "aaa:zzz",]
         );
         let default_variant = loaded
             .saved_or_default(Some("missing:removed"))

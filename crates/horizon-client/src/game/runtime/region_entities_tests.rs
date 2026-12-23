@@ -878,12 +878,7 @@ fn save_all_flush_handles_parked_panic_and_save_failure_without_spinning() {
                 limit.set(Some(std::time::Duration::from_secs(10)));
             });
             {
-                let _scope = a
-                    .regions
-                    .resident
-                    .get(&a.dim)
-                    .unwrap()
-                    .games[0]
+                let _scope = a.regions.resident.get(&a.dim).unwrap().games[0]
                     .game
                     .as_deref()
                     .unwrap()
@@ -913,7 +908,10 @@ fn save_all_flush_handles_parked_panic_and_save_failure_without_spinning() {
                 "panicking parked inbox task must report SaveWait::Gone"
             );
             assert!(
-                matches!(slot.cell.watch(), super::region_cell::Watch::Failed(_, Some(_))),
+                matches!(
+                    slot.cell.watch(),
+                    super::region_cell::Watch::Failed(_, Some(_))
+                ),
                 "panicking parked inbox task must mark cell failed and retain game for watchdog rescue"
             );
         });
@@ -1207,9 +1205,7 @@ fn list_command_includes_worker_region_players_and_respects_cross_region_vanish(
                 .hub
                 .update_guest(12, |g| g.permission = 0)
                 .unwrap();
-            let guest_count = a
-                .as_guest(12, |g| g.cmd_list(&list_ctx).unwrap())
-                .unwrap();
+            let guest_count = a.as_guest(12, |g| g.cmd_list(&list_ctx).unwrap()).unwrap();
             assert_eq!(
                 guest_count, 1,
                 "non-privileged guest /list must exclude cross-region vanished players"
@@ -1222,14 +1218,9 @@ fn list_command_includes_worker_region_players_and_respects_cross_region_vanish(
                 .unwrap();
             assert!(console_ran);
             assert!(
-                console_lines
-                    .iter()
-                    .any(|line| line.plain().contains("2")),
+                console_lines.iter().any(|line| line.plain().contains("2")),
                 "console /list during a guest turn must list both players, got: {:?}",
-                console_lines
-                    .iter()
-                    .map(|l| l.plain())
-                    .collect::<Vec<_>>()
+                console_lines.iter().map(|l| l.plain()).collect::<Vec<_>>()
             );
 
             // Far player 13 (in worker region `b`) must be classified as online by SERVER's

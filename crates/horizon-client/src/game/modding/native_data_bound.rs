@@ -89,7 +89,11 @@ mod tests {
     #[ignore = "daily"]
     fn loot_tables_all_loaded_fires_once_per_load() {
         let heard = Arc::new(Mutex::new(Vec::new()));
-        let mods = vec![ModEntry::new("loot_probe", Box::new(LootProbe(heard.clone())))].into();
+        let mods = vec![ModEntry::new(
+            "loot_probe",
+            Box::new(LootProbe(heard.clone())),
+        )]
+        .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 heard.lock().unwrap().clear();

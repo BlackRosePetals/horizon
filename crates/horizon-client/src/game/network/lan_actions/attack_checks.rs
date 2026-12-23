@@ -141,8 +141,15 @@ mod tests {
     fn an_arrow_is_attackable_only_in_the_sent_redirectable_tag() {
         use crate::game::deflect::redirectable_in_sent;
         assert_eq!(redirectable_in_sent(&tags(&[30, 40]), Some(5)), Some(false));
-        assert_eq!(redirectable_in_sent(&tags(&[5, 30, 40]), Some(5)), Some(true));
-        assert_eq!(redirectable_in_sent(&tags(&[30]), None), None, "an unknown type");
+        assert_eq!(
+            redirectable_in_sent(&tags(&[5, 30, 40]), Some(5)),
+            Some(true)
+        );
+        assert_eq!(
+            redirectable_in_sent(&tags(&[30]), None),
+            None,
+            "an unknown type"
+        );
         assert_eq!(
             redirectable_in_sent(&UpdateTags { registries: vec![] }, Some(5)),
             None,

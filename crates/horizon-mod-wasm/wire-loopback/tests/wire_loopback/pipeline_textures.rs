@@ -152,9 +152,17 @@ fn a_wasm_mods_textured_pipelines_reach_the_host_as_a_native_mods_do() {
                 assert_eq!(
                     registered
                         .iter()
-                        .map(|p| p.buffers.iter().map(|b| (b.name.as_str(), b.size)).collect())
+                        .map(|p| p
+                            .buffers
+                            .iter()
+                            .map(|b| (b.name.as_str(), b.size))
+                            .collect())
                         .collect::<Vec<Vec<_>>>(),
-                    [vec![], vec![("glow", 16)], vec![("blasts", 256), ("grid", 16 << 20)]],
+                    [
+                        vec![],
+                        vec![("glow", 16)],
+                        vec![("blasts", 256), ("grid", 16 << 20)]
+                    ],
                     "guest {guest}"
                 );
                 assert_eq!(

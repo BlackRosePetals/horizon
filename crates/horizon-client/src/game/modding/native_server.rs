@@ -8175,7 +8175,10 @@ mod network_settings_tests {
         let loop_ctx = Arc::new(
             LoadContext::new(
                 DataLoadOrigin::ServerDataLoad,
-                Arc::new(LoadInputs::new(Default::default(), std::path::PathBuf::new())),
+                Arc::new(LoadInputs::new(
+                    Default::default(),
+                    std::path::PathBuf::new(),
+                )),
                 [],
             )
             .loop_context(LoopSide::Server, []),
@@ -8268,13 +8271,8 @@ mod network_settings_tests {
 
         // Unbounded `@a` (parsed through the real selector parser, which populates
         // `types: [("minecraft:player", false)]`) includes Bob while skipping local Alice (UUID 11).
-        let at_a = match_far_players_for_selector(
-            &region_a,
-            epoch,
-            &parse_selector("@a"),
-            true,
-            &[11],
-        );
+        let at_a =
+            match_far_players_for_selector(&region_a, epoch, &parse_selector("@a"), true, &[11]);
         assert_eq!(at_a.len(), 1);
         assert_eq!(at_a[0].uuid(), 22);
 

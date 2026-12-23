@@ -125,11 +125,8 @@ impl Game<'_> {
             && damage > 0.0
         {
             self.set_player_hurt_target(None);
-            let (knockback, _) = self.extra_knockback(
-                kind,
-                Some([victim.x, victim.y, victim.z]),
-                scale,
-            );
+            let (knockback, _) =
+                self.extra_knockback(kind, Some([victim.x, victim.y, victim.z]), scale);
             self.special_attack_slowdown(knockback);
             self.special_attack_exhaustion();
         }

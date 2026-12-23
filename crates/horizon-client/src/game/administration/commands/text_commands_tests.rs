@@ -152,10 +152,12 @@ fn a_loaded_text_display_resolves_its_saved_text_once() {
         .id;
     let raw = game.persist.raw.get(&id).expect("the kept compound");
     let plain = |tag: &horizon_core::nbt::Tag| {
-        horizon_client::scoreboard::comp_text(&horizon_client::scoreboard::tag_to_json(tag))
-            .plain()
+        horizon_client::scoreboard::comp_text(&horizon_client::scoreboard::tag_to_json(tag)).plain()
     };
-    assert_eq!(plain(raw.get("text").expect("the saved text")), "5|Pig | 42");
+    assert_eq!(
+        plain(raw.get("text").expect("the saved text")),
+        "5|Pig | 42"
+    );
     let sent = horizon_client::text_display::text_display_data(raw, false)
         .into_iter()
         .find(|e| e.0 == 23)
@@ -221,7 +223,11 @@ fn a_loaded_text_display_resolves_its_saved_text_once() {
         assert!(game.run_command(line), "{line}");
     }
     let styled = kept_text(&game, newest_display(&game, &known));
-    assert_eq!(styled.get("text").and_then(|v| v.as_str()), Some("42"), "{styled}");
+    assert_eq!(
+        styled.get("text").and_then(|v| v.as_str()),
+        Some("42"),
+        "{styled}"
+    );
     assert_eq!(
         styled.get("color").and_then(|v| v.as_str()),
         Some("blue"),
@@ -243,9 +249,11 @@ fn a_loaded_text_display_resolves_its_saved_text_once() {
     assert_eq!(failed.get("score"), None, "{failed}");
     // `/data merge entity` loads through `Entity.load` too, so the merged
     // display's new text resolves against itself like a loaded one's.
-    assert!(game.run_command(
-        r#"summon minecraft:text_display 100.5 200.0 0.5 {text:'{"text":"plain"}'}"#
-    ));
+    assert!(
+        game.run_command(
+            r#"summon minecraft:text_display 100.5 200.0 0.5 {text:'{"text":"plain"}'}"#
+        )
+    );
     assert!(game.run_command(
         r#"data merge entity @e[type=minecraft:text_display,sort=furthest,limit=1] {text:'{"score":{"name":"Holder","objective":"pts"}}'}"#
     ));

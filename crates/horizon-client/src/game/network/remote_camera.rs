@@ -260,7 +260,15 @@ fn painting_camera_entity(p: &Painting) -> CameraEntity {
 }
 /// `EntityType.CUSHION`'s `sized(1.0F, 0.25F)`: the default eye height.
 fn cushion_camera_entity(c: &Cushion) -> CameraEntity {
-    plain_camera(at(c.position), at(c.position), c.yaw, 0.0, c.yaw, 0.0, 0.2125)
+    plain_camera(
+        at(c.position),
+        at(c.position),
+        c.yaw,
+        0.0,
+        c.yaw,
+        0.0,
+        0.2125,
+    )
 }
 /// Every minecart kind is `sized(0.98F, 0.7F)`: the default eye height.
 fn cart_camera_entity(c: &super::minecarts::Minecart) -> CameraEntity {
@@ -310,7 +318,10 @@ fn ominous_camera_entity(o: &super::ominous_item_spawner::OminousItemSpawner) ->
 }
 /// `EntityType.FISHING_BOBBER`'s `sized(0.25F, 0.25F)`: the default eye
 /// height; a hook's rotation is never stored.
-fn hook_camera_entity(position: horizon_core::geometry::Vec3, previous: horizon_core::geometry::Vec3) -> CameraEntity {
+fn hook_camera_entity(
+    position: horizon_core::geometry::Vec3,
+    previous: horizon_core::geometry::Vec3,
+) -> CameraEntity {
     plain_camera(at(position), at(previous), 0.0, 0.0, 0.0, 0.0, 0.2125)
 }
 /// `EntityType.INTERACTION`'s dynamic dimensions (`scalable(width, height)`):
@@ -344,9 +355,10 @@ fn knot_camera_entity(block: [i32; 3]) -> CameraEntity {
 /// `sized(0.0F, 0.0F)`, an interaction is 0.85 of its height).
 fn other_camera_entity(o: &super::commands::OtherEntity) -> CameraEntity {
     let eye_height = match o.kind.as_str() {
-        "minecraft:interaction" => {
-            o.interaction.as_ref().map_or(0.85, |s| s.height.max(0.0) * 0.85)
-        }
+        "minecraft:interaction" => o
+            .interaction
+            .as_ref()
+            .map_or(0.85, |s| s.height.max(0.0) * 0.85),
         "minecraft:leash_knot" => 0.0625,
         "minecraft:eye_of_ender" => 0.2125,
         "minecraft:area_effect_cloud" | "minecraft:painting" => 0.425,

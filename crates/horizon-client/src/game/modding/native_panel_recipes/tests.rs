@@ -523,9 +523,12 @@ fn hover_indexing_and_tall_recipe_slicing() {
     let slices = pages.cached(&tight);
     for i in 0..3 {
         let y = wells.extra_input_pos(i).1;
-        assert!(slices.slices.iter().any(|slice| {
-            slice.offset <= y && y + SLOT + FLUID_TEXT <= slice.offset + 30.0
-        }));
+        assert!(
+            slices
+                .slices
+                .iter()
+                .any(|slice| { slice.offset <= y && y + SLOT + FLUID_TEXT <= slice.offset + 30.0 })
+        );
     }
     drop(slices);
 

@@ -272,8 +272,7 @@ fn a_mod_keeps_a_leaf_flat_under_one_entity_and_one_projectile() {
         light: vec![1, 11],
         heard: heard.clone(),
     };
-    let mods: mod_api::Mods =
-        vec![mod_api::ModEntry::new("light_feet", Box::new(listener))].into();
+    let mods: mod_api::Mods = vec![mod_api::ModEntry::new("light_feet", Box::new(listener))].into();
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut game = test_game(&mut resources);

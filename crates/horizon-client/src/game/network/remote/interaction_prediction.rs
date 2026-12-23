@@ -210,8 +210,7 @@ impl Game<'_> {
         let d = [eye[0] - centre[0], eye[1] - centre[1], eye[2] - centre[2]];
         let axis = (0..3)
             .max_by(|&a, &b| {
-                d[a]
-                    .abs()
+                d[a].abs()
                     .partial_cmp(&d[b].abs())
                     .unwrap_or(std::cmp::Ordering::Equal)
             })

@@ -2080,8 +2080,7 @@ fn a_guests_goat_horn_reaches_a_host_sculk_sensor() {
                 .unwrap_or(false),
             "the guest's horn use consumed"
         );
-        let Some(BlockEntity::Sculk(sensor)) = game.world.block_entities.get(&(3, 64, 4))
-        else {
+        let Some(BlockEntity::Sculk(sensor)) = game.world.block_entities.get(&(3, 64, 4)) else {
             panic!("sensor must exist");
         };
         let heard = sensor

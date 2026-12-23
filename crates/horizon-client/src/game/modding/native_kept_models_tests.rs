@@ -162,14 +162,7 @@ fn a_bad_override_refuses_the_draw() {
     assert!(overrides(&tree, parts - 1, &[one(parts)]).is_none());
     let mut nan = PartPose::ZERO;
     nan.z_rot = f32::NAN;
-    assert!(
-        overrides(
-            &tree,
-            parts,
-            &[PartOverride::new(1, nan, true)]
-        )
-        .is_none()
-    );
+    assert!(overrides(&tree, parts, &[PartOverride::new(1, nan, true)]).is_none());
     let many = vec![PartOverride::new(0, PartPose::ZERO, true); KEPT_MODEL_MAX_PARTS as usize + 1];
     assert!(overrides(&tree, parts, &many).is_none());
 }

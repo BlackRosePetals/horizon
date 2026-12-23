@@ -44,7 +44,11 @@ impl FluidRayProvider for LevelFluidClip<'_> {
             .map_err(|_| ClipRayError::Shape)
     }
 
-    fn fluid_shape(&mut self, state: FluidState, pos: BlockPos) -> Result<VoxelShape, ClipRayError> {
+    fn fluid_shape(
+        &mut self,
+        state: FluidState,
+        pos: BlockPos,
+    ) -> Result<VoxelShape, ClipRayError> {
         self.0
             .fluid_shape(state, pos)
             .map_err(|_| ClipRayError::Shape)
@@ -157,8 +161,8 @@ impl RayWorld for LevelClipRays<'_, '_> {
                 horizon_client::mobs::VisualShape::Block => return Ok(VoxelShape::block()),
                 horizon_client::mobs::VisualShape::Outline(boxes) => {
                     let facts = self.facts.get(state);
-                    let shape =
-                        perspective::ray_shape_from_boxes(boxes).map_err(|_| ClipRayError::Shape)?;
+                    let shape = perspective::ray_shape_from_boxes(boxes)
+                        .map_err(|_| ClipRayError::Shape)?;
                     let offset = perspective::outline_offset(
                         self.tables,
                         state,

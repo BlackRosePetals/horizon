@@ -51,8 +51,14 @@ pub mod tests {
     pub(crate) fn nested_setting_keys_refuse_a_leaf_prefix_collision() {
         let mut registrar = super::PartRegistrar::new("first");
         let toggle = |key: &str| SettingSpec::toggle(key, "first.label", true);
-        assert_eq!(registrar.register_setting(toggle("render.fog.enabled")), Ok(()));
-        assert_eq!(registrar.register_setting(toggle("render.fog.color")), Ok(()));
+        assert_eq!(
+            registrar.register_setting(toggle("render.fog.enabled")),
+            Ok(())
+        );
+        assert_eq!(
+            registrar.register_setting(toggle("render.fog.color")),
+            Ok(())
+        );
         assert_eq!(
             registrar.register_setting(toggle("render")),
             Err(SettingError::InvalidKey("render".into()))

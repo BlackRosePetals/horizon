@@ -498,8 +498,9 @@ pub(super) fn mob_can_be_affected(
     let effect = effect.trim_start_matches("minecraft:");
     let kind = kind.trim_start_matches("minecraft:");
     let tag = match effect {
-        "infested" | "freezing" | "oozing" | "regeneration" | "poison" | "wither"
-        | "weakness" => format!("minecraft:immune_to_{effect}"),
+        "infested" | "freezing" | "oozing" | "regeneration" | "poison" | "wither" | "weakness" => {
+            format!("minecraft:immune_to_{effect}")
+        }
         _ => return true,
     };
     !tags
@@ -2608,8 +2609,9 @@ impl Game<'_> {
                 for (id, duration, amp) in effects {
                     // Resolved before the mob borrow below: the exact acting
                     // player's UUID for a player-owned cloud.
-                    let credit_uuid =
-                        (owner == Some(Who::Player)).then(|| self.player_uuid_of(guest)).flatten();
+                    let credit_uuid = (owner == Some(Who::Player))
+                        .then(|| self.player_uuid_of(guest))
+                        .flatten();
                     // A mod's `onEffectAdded` may have changed the mobs.
                     let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob) else {
                         return;
@@ -3593,9 +3595,10 @@ mod tests {
     #[ignore = "daily"]
     fn a_thrown_potion_first_tick_is_pushed_by_its_bubble_column() {
         crate::game::native_entity_refs::tests::with_game(|game| {
-            game.world
-                .chunks
-                .insert((0, 0), std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)));
+            game.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+            );
             let registry = game.pack.assets.registry;
             let mut lift = registry
                 .state(registry.default_state("minecraft:bubble_column").unwrap())
@@ -4307,7 +4310,8 @@ mod tests {
         let mut game = server_game(&mut resources);
         for x in -2..=2 {
             for z in -2..=2 {
-                game.streaming.insert_remote(&mut game.world, Chunk::empty(x, z));
+                game.streaming
+                    .insert_remote(&mut game.world, Chunk::empty(x, z));
             }
         }
         let config = HubConfig {
@@ -4960,14 +4964,14 @@ mod xp_bottle_tests {
 }
 
 #[cfg(test)]
+#[path = "potions/mob_instant_splash_tests.rs"]
+mod mob_instant_splash_tests;
+#[cfg(test)]
 #[path = "potions/potion_contents_tests.rs"]
 mod potion_contents_tests;
 #[cfg(test)]
 #[path = "potions/spectator_potion_tests.rs"]
 mod spectator_potion_tests;
-#[cfg(test)]
-#[path = "potions/mob_instant_splash_tests.rs"]
-mod mob_instant_splash_tests;
 
 #[cfg(test)]
 #[path = "potions/cloud_dose_order_tests.rs"]

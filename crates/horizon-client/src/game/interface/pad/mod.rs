@@ -294,13 +294,7 @@ mod hardware {
         }
         pub(in crate::game) fn lend_output(&mut self, _: &mut Pads, _: PadId) {}
         pub(in crate::game) fn reclaim_output(&mut self, _: &mut Pads) {}
-        pub(in crate::game) fn play_rumbles(
-            &mut self,
-            _: &mut Pads,
-            _: Option<PadId>,
-            _: bool,
-        ) {
-        }
+        pub(in crate::game) fn play_rumbles(&mut self, _: &mut Pads, _: Option<PadId>, _: bool) {}
         pub(in crate::game) fn play_light(&mut self, _: &mut Pads, _: Option<PadId>) {}
         pub(in crate::game) fn report_status(&self, _: &mut Pads, _: Option<PadId>) {}
         pub(in crate::game) fn uuid(&self, _: PadId) -> [u8; 16] {
@@ -752,8 +746,7 @@ impl Game<'_> {
             if down {
                 return Ok(());
             }
-        } else if button == Button::Start
-            && self.settings.controller.actions_of(button).is_empty()
+        } else if button == Button::Start && self.settings.controller.actions_of(button).is_empty()
         {
             // Start is the menu key only while nothing is bound to it: a player
             // who remaps it to an action gets that action during play.
@@ -1011,7 +1004,11 @@ impl Game<'_> {
         // steady: the tick gets their heading, whose keys are exactly those.
         let held = stick.map(|_| keys);
         if external_server {
-            return (gamepad::heading(keys), false, held.filter(|k| *k != [false; 4]));
+            return (
+                gamepad::heading(keys),
+                false,
+                held.filter(|k| *k != [false; 4]),
+            );
         }
         (stick, false, held)
     }

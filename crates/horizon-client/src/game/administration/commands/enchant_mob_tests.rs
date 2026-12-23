@@ -77,14 +77,8 @@ fn enchant_applies_to_targeted_mob_held_item() {
         assert!(game.run_command(
             r#"summon minecraft:armor_stand 4.5 100 0.5 {NoGravity:1b,Tags:["armed_stand"],equipment:{mainhand:{id:"minecraft:iron_sword",count:1}}}"#,
         ));
-        let stand_id = game
-            .armor_stands
-            .last()
-            .expect("summoned armor stand")
-            .id;
-        assert!(game.run_command(
-            "enchant @e[tag=armed_stand,limit=1] minecraft:sharpness 2"
-        ));
+        let stand_id = game.armor_stands.last().expect("summoned armor stand").id;
+        assert!(game.run_command("enchant @e[tag=armed_stand,limit=1] minecraft:sharpness 2"));
         let feedback = serde_json::to_string(&game.ui.chat.recent_components(1)).unwrap();
         assert!(
             feedback.contains("commands.enchant.success.single"),

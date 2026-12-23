@@ -87,7 +87,10 @@ fn idle_portal_passes_skip_and_a_freshly_placed_portal_carries_the_stand() {
     game.armor_stands
         .push(ArmorStand::new(1, Vec3::new(4.5, 64.0, 4.5), 0.0));
     game.update_chunk_tickets();
-    assert!(game.entity_ticking_area()(4, 4), "chunk (0, 0) ticks entities");
+    assert!(
+        game.entity_ticking_area()(4, 4),
+        "chunk (0, 0) ticks entities"
+    );
     for _ in 0..3 {
         game.handle_vehicle_portals();
         game.handle_entity_portals();
@@ -138,7 +141,10 @@ fn a_tracked_portal_cooldown_ticks_down_with_no_portal_blocks_loaded() {
     stand.on_ground = true;
     game.armor_stands.push(stand);
     game.update_chunk_tickets();
-    assert!(game.entity_ticking_area()(4, 4), "chunk (0, 0) ticks entities");
+    assert!(
+        game.entity_ticking_area()(4, 4),
+        "chunk (0, 0) ticks entities"
+    );
     game.portals.entities.insert(
         1,
         horizon_client::nether_portal::PortalState {

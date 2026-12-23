@@ -140,8 +140,8 @@ pub fn enabled_listened(hook: HookId) -> bool {
 pub fn entity_part_hooked(hook: HookId, name: &'static str, kind: &str) -> bool {
     crate::runtime::patched(hook)
         || crate::parts::parts(hook, name)
-        .for_hook(hook)
-        .is_some_and(|table| !table.entity(|| Some(kind)).is_empty())
+            .for_hook(hook)
+            .is_some_and(|table| !table.entity(|| Some(kind)).is_empty())
 }
 
 /// Whether any enabled part subscribed to the scoped block-entity hook `hook`

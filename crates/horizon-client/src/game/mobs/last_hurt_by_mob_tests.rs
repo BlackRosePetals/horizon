@@ -223,9 +223,9 @@ fn the_saved_hurt_by_mob_follows_the_live_record_only() {
     let victim_id = game.mobs[victim].id;
     game.last_hurt_by_player.insert(
         victim_id,
-        crate::game::combat::PlayerCredit(
-            horizon_client::lan::playerdata::ints_uuid([0, 0, 0, 12345]),
-        ),
+        crate::game::combat::PlayerCredit(horizon_client::lan::playerdata::ints_uuid([
+            0, 0, 0, 12345,
+        ])),
     );
     assert_eq!(
         player_fields(&mut game, victim),
@@ -422,7 +422,11 @@ fn a_loaded_player_hurt_and_impulse_context_save_back() {
         game.last_hurt_by_player.contains_key(&pig_id),
         "loaded credit restored"
     );
-    assert_eq!(player_fields(&mut game, pig).1, Some(Tag::Int(49)), "one tick spent");
+    assert_eq!(
+        player_fields(&mut game, pig).1,
+        Some(Tag::Int(49)),
+        "one tick spent"
+    );
     // The memory runs out (one tick at 0 drops the reference, as vanilla's
     // `baseTick` else branch does): the player keys go and the credit with
     // them, but the impact point is still saved as loaded.
@@ -456,7 +460,10 @@ fn a_player_hit_without_exact_credit_saves_the_levels_player() {
     game.level.player_uuid = Some([9, 9, 9, 9]);
     let victim = index(&mut game, VICTIM);
     let victim_id = game.mobs[victim].id;
-    assert!(!game.last_hurt_by_player.contains_key(&victim_id), "no credit");
+    assert!(
+        !game.last_hurt_by_player.contains_key(&victim_id),
+        "no credit"
+    );
     game.mobs[victim].ai.last_hurt_by = Some(Who::Player);
     game.mobs[victim].ai.last_hurt_by_time = game.mobs[victim].age as i32;
     game.mobs[victim].ai.last_hurt_by_player_ref = None;

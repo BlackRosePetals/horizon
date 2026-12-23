@@ -3,8 +3,8 @@
 use super::entity::damage_level_of;
 use super::native_entity_refs::tests::{bind_local_player, with_game};
 use horizon_client::command::args::GameMode;
-use horizon_client::motion::PlayerMotion;
 use horizon_client::mobs::{Damage, DamageKind, Mob};
+use horizon_client::motion::PlayerMotion;
 use horizon_core::{geometry::Vec3, random::RandomSource};
 use mod_api::{
     self, Hand, Hooks, LevelRandomHost, LivingDamagePostEvent, LivingDeathProtectionEvent,
@@ -428,11 +428,10 @@ fn death_protection_starvation_uses_hand_state_and_transfers_supplied_protector(
         },
         |game| {
             fresh_player(game);
-            game.inventory[game.selected] =
-                Some(horizon_client::items::ItemStack::new(
-                    "minecraft:totem_of_undying",
-                    1,
-                ));
+            game.inventory[game.selected] = Some(horizon_client::items::ItemStack::new(
+                "minecraft:totem_of_undying",
+                1,
+            ));
             game.offhand = None;
             game.update_totem_ready();
             let player = starving_player(game);

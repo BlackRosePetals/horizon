@@ -553,8 +553,9 @@ impl Game<'_> {
                     // save is durable, so the rest of it only needs the
                     // `Quit` stage to be polled again.
                     if self.screenshot_outstanding() {
-                        let hold_started =
-                            *save.screenshot_hold_started.get_or_insert_with(Instant::now);
+                        let hold_started = *save
+                            .screenshot_hold_started
+                            .get_or_insert_with(Instant::now);
                         if !screenshot_hold_expired(Some(hold_started), Instant::now()) {
                             save.stage = Stage::Quit;
                             self.pending_save = Some(save);
@@ -770,7 +771,8 @@ impl Game<'_> {
     /// (`PoiSection.pack`) instead of its type's max.
     #[allow(dead_code)]
     pub(crate) fn install_poi_claim_snapshot(&self) {
-        self.save.install_poi_claim_snapshot(self.poi_claim_snapshot());
+        self.save
+            .install_poi_claim_snapshot(self.poi_claim_snapshot());
     }
 
     /// With `drain`, the generation and the saves in flight are waited for, and their proto

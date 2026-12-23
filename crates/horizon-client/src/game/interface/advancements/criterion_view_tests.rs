@@ -50,23 +50,44 @@ fn scores(scores: Value) -> Value {
 #[ignore = "daily"]
 fn a_tick_criterion_tests_the_players_scores() {
     let criteria = [
-        ("in_range", "minecraft:tick", json!({"player": scores(json!({"probe": {"min": 1, "max": 3}}))})),
-        ("exact", "minecraft:tick", json!({"player": scores(json!({"probe": 2}))})),
-        ("above", "minecraft:tick", json!({"player": scores(json!({"probe": {"min": 5}}))})),
-        ("missing_objective", "minecraft:tick", json!({"player": scores(json!({"absent": {"min": 0}}))})),
+        (
+            "in_range",
+            "minecraft:tick",
+            json!({"player": scores(json!({"probe": {"min": 1, "max": 3}}))}),
+        ),
+        (
+            "exact",
+            "minecraft:tick",
+            json!({"player": scores(json!({"probe": 2}))}),
+        ),
+        (
+            "above",
+            "minecraft:tick",
+            json!({"player": scores(json!({"probe": {"min": 5}}))}),
+        ),
+        (
+            "missing_objective",
+            "minecraft:tick",
+            json!({"player": scores(json!({"absent": {"min": 0}}))}),
+        ),
     ];
-    with_criteria("criterion-scores-player", &criteria, Vec3::new(0.5, 64.0, 0.5), |game| {
-        assert!(game.run_command("scoreboard objectives add probe dummy"));
-        // An objective without the player's score fails even an open range.
-        game.tick_advancements();
-        assert!(!granted(game, "in_range"), "no score yet");
-        assert!(game.run_command("scoreboard players set @s probe 2"));
-        game.tick_advancements();
-        assert!(granted(game, "in_range"));
-        assert!(granted(game, "exact"));
-        assert!(!granted(game, "above"));
-        assert!(!granted(game, "missing_objective"));
-    });
+    with_criteria(
+        "criterion-scores-player",
+        &criteria,
+        Vec3::new(0.5, 64.0, 0.5),
+        |game| {
+            assert!(game.run_command("scoreboard objectives add probe dummy"));
+            // An objective without the player's score fails even an open range.
+            game.tick_advancements();
+            assert!(!granted(game, "in_range"), "no score yet");
+            assert!(game.run_command("scoreboard players set @s probe 2"));
+            game.tick_advancements();
+            assert!(granted(game, "in_range"));
+            assert!(granted(game, "exact"));
+            assert!(!granted(game, "above"));
+            assert!(!granted(game, "missing_objective"));
+        },
+    );
 }
 
 /// The condition written as a predicate file's bare id (`Holder<LootItemCondition>` by
@@ -74,59 +95,73 @@ fn a_tick_criterion_tests_the_players_scores() {
 #[test]
 #[ignore = "daily"]
 fn a_criterion_naming_a_scores_predicate_by_id_reads_the_players_scores() {
-    let criteria = [(
-        "by_id",
-        "minecraft:tick",
-        json!({"player": "probe:scored"}),
-    )];
-    with_criteria("criterion-scores-by-id", &criteria, Vec3::new(0.5, 64.0, 0.5), |game| {
-        game.fns
-            .store
-            .predicates
-            .insert("probe:scored".into(), scores(json!({"probe": {"min": 2}})));
-        assert!(game.run_command("scoreboard objectives add probe dummy"));
-        game.tick_advancements();
-        assert!(!granted(game, "by_id"), "no score yet");
-        assert!(game.run_command("scoreboard players set @s probe 2"));
-        game.tick_advancements();
-        assert!(granted(game, "by_id"));
-    });
+    let criteria = [("by_id", "minecraft:tick", json!({"player": "probe:scored"}))];
+    with_criteria(
+        "criterion-scores-by-id",
+        &criteria,
+        Vec3::new(0.5, 64.0, 0.5),
+        |game| {
+            game.fns
+                .store
+                .predicates
+                .insert("probe:scored".into(), scores(json!({"probe": {"min": 2}})));
+            assert!(game.run_command("scoreboard objectives add probe dummy"));
+            game.tick_advancements();
+            assert!(!granted(game, "by_id"), "no score yet");
+            assert!(game.run_command("scoreboard players set @s probe 2"));
+            game.tick_advancements();
+            assert!(granted(game, "by_id"));
+        },
+    );
 }
 
 /// The same condition in a mob's `entity` condition reads the mob's scores, kept under its UUID.
 #[test]
 #[ignore = "daily"]
 fn an_entity_criterion_tests_the_mobs_scores() {
-    let criteria = [
-        ("mob_scored", "minecraft:summoned_entity", json!({"entity": scores(json!({"probe": {"min": 2}}))})),
-    ];
-    with_criteria("criterion-scores-mob", &criteria, Vec3::new(0.5, 64.0, 0.5), |game| {
-        assert!(game.run_command("scoreboard objectives add probe dummy"));
-        game.build_registries();
-        game.block_ticks
-            .add_empty_chunk(horizon_core::position::BlockPos::new(0, 0, 0).chunk())
-            .unwrap();
-        assert!(game.run_command("forceload add 0 0"));
-        assert!(game.run_command(
-            "summon pig 4.5 64 4.5 {UUID:[I;24863,0,0,1],NoAI:1b,NoGravity:1b}"
-        ));
-        let pig = "0000611f-0000-0000-0000-000000000001";
-        let view = |game: &Game<'_>| {
-            let m = game.mobs.iter().find(|m| m.kind.id == "minecraft:pig").unwrap();
-            game.mob_entity(m)
-        };
-        let unscored = view(game);
-        game.trigger_entity("minecraft:summoned_entity", "entity", &unscored);
-        assert!(!granted(game, "mob_scored"), "the pig has no score");
-        assert!(game.run_command(&format!("scoreboard players set {pig} probe 1")));
-        let low = view(game);
-        game.trigger_entity("minecraft:summoned_entity", "entity", &low);
-        assert!(!granted(game, "mob_scored"), "1 is below the range");
-        assert!(game.run_command(&format!("scoreboard players set {pig} probe 2")));
-        let scored = view(game);
-        game.trigger_entity("minecraft:summoned_entity", "entity", &scored);
-        assert!(granted(game, "mob_scored"));
-    });
+    let criteria = [(
+        "mob_scored",
+        "minecraft:summoned_entity",
+        json!({"entity": scores(json!({"probe": {"min": 2}}))}),
+    )];
+    with_criteria(
+        "criterion-scores-mob",
+        &criteria,
+        Vec3::new(0.5, 64.0, 0.5),
+        |game| {
+            assert!(game.run_command("scoreboard objectives add probe dummy"));
+            game.build_registries();
+            game.block_ticks
+                .add_empty_chunk(horizon_core::position::BlockPos::new(0, 0, 0).chunk())
+                .unwrap();
+            assert!(game.run_command("forceload add 0 0"));
+            assert!(
+                game.run_command(
+                    "summon pig 4.5 64 4.5 {UUID:[I;24863,0,0,1],NoAI:1b,NoGravity:1b}"
+                )
+            );
+            let pig = "0000611f-0000-0000-0000-000000000001";
+            let view = |game: &Game<'_>| {
+                let m = game
+                    .mobs
+                    .iter()
+                    .find(|m| m.kind.id == "minecraft:pig")
+                    .unwrap();
+                game.mob_entity(m)
+            };
+            let unscored = view(game);
+            game.trigger_entity("minecraft:summoned_entity", "entity", &unscored);
+            assert!(!granted(game, "mob_scored"), "the pig has no score");
+            assert!(game.run_command(&format!("scoreboard players set {pig} probe 1")));
+            let low = view(game);
+            game.trigger_entity("minecraft:summoned_entity", "entity", &low);
+            assert!(!granted(game, "mob_scored"), "1 is below the range");
+            assert!(game.run_command(&format!("scoreboard players set {pig} probe 2")));
+            let scored = view(game);
+            game.trigger_entity("minecraft:summoned_entity", "entity", &scored);
+            assert!(granted(game, "mob_scored"));
+        },
+    );
 }
 
 /// `MovementPredicate.matches` on the player: its known movement (what it moved this tick) times
@@ -141,13 +176,43 @@ fn a_tick_criterion_tests_the_players_movement() {
     let criteria = [
         // A move of (0.3, -0.2, 0.4) a tick is (6, -4, 8) a second: horizontally 10, in all
         // sqrt(116) = 10.77.
-        ("axes", "minecraft:tick", movement(json!({"x": {"min": 5.99, "max": 6.01}, "y": {"min": -4.01, "max": -3.99}, "z": {"min": 7.99, "max": 8.01}}))),
-        ("horizontal", "minecraft:tick", movement(json!({"horizontal_speed": {"min": 9.99, "max": 10.01}}))),
-        ("speed", "minecraft:tick", movement(json!({"speed": {"min": 10.7, "max": 10.8}}))),
-        ("vertical", "minecraft:tick", movement(json!({"vertical_speed": {"min": 3.99, "max": 4.01}}))),
-        ("fall", "minecraft:tick", movement(json!({"fall_distance": {"min": 2.5}}))),
-        ("too_fast", "minecraft:tick", movement(json!({"speed": {"min": 11}}))),
-        ("still", "minecraft:tick", movement(json!({"speed": {"max": 0}}))),
+        (
+            "axes",
+            "minecraft:tick",
+            movement(
+                json!({"x": {"min": 5.99, "max": 6.01}, "y": {"min": -4.01, "max": -3.99}, "z": {"min": 7.99, "max": 8.01}}),
+            ),
+        ),
+        (
+            "horizontal",
+            "minecraft:tick",
+            movement(json!({"horizontal_speed": {"min": 9.99, "max": 10.01}})),
+        ),
+        (
+            "speed",
+            "minecraft:tick",
+            movement(json!({"speed": {"min": 10.7, "max": 10.8}})),
+        ),
+        (
+            "vertical",
+            "minecraft:tick",
+            movement(json!({"vertical_speed": {"min": 3.99, "max": 4.01}})),
+        ),
+        (
+            "fall",
+            "minecraft:tick",
+            movement(json!({"fall_distance": {"min": 2.5}})),
+        ),
+        (
+            "too_fast",
+            "minecraft:tick",
+            movement(json!({"speed": {"min": 11}})),
+        ),
+        (
+            "still",
+            "minecraft:tick",
+            movement(json!({"speed": {"max": 0}})),
+        ),
     ];
     let from = Vec3::new(0.5, 70.0, 0.5);
     with_criteria("criterion-movement-player", &criteria, from, |game| {

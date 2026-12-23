@@ -50,11 +50,7 @@ fn offline_inventory_lock(world_root: &Path, uuid: u128) -> Arc<Mutex<()>> {
     lock
 }
 
-fn with_offline_inventory_locks<R>(
-    world_root: &Path,
-    uuids: &[u128],
-    f: impl FnOnce() -> R,
-) -> R {
+fn with_offline_inventory_locks<R>(world_root: &Path, uuids: &[u128], f: impl FnOnce() -> R) -> R {
     let mut sorted = uuids.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
@@ -422,8 +418,7 @@ impl Game<'_> {
                 Ok(Side::Live(i))
             };
         }
-        if host.hub.far_player(uuid).is_some()
-            || self.away_server_players().any(|p| p.uuid == uuid)
+        if host.hub.far_player(uuid).is_some() || self.away_server_players().any(|p| p.uuid == uuid)
         {
             return Err(Error::Elsewhere);
         }

@@ -928,8 +928,7 @@ impl Game<'_> {
                         if !t.left_owner && owner_tree.contains(&Who::Mob(m.id)) {
                             continue;
                         }
-                        if let Some(d) =
-                            segment_box(from, clipped, m.bounds().inflate(grow))
+                        if let Some(d) = segment_box(from, clipped, m.bounds().inflate(grow))
                             && hit_mob.is_none_or(|(_, best)| d < best)
                         {
                             hit_mob = Some((m.id, d));

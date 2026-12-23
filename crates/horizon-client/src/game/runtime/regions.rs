@@ -5176,8 +5176,13 @@ pub(super) mod tests {
                     shared.map.owner_of_chunk((302, 0)).unwrap().id
                 );
                 other.tick_lan(false);
-                let loads =
-                    |chunk| other.streaming.extra.iter().any(|&(center, _)| center == chunk);
+                let loads = |chunk| {
+                    other
+                        .streaming
+                        .extra
+                        .iter()
+                        .any(|&(center, _)| center == chunk)
+                };
                 assert!(loads((302, 0)), "its own player's ticket");
                 assert!(!loads((2, 0)), "the other region's");
             });

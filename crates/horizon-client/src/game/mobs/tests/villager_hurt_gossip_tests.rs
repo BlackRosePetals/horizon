@@ -15,12 +15,8 @@ fn two_guests_hits_on_one_villager_gossip_against_each_guest() {
             .get("minecraft:villager")
             .unwrap()
             .clone();
-        game.mobs.push(Mob::new(
-            100,
-            kind,
-            Vec3::new(0.5, 64.0, 0.5),
-            0.0,
-        ));
+        game.mobs
+            .push(Mob::new(100, kind, Vec3::new(0.5, 64.0, 0.5), 0.0));
         let guest_a = horizon_client::lan::playerdata::uuid_ints(12);
         let guest_b = horizon_client::lan::playerdata::uuid_ints(13);
         let mut level = horizon_client::health::TestLevel::new(0);
@@ -54,8 +50,7 @@ fn two_guests_hits_on_one_villager_gossip_against_each_guest() {
             "guest 13's hit counts against guest 13, not twice"
         );
         assert!(
-            villager::ext(&game.mobs[0])
-                .is_some_and(|e| e.pending_hurt_by.is_empty()),
+            villager::ext(&game.mobs[0]).is_some_and(|e| e.pending_hurt_by.is_empty()),
             "the tick drains the queue"
         );
     });

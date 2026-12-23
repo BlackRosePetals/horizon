@@ -301,9 +301,7 @@ mod tests {
             // Overworld level and does not change the active Nether values.
             let orig_nether_damage = game.border.damage_per_block;
             let orig_nether_warning = game.border.warning_distance;
-            assert!(
-                ow_level.set_world_border_damage(game, 99.0, 999.0)
-            );
+            assert!(ow_level.set_world_border_damage(game, 99.0, 999.0));
             assert_eq!(
                 ow_level.world_border_damage(game),
                 Some((99.0, 999.0)),
@@ -313,9 +311,7 @@ mod tests {
                 game.border.damage_per_block, orig_nether_damage,
                 "parked Overworld damage write does not change active Nether"
             );
-            assert!(
-                ow_level.set_world_border_warning(game, 999, 99999)
-            );
+            assert!(ow_level.set_world_border_warning(game, 999, 99999));
             assert_eq!(
                 ow_level.world_border_warning(game),
                 Some((999, 99999)),

@@ -486,10 +486,10 @@ impl GameBottle {
         if stack.item() != self.potion {
             return false;
         }
-        let Some(contents) = stack
-            .components()
-            .and_then(|c| c.as_nbt().get(&JavaString::from("minecraft:potion_contents")))
-        else {
+        let Some(contents) = stack.components().and_then(|c| {
+            c.as_nbt()
+                .get(&JavaString::from("minecraft:potion_contents"))
+        }) else {
             return false;
         };
         match contents {

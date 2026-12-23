@@ -2,8 +2,8 @@
 //! buttons, wheel and clicks sent to the screen as the mouse events it
 //! already handles (a pure move out of `pad_menu.rs`; docs/controllers.md).
 use super::super::Game;
-use super::{StickScrolled, list_amount};
 use super::super::event_loop::EventLoopCtl;
+use super::{StickScrolled, list_amount};
 use horizon_client::gamepad::Button;
 use horizon_client::widgets::{self, Target};
 use mod_api::ScreenAction;
@@ -110,7 +110,12 @@ impl Game<'_> {
             || (!self.pad.menu.key_sends && !self.prompt_open() && self.mod_screen().is_some());
         let was = std::mem::replace(&mut self.pad.menu.synthetic, true);
         let heard = std::mem::replace(&mut self.pad.menu.hooks_hear, hear);
-        self.handle_window_event(event_loop, id, event, super::super::input_trace::InputOrigin::Game);
+        self.handle_window_event(
+            event_loop,
+            id,
+            event,
+            super::super::input_trace::InputOrigin::Game,
+        );
         self.pad.menu.synthetic = was;
         self.pad.menu.hooks_hear = heard;
         if let Some((i, pressed)) = button {

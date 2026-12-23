@@ -228,8 +228,13 @@ impl Loading {
             .as_ref()
             .map_or_else(Vec::new, |options| pack_finders::data_packs(&options.mods));
         super::startup_menu::list_menu_mods(&mut self.settings.mods);
-        self.menu
-            .set_root(root, source, &self.settings, additional.into(), &gui.splashes);
+        self.menu.set_root(
+            root,
+            source,
+            &self.settings,
+            additional.into(),
+            &gui.splashes,
+        );
         self.gui = Some(gui);
         self.title_drawn = false;
         horizon_client::ui_theme::reset_atlas();

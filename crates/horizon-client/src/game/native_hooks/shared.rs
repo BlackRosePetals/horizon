@@ -4124,11 +4124,7 @@ impl Game<'_> {
     /// Where the open mod screen puts container slot `slot`.
     pub(super) fn native_screen_slot(&self, slot: usize) -> Option<(f32, f32)> {
         let s = self.shown_native_screen()?;
-        s.screen
-            .slots
-            .get(slot)?
-            .as_ref()
-            .map(|s| (s[0], s[1]))
+        s.screen.slots.get(slot)?.as_ref().map(|s| (s[0], s[1]))
     }
     /// The container slots the open mod screen shows (300.. ids), plus
     /// 560..565 when the menu declares `player_equipment`.

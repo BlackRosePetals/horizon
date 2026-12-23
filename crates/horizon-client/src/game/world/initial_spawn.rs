@@ -787,10 +787,8 @@ mod server_spawn_tests {
             assert_eq!(game.pending_spawns.len(), 1, "the spawn area still loads");
             let guest = game.lan.as_ref().unwrap().hub.guest(13).unwrap();
             assert!(!guest.placed, "the placement waits for the last corner");
-            game.streaming.insert_remote(
-                &mut game.world,
-                horizon_client::chunk::Chunk::empty(65, 65),
-            );
+            game.streaming
+                .insert_remote(&mut game.world, horizon_client::chunk::Chunk::empty(65, 65));
             game.resume_pending_spawns();
             assert!(game.pending_spawns.is_empty());
             let guest = game.lan.as_ref().unwrap().hub.guest(13).unwrap();
@@ -816,8 +814,7 @@ mod server_spawn_tests {
             game.lan_guest_joined(13, &[], [1000.5, 64.0, 1000.5]);
             assert_eq!(game.pending_spawns.len(), 1);
             assert!(
-                game
-                    .spawn_wait
+                game.spawn_wait
                     .iter()
                     .all(|(d, _)| *d == crate::game::Dim::Overworld)
                     && !game.spawn_wait.is_empty(),
@@ -825,8 +822,7 @@ mod server_spawn_tests {
             );
             game.enter_level(crate::game::Dim::Nether).unwrap();
             assert!(
-                game
-                    .spawn_wait
+                game.spawn_wait
                     .iter()
                     .all(|(d, _)| *d == crate::game::Dim::Overworld),
                 "the Overworld wait is kept for its own level, not drained here"
@@ -839,10 +835,8 @@ mod server_spawn_tests {
             );
             for x in 59..=65 {
                 for z in 59..=65 {
-                    game.streaming.insert_remote(
-                        &mut game.world,
-                        horizon_client::chunk::Chunk::empty(x, z),
-                    );
+                    game.streaming
+                        .insert_remote(&mut game.world, horizon_client::chunk::Chunk::empty(x, z));
                 }
             }
             game.resume_pending_spawns();
@@ -891,10 +885,8 @@ mod server_spawn_tests {
             assert_eq!(game.pending_spawns.len(), 1, "the last corner still loads");
             let guest = game.lan.as_ref().unwrap().hub.guest(13).unwrap();
             assert!(!guest.placed, "the placement waits for the last corner");
-            game.streaming.insert_remote(
-                &mut game.world,
-                horizon_client::chunk::Chunk::empty(65, 65),
-            );
+            game.streaming
+                .insert_remote(&mut game.world, horizon_client::chunk::Chunk::empty(65, 65));
             game.resume_pending_spawns();
             assert!(game.pending_spawns.is_empty());
             let guest = game.lan.as_ref().unwrap().hub.guest(13).unwrap();

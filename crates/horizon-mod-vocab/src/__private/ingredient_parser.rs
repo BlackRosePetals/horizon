@@ -228,7 +228,9 @@ impl WalkedIngredient {
             "neoforge:compound" => {
                 let subs: Vec<Self> = children()?
                     .iter()
-                    .map(|s| Self::walk_registry::<ITEM>(s, tags, block_tags, custom, convert, resolve))
+                    .map(|s| {
+                        Self::walk_registry::<ITEM>(s, tags, block_tags, custom, convert, resolve)
+                    })
                     .collect::<Option<_>>()?;
                 let mut seen = Vec::new();
                 for sub in &subs {
@@ -246,7 +248,9 @@ impl WalkedIngredient {
             "neoforge:intersection" => {
                 let subs: Vec<Self> = children()?
                     .iter()
-                    .map(|s| Self::walk_registry::<ITEM>(s, tags, block_tags, custom, convert, resolve))
+                    .map(|s| {
+                        Self::walk_registry::<ITEM>(s, tags, block_tags, custom, convert, resolve)
+                    })
                     .collect::<Option<_>>()?;
                 nested = Some((Shape::Intersection, subs.clone()));
                 subs.first()?

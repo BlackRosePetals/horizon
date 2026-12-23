@@ -300,12 +300,7 @@ mod tests {
                 .clone();
             // The victim is a pig (no armour) so the zombie's 3.0 damage lands in full:
             // a zombie victim's 2 armour would reduce it to 2.94.
-            let pig_kind = game
-                .res
-                .mob_types()
-                .get("minecraft:pig")
-                .unwrap()
-                .clone();
+            let pig_kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             game.mobs
                 .push(Mob::new(20, zombie_kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
             game.mobs

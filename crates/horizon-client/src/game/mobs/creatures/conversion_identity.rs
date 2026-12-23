@@ -238,7 +238,10 @@ mod tests {
                 .convert_to(&villager, "minecraft:witch", params, false, |_, _| {})
                 .unwrap();
             assert_eq!(game.last_hurt_by_player.get(&witch), Some(&credit));
-            assert!(!game.last_hurt_by_player.contains_key(&500), "moved, not copied");
+            assert!(
+                !game.last_hurt_by_player.contains_key(&500),
+                "moved, not copied"
+            );
         });
     }
 
@@ -309,7 +312,12 @@ mod tests {
         with_game(|game| {
             game.world.health_rules.difficulty = Difficulty::Hard;
             let at = Vec3::new(0.5, 64.0, 0.5);
-            let zombie_kind = game.res.mob_types().get("minecraft:zombie").unwrap().clone();
+            let zombie_kind = game
+                .res
+                .mob_types()
+                .get("minecraft:zombie")
+                .unwrap()
+                .clone();
             let villager_kind = game
                 .res
                 .mob_types()

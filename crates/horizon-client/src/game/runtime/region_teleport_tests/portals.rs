@@ -55,10 +55,7 @@ fn find_named_villager(game: &mut Game<'_>, dim: Dim, name: &str) -> Option<[f64
 }
 
 /// Joins four operator bots onto a dedicated region server.
-fn four_ops<'a>(
-    resources: &'a mut Option<Arc<Resources>>,
-    folder: &str,
-) -> (Game<'a>, Vec<Bot>) {
+fn four_ops<'a>(resources: &'a mut Option<Arc<Resources>>, folder: &str) -> (Game<'a>, Vec<Bot>) {
     let (mut game, port) = serve_by_regions(resources, folder, 3);
     let bots: Vec<Bot> = ["Alpha", "Bravo", "Charlie", "Delta"]
         .into_iter()
@@ -97,18 +94,27 @@ fn nether_portals_complete_into_resident_nether_regions_for_existing_and_new_are
         delta.command("execute in minecraft:the_nether run tp @s 4800.5 70 100.5");
         alpha.command("tp @s 800.5 70 800.5");
         bravo.command("tp @s -2400.5 70 800.5");
-        until(&mut game, "two regions in both Overworld and Nether", 240, |g| {
-            regions_of(g, Dim::Nether) == 2
-                && regions_of(g, Dim::Overworld) == 2
-                && find(g, "Charlie")
-                    .is_some_and(|h| h.dimension == Dim::Nether.id() && h.region.is_some() && h.moves)
-                && find(g, "Delta")
-                    .is_some_and(|h| h.dimension == Dim::Nether.id() && h.region.is_some() && h.moves)
-                && find(g, "Alpha")
-                    .is_some_and(|h| h.dimension == Dim::Overworld.id() && h.region.is_some() && h.moves)
-                && find(g, "Bravo")
-                    .is_some_and(|h| h.dimension == Dim::Overworld.id() && h.region.is_some() && h.moves)
-        });
+        until(
+            &mut game,
+            "two regions in both Overworld and Nether",
+            240,
+            |g| {
+                regions_of(g, Dim::Nether) == 2
+                    && regions_of(g, Dim::Overworld) == 2
+                    && find(g, "Charlie").is_some_and(|h| {
+                        h.dimension == Dim::Nether.id() && h.region.is_some() && h.moves
+                    })
+                    && find(g, "Delta").is_some_and(|h| {
+                        h.dimension == Dim::Nether.id() && h.region.is_some() && h.moves
+                    })
+                    && find(g, "Alpha").is_some_and(|h| {
+                        h.dimension == Dim::Overworld.id() && h.region.is_some() && h.moves
+                    })
+                    && find(g, "Bravo").is_some_and(|h| {
+                        h.dimension == Dim::Overworld.id() && h.region.is_some() && h.moves
+                    })
+            },
+        );
         until(&mut game, "Charlie's Nether chunks loaded", 120, |_| {
             let seen = charlie.seen.lock().unwrap();
             (5..=7).all(|cx| (5..=7).all(|cz| seen.chunks.contains(&(cx, cz))))
@@ -157,19 +163,12 @@ fn nether_portals_complete_into_resident_nether_regions_for_existing_and_new_are
         bravo.command(
             "summon minecraft:villager -2399.5 70 803.5 {NoAI:1b,CustomName:\"new-area villager\"}",
         );
-        until(
-            &mut game,
-            "new-area villager arrived in Nether",
-            240,
-            |g| {
-                count_in_level(g, Dim::Overworld, |w| {
-                    named_villagers(w, "new-area villager")
-                }) == 0
-                    && count_in_level(g, Dim::Nether, |w| {
-                        named_villagers(w, "new-area villager")
-                    }) == 1
-            },
-        );
+        until(&mut game, "new-area villager arrived in Nether", 240, |g| {
+            count_in_level(g, Dim::Overworld, |w| {
+                named_villagers(w, "new-area villager")
+            }) == 0
+                && count_in_level(g, Dim::Nether, |w| named_villagers(w, "new-area villager")) == 1
+        });
 
         // 3. Alpha enters Overworld portal -> placed into existing Nether region (`place_in_set`).
         let alpha_loads_before = alpha.seen.lock().unwrap().load_starts;
@@ -198,9 +197,9 @@ fn nether_portals_complete_into_resident_nether_regions_for_existing_and_new_are
             "Alpha should link to Charlie's offset portal at (108..109, 70, 100), got {alpha_pos:?}"
         );
         assert!(
-            alpha
-                .position()
-                .is_some_and(|p| (p[0] - alpha_pos[0]).abs() < 1.0 && (p[2] - alpha_pos[2]).abs() < 1.0),
+            alpha.position().is_some_and(
+                |p| (p[0] - alpha_pos[0]).abs() < 1.0 && (p[2] - alpha_pos[2]).abs() < 1.0
+            ),
             "Alpha's client received the final linked PlayerPosition"
         );
 
@@ -279,18 +278,27 @@ fn end_portal_builds_obsidian_platform_and_lands_player_in_resident_end() {
         delta.command("execute in minecraft:the_end run tp @s -2000.5 80 0.5");
         alpha.command("tp @s 0.5 70 0.5");
         bravo.command("tp @s 4800.5 70 0.5");
-        until(&mut game, "two regions in both Overworld and End", 240, |g| {
-            regions_of(g, Dim::End) == 2
-                && regions_of(g, Dim::Overworld) == 2
-                && find(g, "Charlie")
-                    .is_some_and(|h| h.dimension == Dim::End.id() && h.region.is_some() && h.moves)
-                && find(g, "Delta")
-                    .is_some_and(|h| h.dimension == Dim::End.id() && h.region.is_some() && h.moves)
-                && find(g, "Alpha")
-                    .is_some_and(|h| h.dimension == Dim::Overworld.id() && h.region.is_some() && h.moves)
-                && find(g, "Bravo")
-                    .is_some_and(|h| h.dimension == Dim::Overworld.id() && h.region.is_some() && h.moves)
-        });
+        until(
+            &mut game,
+            "two regions in both Overworld and End",
+            240,
+            |g| {
+                regions_of(g, Dim::End) == 2
+                    && regions_of(g, Dim::Overworld) == 2
+                    && find(g, "Charlie").is_some_and(|h| {
+                        h.dimension == Dim::End.id() && h.region.is_some() && h.moves
+                    })
+                    && find(g, "Delta").is_some_and(|h| {
+                        h.dimension == Dim::End.id() && h.region.is_some() && h.moves
+                    })
+                    && find(g, "Alpha").is_some_and(|h| {
+                        h.dimension == Dim::Overworld.id() && h.region.is_some() && h.moves
+                    })
+                    && find(g, "Bravo").is_some_and(|h| {
+                        h.dimension == Dim::Overworld.id() && h.region.is_some() && h.moves
+                    })
+            },
+        );
 
         // Build End portals next to Alpha and Bravo in Overworld.
         alpha.command("fill -2 69 -2 5 69 5 minecraft:stone");
@@ -311,9 +319,9 @@ fn end_portal_builds_obsidian_platform_and_lands_player_in_resident_end() {
                     alpha.step_to(3.5, 70.0, 3.5);
                 }
                 let seen = alpha.seen.lock().unwrap();
-                find(g, "Alpha").is_some_and(|h| {
-                    h.dimension == Dim::End.id() && h.region.is_some() && h.moves
-                }) && seen.dimension == Dim::End.id()
+                find(g, "Alpha")
+                    .is_some_and(|h| h.dimension == Dim::End.id() && h.region.is_some() && h.moves)
+                    && seen.dimension == Dim::End.id()
                     && seen.load_starts > alpha_loads_before
                     && seen.chunks.contains(&(6, 0))
             },
@@ -327,16 +335,14 @@ fn end_portal_builds_obsidian_platform_and_lands_player_in_resident_end() {
             "Alpha should land at (100.5, 49.0, 0.5), got {alpha_pos:?}"
         );
         assert!(
-            alpha
-                .position()
-                .is_some_and(|p| (p[0] - 100.5).abs() < 1.0 && (p[1] - 49.0).abs() < 1.0 && (p[2] - 0.5).abs() < 1.0),
+            alpha.position().is_some_and(|p| (p[0] - 100.5).abs() < 1.0
+                && (p[1] - 49.0).abs() < 1.0
+                && (p[2] - 0.5).abs() < 1.0),
             "Alpha's client received the final End platform PlayerPosition"
         );
         let platform_ok = in_region(&mut game, "Alpha", |w| {
             let floor = (-2..=2).all(|dx| {
-                (-2..=2).all(|dz| {
-                    w.block_name_ref([100 + dx, 48, dz]) == "minecraft:obsidian"
-                })
+                (-2..=2).all(|dz| w.block_name_ref([100 + dx, 48, dz]) == "minecraft:obsidian")
             });
             let cleared = (-2..=2).all(|dx| {
                 (-2..=2).all(|dz| {
@@ -365,9 +371,7 @@ fn end_portal_builds_obsidian_platform_and_lands_player_in_resident_end() {
                 }
                 let seen = bravo.seen.lock().unwrap();
                 find(g, "Bravo").is_some_and(|h| {
-                    h.dimension == Dim::End.id()
-                        && h.region == Some(alpha_end_region)
-                        && h.moves
+                    h.dimension == Dim::End.id() && h.region == Some(alpha_end_region) && h.moves
                 }) && seen.dimension == Dim::End.id()
                     && seen.load_starts > bravo_loads_before
                     && seen.chunks.contains(&(6, 0))

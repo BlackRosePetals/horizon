@@ -211,7 +211,10 @@ pub fn answered_screen<R>(ask: impl FnOnce() -> R) -> (R, Option<crate::ScreenEx
     ANSWERED.take();
     let answer = ask();
     let extras = ANSWERED.take();
-    (answer, (extras != crate::ScreenExtras::new()).then_some(extras))
+    (
+        answer,
+        (extras != crate::ScreenExtras::new()).then_some(extras),
+    )
 }
 
 impl Screen {

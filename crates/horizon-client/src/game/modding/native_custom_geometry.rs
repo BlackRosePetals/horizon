@@ -304,7 +304,9 @@ impl Game<'_> {
             .slot(pipeline)
             .map_err(PipelineDrawError::Pipeline)?;
         let Some(built) = pipelines.built()[slot as usize].as_ref() else {
-            return Err(PipelineDrawError::Pipeline(mod_api::RenderPipelineError::Invalid));
+            return Err(PipelineDrawError::Pipeline(
+                mod_api::RenderPipelineError::Invalid,
+            ));
         };
         draw.write_pipeline_buffer(slot, &built.buffers, buffer, offset, bytes)?;
         // Kept as it is queued, so a frame that never prepares it loses nothing.

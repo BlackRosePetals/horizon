@@ -53,10 +53,7 @@ impl MenuPart for Storage {
         Some(mod_api::Screen {
             width: 196.0,
             height: 154.0,
-            slots: vec![
-                Some([29.0, 20.0]),
-                Some([80.0, 30.0]),
-            ],
+            slots: vec![Some([29.0, 20.0]), Some([80.0, 30.0])],
             inventory_x: 18.0,
             inventory_y: 72.0,
             ..Default::default()
@@ -463,7 +460,11 @@ fn check_chest_screen_origins(game: &mut Game<'_>, block: Vec<C>, item: Vec<C>) 
     assert!(block.iter().any(origin));
     assert!(!item.iter().any(origin));
     let bare_block: Vec<_> = block.iter().filter(|p| !origin(p)).cloned().collect();
-    let reopen = bare_block.iter().find(|p| matches!(p, C::OpenScreen(_))).unwrap().clone();
+    let reopen = bare_block
+        .iter()
+        .find(|p| matches!(p, C::OpenScreen(_)))
+        .unwrap()
+        .clone();
 
     place_machine(game, CHEST_BLOCK, 9);
     apply(game, block);

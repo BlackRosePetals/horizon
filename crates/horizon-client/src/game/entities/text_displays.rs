@@ -547,7 +547,11 @@ mod tests {
         let ids = [56664, 56665, 56644, 56645, 56674, 7, 90000, 3];
         let mut displays = std::collections::HashMap::new();
         for id in ids {
-            let shows = if id % 2 == 0 { Shows::Text } else { Shows::Item };
+            let shows = if id % 2 == 0 {
+                Shows::Text
+            } else {
+                Shows::Item
+            };
             displays.insert(id, RemoteTextDisplay::new(shows, [0.0; 3], 0.0));
         }
         let all: Vec<i32> = in_spawn_order(&mut displays, |_| true)
@@ -562,7 +566,9 @@ mod tests {
         assert_eq!(text, [56664, 56644, 56674, 90000]);
         // An entity added again under its id is the newest.
         displays.insert(56644, RemoteTextDisplay::new(Shows::Text, [0.0; 3], 0.0));
-        let last = in_spawn_order(&mut displays, |_| true).last().map(|(id, _)| **id);
+        let last = in_spawn_order(&mut displays, |_| true)
+            .last()
+            .map(|(id, _)| **id);
         assert_eq!(last, Some(56644));
     }
 

@@ -123,13 +123,13 @@ pub(super) fn reaching(
         if !wanted(id) {
             continue;
         }
-        let starts: &[Arc<StructureStart>] =
-            if matches!(&resolved, Some((key, _)) if *key == (*sx, *sz)) {
-                &resolved.as_ref().expect("just checked").1
-            } else {
-                resolved = Some(((*sx, *sz), starts(*sx, *sz)?));
-                &resolved.as_ref().expect("just resolved").1
-            };
+        let starts: &[Arc<StructureStart>] = if matches!(&resolved, Some((key, _)) if *key == (*sx, *sz))
+        {
+            &resolved.as_ref().expect("just checked").1
+        } else {
+            resolved = Some(((*sx, *sz), starts(*sx, *sz)?));
+            &resolved.as_ref().expect("just resolved").1
+        };
         for start in starts {
             if *start.name != **id {
                 continue;
@@ -217,7 +217,10 @@ mod tests {
         for x in [1020, -4, 2044] {
             let starts = |_, _| Some(vec![start.clone()]);
             let found = reaching(&chunk, [x, 92, 4], &alias, &|_| true, &starts).unwrap();
-            assert!(found.len() == 1 && found[0].in_piece && found[0].in_box, "{x}");
+            assert!(
+                found.len() == 1 && found[0].in_piece && found[0].in_box,
+                "{x}"
+            );
         }
     }
 
@@ -259,7 +262,12 @@ mod tests {
         ));
         let mut chunk = Chunk::empty(home.x, home.z);
         chunk.structure_refs = vec![(Arc::from("minecraft:shipwreck"), (home.x, home.z))];
-        let at = |pos| reaching(&chunk, pos, &LevelAlias::NONE, &|_| true, &|_, _| Some(vec![start.clone()])).unwrap();
+        let at = |pos| {
+            reaching(&chunk, pos, &LevelAlias::NONE, &|_| true, &|_, _| {
+                Some(vec![start.clone()])
+            })
+            .unwrap()
+        };
         let reach = |in_box, in_piece| {
             vec![Reach {
                 name: "minecraft:shipwreck".into(),
@@ -317,7 +325,12 @@ mod tests {
         ));
         let mut chunk = Chunk::empty(home.x, home.z);
         chunk.structure_refs = vec![(Arc::from("minecraft:fortress"), (home.x, home.z))];
-        let at = |pos| reaching(&chunk, pos, &LevelAlias::NONE, &|_| true, &|_, _| Some(vec![start.clone()])).unwrap();
+        let at = |pos| {
+            reaching(&chunk, pos, &LevelAlias::NONE, &|_| true, &|_, _| {
+                Some(vec![start.clone()])
+            })
+            .unwrap()
+        };
         let reach = |in_box, in_piece| {
             vec![Reach {
                 name: "minecraft:fortress".into(),

@@ -228,7 +228,9 @@ fn pouring_water_on_a_lit_waterlogged_campfire_draws_no_douse_puffs() {
         .state(registry.default_state("minecraft:campfire").unwrap())
         .unwrap()
         .clone();
-    variant.properties.insert("waterlogged".into(), "true".into());
+    variant
+        .properties
+        .insert("waterlogged".into(), "true".into());
     let waterlogged_lit = registry.resolve(&variant).unwrap();
     game.world
         .set(POS[0], POS[1], POS[2], waterlogged_lit)

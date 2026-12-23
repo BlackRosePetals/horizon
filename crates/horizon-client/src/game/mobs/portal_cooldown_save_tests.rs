@@ -118,12 +118,14 @@ fn a_merged_portal_cooldown_reaches_the_live_mob() {
     let i = pig(&mut game);
     step(&mut game, 4);
     assert_eq!(saved_cooldown(&mut game, i), Some(6), "ticked down");
-    assert!(game.run_command(&format!(
-        "data merge entity {PIG} {{PortalCooldown:3}}"
-    )));
+    assert!(game.run_command(&format!("data merge entity {PIG} {{PortalCooldown:3}}")));
     assert_eq!(saved_cooldown(&mut game, i), Some(3), "the merged value");
     step(&mut game, 2);
-    assert_eq!(saved_cooldown(&mut game, i), Some(1), "counting from the merge");
+    assert_eq!(
+        saved_cooldown(&mut game, i),
+        Some(1),
+        "counting from the merge"
+    );
     step(&mut game, 1);
     assert_eq!(saved_cooldown(&mut game, i), Some(0), "expired");
 }
@@ -316,9 +318,7 @@ fn a_merged_portal_cooldown_reaches_a_live_falling_block() {
     };
     let falling = game.falling.iter().find(|f| f.id == id).unwrap();
     assert_eq!(falling.portal.cooldown, 17, "loaded");
-    assert!(game.run_command(&format!(
-        "data merge entity {FALLING} {{PortalCooldown:9}}"
-    )));
+    assert!(game.run_command(&format!("data merge entity {FALLING} {{PortalCooldown:9}}")));
     let falling = game.falling.iter().find(|f| f.id == id).unwrap();
     assert_eq!(falling.portal.cooldown, 9, "live counter after the merge");
     assert_eq!(

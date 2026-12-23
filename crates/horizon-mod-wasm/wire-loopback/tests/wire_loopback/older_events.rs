@@ -79,7 +79,9 @@ fn an_older_mod_changes_a_living_entitys_motion() {
         living,
         power: 1.5,
     };
-    told(doubled, |older| older.living_jump_power(&Context, &mut jump));
+    told(doubled, |older| {
+        older.living_jump_power(&Context, &mut jump)
+    });
     let mut speed = mod_api::LivingSpeedEvent {
         entity,
         kind,
@@ -109,7 +111,10 @@ fn an_older_mod_changes_and_cancels_a_heal() {
     };
     told(
         |sent| {
-            assert_eq!(sent, [&[7, 0, 0, 0][..], &1.5f32.to_le_bytes(), &[0]].concat());
+            assert_eq!(
+                sent,
+                [&[7, 0, 0, 0][..], &1.5f32.to_le_bytes(), &[0]].concat()
+            );
             let mut answer = Writer::for_revision(SDK);
             answer.put(&mod_api::Flow::Cancel);
             answer.put(&7u32);

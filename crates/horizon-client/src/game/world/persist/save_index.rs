@@ -54,11 +54,11 @@ impl SaveIndex {
                     index.mob_live.insert(mob.id);
                 }
                 if let Some(mount) = mob.extra.mount {
-                    index
-                        .riders_by_mount
-                        .entry(mount)
-                        .or_default()
-                        .push((mob.extra.vehicle_order, mob.id, super::MobObject::Resident(i)));
+                    index.riders_by_mount.entry(mount).or_default().push((
+                        mob.extra.vehicle_order,
+                        mob.id,
+                        super::MobObject::Resident(i),
+                    ));
                 }
             }
         }
@@ -67,11 +67,11 @@ impl SaveIndex {
             if !mob.removed
                 && let Some(mount) = mob.extra.mount
             {
-                index
-                    .riders_by_mount
-                    .entry(mount)
-                    .or_default()
-                    .push((mob.extra.vehicle_order, mob.id, super::MobObject::OffLevel(object_id)));
+                index.riders_by_mount.entry(mount).or_default().push((
+                    mob.extra.vehicle_order,
+                    mob.id,
+                    super::MobObject::OffLevel(object_id),
+                ));
             }
         }
         for (i, boat) in game.boats.iter().enumerate() {
@@ -118,7 +118,6 @@ impl SaveIndex {
     pub(in crate::game) fn has_live_mob(&self, id: u32) -> bool {
         self.mob_live.contains(&id)
     }
-
 
     pub(in crate::game) fn has_boat(&self, id: u32) -> bool {
         self.boat_first.contains_key(&id)

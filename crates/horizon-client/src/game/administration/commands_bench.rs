@@ -130,8 +130,10 @@ fn phase_commands(phase: &str, iters: usize) -> Vec<String> {
                 )
             }
             "selector" => match i % 4 {
-                0 => "execute if entity @e[type=minecraft:cow,distance=..40] run time query gametime"
-                    .to_owned(),
+                0 => {
+                    "execute if entity @e[type=minecraft:cow,distance=..40] run time query gametime"
+                        .to_owned()
+                }
                 // @p resolve-and-run (a direct `data get entity @p …` finds
                 // no entity data for the fixture player).
                 1 => "execute if entity @p run time query gametime".to_owned(),
@@ -238,12 +240,15 @@ fn reset_fixture(game: &mut Game<'_>, seed: i64) -> Result<(), String> {
     game.ui.difficulty = 2;
     game.ui.rules = Default::default();
     for rule in ["spawn_mobs", "advance_time", "advance_weather"] {
-        let _ = game.ui.rules.set(rule, horizon_client::gamerules::Value::Bool(false));
+        let _ = game
+            .ui
+            .rules
+            .set(rule, horizon_client::gamerules::Value::Bool(false));
     }
-    let _ = game
-        .ui
-        .rules
-        .set("doDaylightCycle", horizon_client::gamerules::Value::Bool(true));
+    let _ = game.ui.rules.set(
+        "doDaylightCycle",
+        horizon_client::gamerules::Value::Bool(true),
+    );
     game.mode = GameMode::Survival;
     game.inventory = vec![None; 36];
     game.player = Some(
@@ -263,10 +268,7 @@ fn milli(v: f64) -> Milli {
 /// position/mode/inventory, the clocks and weather, and each phase's ok
 /// count -- hashed in a fixed order, so two repeats that diverge anywhere
 /// differ here.
-fn state_digest(
-    game: &Game<'_>,
-    phase_results: &[(&str, usize, usize)],
-) -> (String, usize, usize) {
+fn state_digest(game: &Game<'_>, phase_results: &[(&str, usize, usize)]) -> (String, usize, usize) {
     let mut mobs: Vec<(String, Milli, Milli, Milli, i32)> = game
         .mobs
         .iter()
@@ -337,7 +339,11 @@ fn state_digest(
         ok.hash(&mut hasher);
         total.hash(&mut hasher);
     }
-    (format!("{:016x}", hasher.finish()), mob_count, dropped_count)
+    (
+        format!("{:016x}", hasher.finish()),
+        mob_count,
+        dropped_count,
+    )
 }
 
 fn median(values: &mut [f64]) -> f64 {
@@ -353,7 +359,9 @@ fn median(values: &mut [f64]) -> f64 {
 fn phase_stats(samples: &[f64]) -> Value {
     let mut sorted = samples.to_vec();
     let med = median(&mut sorted);
-    let p90 = sorted[((sorted.len() * 9).div_ceil(10)).saturating_sub(1).min(sorted.len() - 1)];
+    let p90 = sorted[((sorted.len() * 9).div_ceil(10))
+        .saturating_sub(1)
+        .min(sorted.len() - 1)];
     json!({
         "median_ns_per_cmd": med,
         "min_ns_per_cmd": sorted.first().copied().unwrap_or(0.0),
@@ -469,12 +477,14 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
     )
     .map_err(|e| format!("Game::new: {e:?}"))?;
     game.reset_entity_residency();
-    game.native_lifecycle.begin_open(Authority::IntegratedServer);
+    game.native_lifecycle
+        .begin_open(Authority::IntegratedServer);
     super::api_values::resolve_block_definitions(game.pack.assets.registry)
         .map_err(|e| format!("block definitions: {e}"))?;
     mod_api::__private::resolve_items(game.items().registry_order.iter().map(|id| &**id))
         .map_err(|errors| format!("fixture item keys refused: {errors:?}"))?;
-    game.resolve_parts().map_err(|e| format!("resolve_parts: {e}"))?;
+    game.resolve_parts()
+        .map_err(|e| format!("resolve_parts: {e}"))?;
     game.save = Arc::new(horizon_client::save::SaveDir::new(
         config.work_dir.clone(),
         horizon_client::save::LevelShape::OVERWORLD,
@@ -516,10 +526,7 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
             Some(_) => deterministic = false,
         }
         for (name, ok, total, ns, _) in &rows {
-            per_phase
-                .get_mut(name)
-                .expect("phase row")
-                .push(*ns);
+            per_phase.get_mut(name).expect("phase row").push(*ns);
             let entry = success.entry(name.clone()).or_default();
             entry.0 += *ok;
             entry.1 += *total;

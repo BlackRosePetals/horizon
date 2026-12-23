@@ -1126,7 +1126,10 @@ mod rule_tests {
         assert_eq!(fixed.default_clock.as_deref(), Some("test:fixed"));
         let running = facts("test:running");
         assert_eq!((running.fixed_time, running.has_fixed_time), (None, false));
-        assert_eq!(running.default_clock.as_deref(), Some("minecraft:overworld"));
+        assert_eq!(
+            running.default_clock.as_deref(),
+            Some("minecraft:overworld")
+        );
     }
 
     #[test]

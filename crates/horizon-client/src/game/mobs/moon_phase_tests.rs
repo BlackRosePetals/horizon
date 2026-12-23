@@ -138,8 +138,7 @@ fn a_custom_levels_biome_sets_its_moon() {
     game.build_registries();
     game.world.health_rules.difficulty = Difficulty::Normal;
     let at = [8.5, 100.0, 8.5];
-    let biome_file =
-        serde_json::json!({"attributes": {"minecraft:visual/moon_phase": "new_moon"}});
+    let biome_file = serde_json::json!({"attributes": {"minecraft:visual/moon_phase": "new_moon"}});
     let biomes = game
         .res
         .biomes()
@@ -182,7 +181,10 @@ fn an_overworld_stems_inline_type_sets_its_clouds() {
     use horizon_world::dimension_type::DimensionFacts;
     let mut resources = None;
     let mut game = server_game(&mut resources);
-    let file = game.options.resources.join("data/minecraft/dimension_type/overworld.json");
+    let file = game
+        .options
+        .resources
+        .join("data/minecraft/dimension_type/overworld.json");
     let mut inline: serde_json::Value =
         serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     inline["attributes"]["minecraft:visual/cloud_height"] = serde_json::json!(480.0);
@@ -200,9 +202,17 @@ fn an_overworld_stems_inline_type_sets_its_clouds() {
         environment.sample(&Default::default()).cloud_height
     };
     assert_eq!(clouds(&game, Dim::Overworld), 480.0);
-    assert_eq!(clouds(&game, Dim::Nether), 192.33, "the Nether keeps its registered type");
+    assert_eq!(
+        clouds(&game, Dim::Nether),
+        192.33,
+        "the Nether keeps its registered type"
+    );
     game.set_test_timelines(Dim::Overworld, Some(Vec::new()));
-    assert_eq!(clouds(&game, Dim::Overworld), 480.0, "under a test's timelines as well");
+    assert_eq!(
+        clouds(&game, Dim::Overworld),
+        480.0,
+        "under a test's timelines as well"
+    );
 
     let key = horizon_core::LevelKey::parse("minecraft:overworld").unwrap();
     game.world_tables.as_ref().unwrap().bound.publish_level(key);

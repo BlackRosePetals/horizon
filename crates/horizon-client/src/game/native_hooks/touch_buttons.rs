@@ -1,5 +1,7 @@
 use super::*;
-use horizon_client_render::touch::{CustomButton, Mode as LayoutMode, Placement, Settings as TouchSettings};
+use horizon_client_render::touch::{
+    CustomButton, Mode as LayoutMode, Placement, Settings as TouchSettings,
+};
 use mod_api::TouchButtonSpec;
 
 /// The touch layout's cap on buttons, player and mod alike, as the layout's
@@ -17,11 +19,10 @@ impl Game<'_> {
     /// with effective placements for the current mode.
     pub(in crate::game) fn touch_buttons(&self, mod_id: &str) -> Vec<mod_api::TouchButtonView> {
         let owned = &self.touch_settings;
-        let merged = merged_touch_buttons(
-            owned,
-            mod_api::__private::touch_buttons(),
-            |owner, id| self.resolve_touch_key(owner, id),
-        );
+        let merged =
+            merged_touch_buttons(owned, mod_api::__private::touch_buttons(), |owner, id| {
+                self.resolve_touch_key(owner, id)
+            });
         let mode = owned.mode;
         let aspect = self.touch_aspect();
         merged
@@ -29,8 +30,7 @@ impl Game<'_> {
             .filter(|entry| entry.owner == Some(mod_id))
             .map(|entry| {
                 let spec = entry.spec.expect("a merged mod button keeps its spec");
-                let placement =
-                    effective_touch_placement(&entry.button, owned, mode, aspect);
+                let placement = effective_touch_placement(&entry.button, owned, mode, aspect);
                 mod_api::TouchButtonView::new(
                     spec.id.clone(),
                     entry.button.key.clone(),
@@ -232,9 +232,7 @@ fn effective_touch_placement(
         placement.center[0] = 1.0 - placement.center[0];
     }
     // TouchControls::fit: shrink to the surface, then keep the centre on it.
-    placement.size = (placement.size * owned.button_scale)
-        .min(aspect)
-        .min(1.0);
+    placement.size = (placement.size * owned.button_scale).min(aspect).min(1.0);
     let half = [placement.size / aspect / 2.0, placement.size / 2.0];
     placement.center[0] = placement.center[0].clamp(half[0], 1.0 - half[0]);
     placement.center[1] = placement.center[1].clamp(half[1], 1.0 - half[1]);
@@ -288,10 +286,16 @@ mod tests {
         let owned = owned_with(vec![player_button("key.keyboard.p")]);
         let specs = [
             ("first", TouchButtonSpec::new("zoom", "zoom", "Zoom")),
-            ("second", TouchButtonSpec::new("jump", "key.keyboard.space", "Jump")),
+            (
+                "second",
+                TouchButtonSpec::new("jump", "key.keyboard.space", "Jump"),
+            ),
         ];
         let merged = merged_touch_buttons(&owned, &specs, resolve_known);
-        let keys: Vec<_> = merged.iter().map(|entry| entry.button.key.as_str()).collect();
+        let keys: Vec<_> = merged
+            .iter()
+            .map(|entry| entry.button.key.as_str())
+            .collect();
         assert_eq!(
             keys,
             ["key.keyboard.p", "key.keyboard.x", "key.keyboard.space"]
@@ -336,13 +340,18 @@ mod tests {
                 "first",
                 TouchButtonSpec::new("jump", "key.keyboard.space", "Jump"),
             ),
-            ("first", TouchButtonSpec::new("use", "action:key.use", "Use")),
+            (
+                "first",
+                TouchButtonSpec::new("use", "action:key.use", "Use"),
+            ),
         ];
         // Same-named mappings exist and would resolve elsewhere; the
         // explicit tokens are still taken literally.
-        let merged =
-            merged_touch_buttons(&owned, &specs, |_, _| Some("key.keyboard.z".to_owned()));
-        let keys: Vec<_> = merged.iter().map(|entry| entry.button.key.as_str()).collect();
+        let merged = merged_touch_buttons(&owned, &specs, |_, _| Some("key.keyboard.z".to_owned()));
+        let keys: Vec<_> = merged
+            .iter()
+            .map(|entry| entry.button.key.as_str())
+            .collect();
         assert_eq!(keys, ["key.keyboard.space", "action:key.use"]);
     }
 
@@ -381,8 +390,7 @@ mod tests {
             ("first", TouchButtonSpec::new("zoom", "zoom", "Zoom")),
             ("second", TouchButtonSpec::new("zoom", "zoom", "Zoom")),
         ];
-        let merged =
-            merged_touch_buttons(&owned, &specs, |_, _| Some("key.keyboard.x".to_owned()));
+        let merged = merged_touch_buttons(&owned, &specs, |_, _| Some("key.keyboard.x".to_owned()));
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].owner, Some("first"));
     }
@@ -434,9 +442,9 @@ mod tests {
         let owned = owned_with(vec![]);
         // Forty distinct keys the layout knows, so only the cap drops any.
         let keys = [
-            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
-            "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5",
-            "6", "7", "8", "9", "f1", "f2", "f3", "f4",
+            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q",
+            "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7",
+            "8", "9", "f1", "f2", "f3", "f4",
         ];
         let specs: Vec<(&str, TouchButtonSpec)> = keys
             .iter()
@@ -457,8 +465,8 @@ mod tests {
         // 32 saved entries, 30 of them distinct: the two duplicates must not
         // eat the cap slots a mod button needs.
         let keys = [
-            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
-            "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3",
+            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q",
+            "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3",
         ];
         let mut buttons: Vec<CustomButton> = keys
             .iter()
@@ -595,7 +603,10 @@ mod tests {
 
     #[test]
     fn the_modes_map_in_order() {
-        assert_eq!(touch_mode(LayoutMode::Crosshair), mod_api::TouchMode::Crosshair);
+        assert_eq!(
+            touch_mode(LayoutMode::Crosshair),
+            mod_api::TouchMode::Crosshair
+        );
         assert_eq!(touch_mode(LayoutMode::Tap), mod_api::TouchMode::Tap);
         assert_eq!(touch_mode(LayoutMode::Dpad), mod_api::TouchMode::Dpad);
     }

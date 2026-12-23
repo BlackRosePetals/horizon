@@ -158,7 +158,13 @@ impl Game<'_> {
         }
         let mut seen = std::collections::HashSet::new();
         let mut slots = Vec::new();
-        for slot in self.persist.passenger_slots.get(&id).cloned().unwrap_or_default() {
+        for slot in self
+            .persist
+            .passenger_slots
+            .get(&id)
+            .cloned()
+            .unwrap_or_default()
+        {
             match slot {
                 PassengerSlot::Live(rider) => {
                     let aboard = self

@@ -229,7 +229,8 @@ mod tests {
         );
         // A deferred client block notice overrides the player's own level state without
         // affecting viewed levels.
-        game.client_block_notice.set(Some((POCKET, BlockStateId(0))));
+        game.client_block_notice
+            .set(Some((POCKET, BlockStateId(0))));
         assert_eq!(
             own.block_face_sturdy(&game, POCKET, BlockFace::Up, SupportType::Full),
             Some(false)
@@ -473,7 +474,10 @@ mod tests {
             .unwrap()
             .try_into_api()
             .unwrap();
-        assert_eq!(viewed.state_is_suffocating(&game, stone, POCKET), Some(true));
+        assert_eq!(
+            viewed.state_is_suffocating(&game, stone, POCKET),
+            Some(true)
+        );
         assert_eq!(viewed.state_is_suffocating(&game, shulker, POCKET), None);
         assert_eq!(own.state_is_suffocating(&game, shulker, POCKET), Some(true));
         // A level the server did not open has no handle.

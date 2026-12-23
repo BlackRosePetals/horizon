@@ -212,8 +212,7 @@ impl<Id: Copy + Eq> Owners<Id> {
                 // The lost record may not know its controller any more (two of a model away):
                 // the hand-off it becomes must not claim to either.
                 if !lost.known
-                    && let Some(hand_off) =
-                        self.given_up.iter_mut().find(|h| Some(h.id) == lost.id)
+                    && let Some(hand_off) = self.given_up.iter_mut().find(|h| Some(h.id) == lost.id)
                     && let Some(away) = hand_off.away.as_mut()
                 {
                     away.known = false;
@@ -948,13 +947,21 @@ mod tests {
         owners.gone(A, same, false, &linux);
         owners.gone(B, same, false, &linux);
         owners.back(A, same, &linux);
-        assert_eq!(owners.pad_of(2), None, "two of a model away: whose is A's slot");
+        assert_eq!(
+            owners.pad_of(2),
+            None,
+            "two of a model away: whose is A's slot"
+        );
         owners.seat(C, 2);
         owners.back(B, same, &linux);
         assert_eq!(owners.pad_of(P1), None, "its slot alone is not its press");
         assert_eq!(offers(&owners), NONE);
         owners.press(B, same, West, &linux);
-        assert_eq!(owners.pad_of(P1), Some(B), "its press says it is P1's again");
+        assert_eq!(
+            owners.pad_of(P1),
+            Some(B),
+            "its press says it is P1's again"
+        );
     }
 
     #[test]

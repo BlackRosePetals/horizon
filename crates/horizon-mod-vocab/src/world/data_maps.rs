@@ -491,9 +491,8 @@ pub fn project_data_map<M: DataMap>(
 ) -> Result<BTreeMap<String, M::Value>, DataMapProjectionError> {
     let mut projected = BTreeMap::new();
     for item in data_map_decoded_entries(host, map)? {
-        let (entry, decoded) = item.map_err(|error| DataMapProjectionError::Malformed {
-            entry: error.entry,
-        })?;
+        let (entry, decoded) =
+            item.map_err(|error| DataMapProjectionError::Malformed { entry: error.entry })?;
         projected.insert(entry, decoded);
     }
     Ok(projected)

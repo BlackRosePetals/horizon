@@ -365,11 +365,7 @@ impl Game<'_> {
         self.recipe_key_code(event.physical_key, event.text.as_deref());
     }
     /// `recipe_key`'s press on `physical_key` (`text`: what it types).
-    fn recipe_key_code(
-        &mut self,
-        physical_key: winit::keyboard::PhysicalKey,
-        text: Option<&str>,
-    ) {
+    fn recipe_key_code(&mut self, physical_key: winit::keyboard::PhysicalKey, text: Option<&str>) {
         use winit::keyboard::PhysicalKey;
         // `EditBox.keyPressed` (the recipe book's search box): the word
         // modifier is `hasControlDownWithQuirk`.
@@ -383,7 +379,10 @@ impl Game<'_> {
             PhysicalKey::Code(code) => search.key(code, ctrl, shift),
             _ => false,
         };
-        if !handled && types_text && let Some(text) = text {
+        if !handled
+            && types_text
+            && let Some(text) = text
+        {
             let text: String = text.chars().filter(|c| !c.is_control()).collect();
             search.insert_text(&text);
         }
@@ -2903,9 +2902,6 @@ mod quirk_tests {
             game.physical_keys.insert(KeyCode::ControlLeft);
         }
         game.recipe_key_code(PhysicalKey::Code(KeyCode::Backspace), None);
-        assert_eq!(
-            game.recipe_ui.search.as_ref().unwrap().value,
-            "hello "
-        );
+        assert_eq!(game.recipe_ui.search.as_ref().unwrap().value, "hello ");
     }
 }

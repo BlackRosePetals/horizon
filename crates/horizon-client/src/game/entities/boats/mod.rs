@@ -11,9 +11,9 @@ mod friction_tests;
 mod lifetime_tests;
 #[cfg(test)]
 mod paddle_sound_tests;
+mod placement;
 #[cfg(test)]
 mod rider_fall_tests;
-mod placement;
 pub(super) use placement::OutlineFluidRay;
 
 pub(super) use horizon_client_gameplay::boat_models::BoatModels;
@@ -1086,9 +1086,8 @@ impl Game<'_> {
             let outside = outside_cells(steps[0]);
             let mut seen = Vec::new();
             for (step, &bounds) in steps.iter().enumerate() {
-                let cells = reached_cells(bounds, |p| {
-                    !seen.contains(&p) && (step == 0 || outside(p))
-                });
+                let cells =
+                    reached_cells(bounds, |p| !seen.contains(&p) && (step == 0 || outside(p)));
                 seen.extend_from_slice(&cells);
                 let fires: Vec<f32> = cells
                     .iter()
@@ -1426,10 +1425,7 @@ impl Game<'_> {
             .iter()
             .filter_map(|o| o.interaction.as_ref().map(|s| s.bounds(o.position)))
             .any(|b| b.contains(eye))
-            || self
-                .interactions
-                .values()
-                .any(|i| i.bounds().contains(eye))
+            || self.interactions.values().any(|i| i.bounds().contains(eye))
         {
             return true;
         }
@@ -2400,7 +2396,8 @@ mod tests {
             game.lan_acting_entity = None;
             game.lan_acting_uuid = None;
             game.lan_acting_name = None;
-            game.boats.push(Boat::new(7, "oak".into(), Vec3::new(1.5, 200.0, 1.5), 0.0));
+            game.boats
+                .push(Boat::new(7, "oak".into(), Vec3::new(1.5, 200.0, 1.5), 0.0));
             game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.vehicle = Some(7);
                 g.vehicle_order = 1;
@@ -2414,20 +2411,17 @@ mod tests {
             // The actor of the first splash the roll brings up (the roll is
             // one in a hundred a tick).
             fn splash_actor(game: &mut Game<'_>) -> Option<Option<horizon_client::mobs::Who>> {
-                crate::game::sculk::TEST_POSTED_EVENTS
-                    .with(|e| *e.borrow_mut() = Some(Vec::new()));
+                crate::game::sculk::TEST_POSTED_EVENTS.with(|e| *e.borrow_mut() = Some(Vec::new()));
                 let mut found = None;
                 for _ in 0..20_000 {
                     game.boat_above_bubble_column(0, false);
                     found = crate::game::sculk::TEST_POSTED_EVENTS.with(|e| {
-                        e.borrow()
-                            .as_ref()
-                            .and_then(|events| {
-                                events
-                                    .iter()
-                                    .find(|(event, _, _)| *event == "minecraft:splash")
-                                    .map(|(_, _, actor)| *actor)
-                            })
+                        e.borrow().as_ref().and_then(|events| {
+                            events
+                                .iter()
+                                .find(|(event, _, _)| *event == "minecraft:splash")
+                                .map(|(_, _, actor)| *actor)
+                        })
                     });
                     if found.is_some() {
                         break;
@@ -2449,7 +2443,12 @@ mod tests {
                 "the window player driving the boat stays its source"
             );
             game.riding = None;
-            game.lan.as_mut().unwrap().hub.guests.update(0, |g| g.vehicle = None);
+            game.lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update(0, |g| g.vehicle = None);
             assert_eq!(
                 splash_actor(game),
                 Some(None),

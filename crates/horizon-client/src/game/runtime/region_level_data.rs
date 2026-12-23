@@ -121,12 +121,9 @@ impl FightWriter {
                         let guard = lock(&state);
                         guard.epochs.get(&job.dim).copied().unwrap_or(0) == job.expected_epoch
                     };
-                    let ok = horizon_client::save::write_dat_fenced(
-                        &job.path,
-                        job.tag,
-                        allow_commit,
-                    )
-                    .unwrap_or(false);
+                    let ok =
+                        horizon_client::save::write_dat_fenced(&job.path, job.tag, allow_commit)
+                            .unwrap_or(false);
                     let _ = job.reply.send(ok);
                 }
             })

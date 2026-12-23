@@ -1112,7 +1112,9 @@ impl Game<'_> {
         if ids.is_empty() || self.player.is_none() {
             return;
         }
-        let pick = random_source::entity().next_int_bound(ids.len() as i32).unwrap_or(0) as usize;
+        let pick = random_source::entity()
+            .next_int_bound(ids.len() as i32)
+            .unwrap_or(0) as usize;
         let between = |min: &str, max: &str| {
             let (lo, hi) = (
                 level_value(&effect[min], level),
@@ -1206,7 +1208,10 @@ impl Game<'_> {
         at: [f64; 3],
         cause: Option<Option<u32>>,
     ) {
-        match effect["type"].as_str().map(|t| t.trim_start_matches("minecraft:")) {
+        match effect["type"]
+            .as_str()
+            .map(|t| t.trim_start_matches("minecraft:"))
+        {
             Some("all_of") => {
                 for e in effect["effects"].as_array().into_iter().flatten() {
                     self.apply_hit_block_effect(e, level, at, cause);
@@ -1771,10 +1776,7 @@ impl Game<'_> {
             return;
         };
         let (attacker_kind, held) = match self.mobs.iter().find(|m| m.id == attacker) {
-            Some(m) => (
-                m.kind.id.clone(),
-                f::item_stack(m, f::MAINHAND),
-            ),
+            Some(m) => (m.kind.id.clone(), f::item_stack(m, f::MAINHAND)),
             None => return,
         };
         let Some(held) = held else { return };
@@ -3195,7 +3197,10 @@ mod tests {
             assert_eq!(spider.fire_ticks, 4 * 20, "fire aspect I burns 4 s");
             game.handle_mob_events(stab(903)).unwrap();
             let cow = game.mobs.iter().find(|m| m.id == 903).unwrap();
-            assert!(!cow.has_effect("minecraft:slowness"), "a cow is no arthropod");
+            assert!(
+                !cow.has_effect("minecraft:slowness"),
+                "a cow is no arthropod"
+            );
             assert_eq!(cow.fire_ticks, 4 * 20, "fire aspect still burns the cow");
         });
     }
@@ -3472,8 +3477,10 @@ mod tests {
                 {"effect": {"type": "minecraft:multiply", "factor": 2}}
             ]}
         });
-        let enchantments =
-            Enchantments::default().with_entries([("minecraft:mending", &definition)]).unwrap().unwrap();
+        let enchantments = Enchantments::default()
+            .with_entries([("minecraft:mending", &definition)])
+            .unwrap()
+            .unwrap();
         let items = mending_items();
         let mending = |stack: &mut ItemStack| {
             stack.set_crafting_enchantments(vec![("minecraft:mending".into(), 1)]);
@@ -3483,19 +3490,31 @@ mod tests {
         mending(&mut stick);
         let mut unbreakable = ItemStack::new("minecraft:diamond_pickaxe", 1);
         unbreakable.damage = 20;
-        unbreakable.data_mut().set_other("minecraft:unbreakable", Some(horizon_core::nbt::Tag::Compound(Default::default())));
+        unbreakable.data_mut().set_other(
+            "minecraft:unbreakable",
+            Some(horizon_core::nbt::Tag::Compound(Default::default())),
+        );
         mending(&mut unbreakable);
         let mut removed_max = ItemStack::new("minecraft:diamond_pickaxe", 1);
         removed_max.damage = 20;
-        removed_max.data_mut().set_other("!minecraft:max_damage", Some(horizon_core::nbt::Tag::Compound(Default::default())));
+        removed_max.data_mut().set_other(
+            "!minecraft:max_damage",
+            Some(horizon_core::nbt::Tag::Compound(Default::default())),
+        );
         mending(&mut removed_max);
         let mut removed_damage = ItemStack::new("minecraft:diamond_pickaxe", 1);
         removed_damage.damage = 20;
-        removed_damage.data_mut().set_other("!minecraft:damage", Some(horizon_core::nbt::Tag::Compound(Default::default())));
+        removed_damage.data_mut().set_other(
+            "!minecraft:damage",
+            Some(horizon_core::nbt::Tag::Compound(Default::default())),
+        );
         mending(&mut removed_damage);
         let mut durable_stick = ItemStack::new("minecraft:stick", 1);
         durable_stick.damage = 5;
-        durable_stick.data_mut().set_other("minecraft:max_damage", Some(horizon_core::nbt::Tag::Int(20)));
+        durable_stick.data_mut().set_other(
+            "minecraft:max_damage",
+            Some(horizon_core::nbt::Tag::Int(20)),
+        );
         mending(&mut durable_stick);
         let stacks = [
             Some(stick),
@@ -3510,12 +3529,20 @@ mod tests {
             let slots = super::PLAYER_SLOTS.map(|slot| {
                 (
                     slot,
-                    if slot == PlayerSlot::Main { stack } else { &empty },
+                    if slot == PlayerSlot::Main {
+                        stack
+                    } else {
+                        &empty
+                    },
                 )
             });
             let picked = pick_mending_slot(slots, &enchantments, &items, &mut rng);
             if index == stacks.len() - 1 {
-                assert_eq!(picked, Some(PlayerSlot::Main), "the patched durable stick is a candidate");
+                assert_eq!(
+                    picked,
+                    Some(PlayerSlot::Main),
+                    "the patched durable stick is a candidate"
+                );
             } else {
                 assert_eq!(picked, None, "stack {index} is not damageable");
             }

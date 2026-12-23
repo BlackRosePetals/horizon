@@ -513,7 +513,11 @@ mod tests {
         with_game(|game| {
             plain(game);
             let level = game.natural_level();
-            let biome = level.biome(8, 64, 8).expect("the plain's biome").name.clone();
+            let biome = level
+                .biome(8, 64, 8)
+                .expect("the plain's biome")
+                .name
+                .clone();
             let biome_tags = HashMap::from([("mypack:test".to_owned(), HashSet::from([biome]))]);
             let registries = horizon_client::mobs::finalize::SpawnRegistries::load_with(
                 &std::env::temp_dir().join("horizon-lane-biome-tags-nonexistent"),

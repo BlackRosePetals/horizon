@@ -108,8 +108,7 @@ impl Game<'_> {
 
     /// A title screen is up (the main page or any other) with no world and no in-game screen over it.
     fn on_title_screen(&self) -> bool {
-        self.title.is_some()
-            && (self.screen == Screen::Playing || self.title_replacement_up())
+        self.title.is_some() && (self.screen == Screen::Playing || self.title_replacement_up())
     }
 
     /// The disconnected screen is up, with no world and no in-game screen over it.
@@ -166,9 +165,7 @@ impl Game<'_> {
                 return Ok(());
             }
             PendingTitleRequest::Title(request) => request,
-            PendingTitleRequest::ConnectFromDisconnected(address) => {
-                TitleRequest::Connect(address)
-            }
+            PendingTitleRequest::ConnectFromDisconnected(address) => TitleRequest::Connect(address),
         };
         let Some(title) = self.title.as_mut() else {
             return Ok(());
@@ -321,9 +318,8 @@ mod tests {
 
     #[test]
     fn here_tracks_the_screen_a_request_was_queued_from() {
-        let from_disconnected = PendingTitleRequest::ConnectFromDisconnected(
-            "play.example.net:25565".to_owned(),
-        );
+        let from_disconnected =
+            PendingTitleRequest::ConnectFromDisconnected("play.example.net:25565".to_owned());
         assert!(!here(&from_disconnected, true, false, false));
         assert!(here(&from_disconnected, false, false, true));
         let from_main =
@@ -433,17 +429,18 @@ mod tests {
         );
         // Connect also queues from the disconnected screen, for a reconnect,
         // with the same grant and address checks; other requests do not.
-        let ask_disconnected = |granted: bool, request, pending: &mut Option<PendingTitleRequest>| {
-            queue(
-                TitleState::Elsewhere,
-                true,
-                true,
-                false,
-                || granted,
-                request,
-                pending,
-            )
-        };
+        let ask_disconnected =
+            |granted: bool, request, pending: &mut Option<PendingTitleRequest>| {
+                queue(
+                    TitleState::Elsewhere,
+                    true,
+                    true,
+                    false,
+                    || granted,
+                    request,
+                    pending,
+                )
+            };
         assert_eq!(
             ask_disconnected(false, join("play.example.net"), &mut None),
             NativeTitleResult::NotPermitted

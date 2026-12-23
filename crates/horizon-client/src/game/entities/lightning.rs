@@ -454,69 +454,69 @@ impl Game<'_> {
     }
     /// One bolt's tick (`LightningBolt.tick`); false once it is done.
     fn tick_one_bolt(&mut self, b: &mut Bolt) -> bool {
-            if b.life == 2 {
-                // A client's bolt draws the pitches from its own random. Here one
-                // bolt stands for both copies, and both randoms are unseeded.
-                let pitch = 0.8 + b.random.next_float() * 0.2;
-                self.audio.play(
-                    "minecraft:entity.lightning_bolt.thunder",
-                    Some(b.at),
-                    10000.0,
-                    pitch,
-                );
-                let pitch = 0.5 + b.random.next_float() * 0.2;
-                self.audio.play(
-                    "minecraft:entity.lightning_bolt.impact",
-                    Some(b.at),
-                    2.0,
-                    pitch,
-                );
+        if b.life == 2 {
+            // A client's bolt draws the pitches from its own random. Here one
+            // bolt stands for both copies, and both randoms are unseeded.
+            let pitch = 0.8 + b.random.next_float() * 0.2;
+            self.audio.play(
+                "minecraft:entity.lightning_bolt.thunder",
+                Some(b.at),
+                10000.0,
+                pitch,
+            );
+            let pitch = 0.5 + b.random.next_float() * 0.2;
+            self.audio.play(
+                "minecraft:entity.lightning_bolt.impact",
+                Some(b.at),
+                2.0,
+                pitch,
+            );
+            if !b.visual_only {
+                // Only Normal and Hard start fires with the strike itself.
+                if self.ui.difficulty >= 2 {
+                    let set = self.bolt_fire(b.at, 4, &mut b.random);
+                    b.fires += set;
+                }
+                self.strike_rod(b.at);
+            }
+            // LightningBolt.tick runs clearCopperOnLightningStrike for
+            // every server bolt, a skeleton trap's visual one included;
+            // a client's copy of a server bolt (spawn_remote_bolt) only
+            // flashes.
+            if self.remote.is_none() {
+                self.bolt_clear_copper(b.at);
+            }
+        }
+        b.life -= 1;
+        if b.life < 0 {
+            if b.flashes == 0 {
+                self.lightning_strike_triggers(b);
+                return false;
+            }
+            if b.life < -b.random.next_int_bound(10).unwrap_or(0) {
+                b.flashes -= 1;
+                b.life = 1;
+                b.seed = b.random.next_long();
                 if !b.visual_only {
-                    // Only Normal and Hard start fires with the strike itself.
-                    if self.ui.difficulty >= 2 {
-                        let set = self.bolt_fire(b.at, 4, &mut b.random);
-                        b.fires += set;
-                    }
-                    self.strike_rod(b.at);
-                }
-                // LightningBolt.tick runs clearCopperOnLightningStrike for
-                // every server bolt, a skeleton trap's visual one included;
-                // a client's copy of a server bolt (spawn_remote_bolt) only
-                // flashes.
-                if self.remote.is_none() {
-                    self.bolt_clear_copper(b.at);
+                    let set = self.bolt_fire(b.at, 0, &mut b.random);
+                    b.fires += set;
                 }
             }
-            b.life -= 1;
-            if b.life < 0 {
-                if b.flashes == 0 {
-                    self.lightning_strike_triggers(b);
-                    return false;
-                }
-                if b.life < -b.random.next_int_bound(10).unwrap_or(0) {
-                    b.flashes -= 1;
-                    b.life = 1;
-                    b.seed = b.random.next_long();
-                    if !b.visual_only {
-                        let set = self.bolt_fire(b.at, 0, &mut b.random);
-                        b.fires += set;
-                    }
+        }
+        if b.life >= 0 {
+            if self.flash == 0 {
+                self.lightning_seen[1] += 1;
+            }
+            self.flash = 2;
+            if !b.visual_only {
+                let struck = self.thunder_hit(b);
+                if let Some(cause) = b.cause {
+                    let who = cause.map_or(Target::Player, Target::Guest);
+                    self.for_player(who, |g| g.trigger_channeled_lightning(&struck));
                 }
             }
-            if b.life >= 0 {
-                if self.flash == 0 {
-                    self.lightning_seen[1] += 1;
-                }
-                self.flash = 2;
-                if !b.visual_only {
-                    let struck = self.thunder_hit(b);
-                    if let Some(cause) = b.cause {
-                        let who = cause.map_or(Target::Player, Target::Guest);
-                        self.for_player(who, |g| g.trigger_channeled_lightning(&struck));
-                    }
-                }
-            }
-            true
+        }
+        true
     }
     /// `LightningRodBlock.onLightningStrike`: powered for 8 ticks.
     fn strike_rod(&mut self, at: [f64; 3]) {
@@ -681,9 +681,9 @@ impl Game<'_> {
             if let Some(new_id) = self.convert_to(&old, outcome, params, false, |_, _| {}) {
                 if !burn && let Some(new) = self.mobs.iter_mut().find(|m| m.id == new_id) {
                     new.fire_ticks = old.fire_ticks;
-            }
+                }
                 return Some(true);
-        }
+            }
         }
         let index = self.mobs.iter().position(|m| m.id == id && m.alive())?;
         let damage = Damage {
@@ -1423,9 +1423,7 @@ mod tests {
         let mut seed = 0;
         loop {
             let mut probe = LevelRandom::for_level(LegacyRandom::new(seed));
-            if probe.next_int_bound(100_000) == Ok(0)
-                && probe.next_int_bound(100_000) != Ok(0)
-            {
+            if probe.next_int_bound(100_000) == Ok(0) && probe.next_int_bound(100_000) != Ok(0) {
                 break;
             }
             seed += 1;
@@ -1438,9 +1436,7 @@ mod tests {
         game.thunder_pass(&[(0, 0), (1, 0)]);
         assert_eq!(
             game.block_ticks.random_tick_value,
-            before
-                .wrapping_mul(3)
-                .wrapping_add(1_013_904_223),
+            before.wrapping_mul(3).wrapping_add(1_013_904_223),
             "one strike column drawn, for the hit chunk only"
         );
         assert_eq!(

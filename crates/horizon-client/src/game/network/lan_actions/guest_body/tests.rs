@@ -135,7 +135,8 @@ fn accepted_hit_moves_through_teleport_restore_but_not_respawn() {
             "initialization consumes the pending owner once"
         );
         assert_eq!(
-            player.motion.as_ref().unwrap().no_gravity, restore_all,
+            player.motion.as_ref().unwrap().no_gravity,
+            restore_all,
             "no-gravity follows a teleport restore, not a respawn"
         );
         assert!(

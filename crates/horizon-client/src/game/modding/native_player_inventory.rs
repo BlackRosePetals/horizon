@@ -64,7 +64,10 @@ pub(in crate::game) fn convertible_stacks<T>(
                         std::sync::Mutex::new(Vec::new());
                     let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
                     if !logged.contains(&stack.item) {
-                        log::warn!("{} left out of mods' inventory reads: {error:?}", stack.item);
+                        log::warn!(
+                            "{} left out of mods' inventory reads: {error:?}",
+                            stack.item
+                        );
                         logged.push(stack.item.clone());
                     }
                     false

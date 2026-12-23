@@ -9,7 +9,9 @@ use horizon_client::items::ItemStack;
 use horizon_client::{
     gossip::{self, GossipType},
     items::Items,
-    mobs::{Mob, MobType, MobWorld, Seen, Who, villager, villager_brain, villager_types::VillagerType},
+    mobs::{
+        Mob, MobType, MobWorld, Seen, Who, villager, villager_brain, villager_types::VillagerType,
+    },
     stations::StationData,
 };
 use horizon_core::geometry::{Aabb, Vec3};

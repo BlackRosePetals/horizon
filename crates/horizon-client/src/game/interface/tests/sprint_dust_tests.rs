@@ -133,7 +133,11 @@ fn a_rabbit_hop_event_leaves_a_crumb_on_the_local_window() {
     game.particles.created_requests = Some(Vec::new());
     game.lan_entity_event(game.mobs[rabbit].id as i32, 1, at);
     let made = crumbs(&mut game);
-    assert_eq!(made, vec![expected], "the hop's crumb, from the rabbit's random");
+    assert_eq!(
+        made,
+        vec![expected],
+        "the hop's crumb, from the rabbit's random"
+    );
 }
 
 /// `LocalPlayer.canSpawnSprintParticle` is `!getAbilities().flying &&

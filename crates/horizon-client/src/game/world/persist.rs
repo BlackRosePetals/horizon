@@ -1432,7 +1432,11 @@ impl Game<'_> {
     }
 
     /// The riders of `slots`, in that order, under `Passengers`.
-    pub(in crate::game) fn put_passenger_slots(&mut self, tag: &mut Tag, slots: Vec<PassengerSlot>) {
+    pub(in crate::game) fn put_passenger_slots(
+        &mut self,
+        tag: &mut Tag,
+        slots: Vec<PassengerSlot>,
+    ) {
         let mut riders = Vec::new();
         for slot in slots {
             match slot {
@@ -3009,16 +3013,17 @@ impl Game<'_> {
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
         let (id, at) = (self.orbs[i].id, self.orbs[i].position);
-        keys.contains(&self.world.chunks.canonical(chunk_of(at))).then(|| {
-            let uuid = self.uuid_for(id);
-            let raw = anon_raw(&self.persist, "minecraft:experience_orb", at);
-            let mut tag = with_raw(
-                with_raw(entity_nbt::orb_to_nbt(&self.orbs[i], uuid), raw.as_ref()),
-                self.persist.raw.get(&id),
-            );
-            self.save_portal_cooldown(id, &mut tag);
-            (self.world.chunks.canonical(chunk_of(at)), tag)
-        })
+        keys.contains(&self.world.chunks.canonical(chunk_of(at)))
+            .then(|| {
+                let uuid = self.uuid_for(id);
+                let raw = anon_raw(&self.persist, "minecraft:experience_orb", at);
+                let mut tag = with_raw(
+                    with_raw(entity_nbt::orb_to_nbt(&self.orbs[i], uuid), raw.as_ref()),
+                    self.persist.raw.get(&id),
+                );
+                self.save_portal_cooldown(id, &mut tag);
+                (self.world.chunks.canonical(chunk_of(at)), tag)
+            })
     }
     /// `Projectile.addAdditionalSaveData`'s `Owner`: the reference the projectile was loaded
     /// with, else the UUID of the mob that shot it (a shulker's bullet), which the mob keeps
@@ -3148,13 +3153,14 @@ impl Game<'_> {
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
         let (id, at) = (self.rockets[i].id, self.rockets[i].position);
-        keys.contains(&self.world.chunks.canonical(chunk_of(at))).then(|| {
-            let uuid = self.uuid_for(id);
-            let mut tag =
-                self.rockets[i].to_nbt(uuid, self.level.player_uuid, self.persist.raw.get(&id));
-            self.save_portal_cooldown(id, &mut tag);
-            (self.world.chunks.canonical(chunk_of(at)), tag)
-        })
+        keys.contains(&self.world.chunks.canonical(chunk_of(at)))
+            .then(|| {
+                let uuid = self.uuid_for(id);
+                let mut tag =
+                    self.rockets[i].to_nbt(uuid, self.level.player_uuid, self.persist.raw.get(&id));
+                self.save_portal_cooldown(id, &mut tag);
+                (self.world.chunks.canonical(chunk_of(at)), tag)
+            })
     }
     pub(super) fn save_trident(
         &mut self,
@@ -3162,12 +3168,13 @@ impl Game<'_> {
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
         let (id, at) = (self.tridents[i].id, self.tridents[i].position);
-        keys.contains(&self.world.chunks.canonical(chunk_of(at))).then(|| {
-            let (uuid, reg) = (self.uuid_for(id), self.pack.assets.registry);
-            let mut tag = self.tridents[i].to_nbt(uuid, reg, self.persist.raw.get(&id));
-            self.save_portal_cooldown(id, &mut tag);
-            (self.world.chunks.canonical(chunk_of(at)), tag)
-        })
+        keys.contains(&self.world.chunks.canonical(chunk_of(at)))
+            .then(|| {
+                let (uuid, reg) = (self.uuid_for(id), self.pack.assets.registry);
+                let mut tag = self.tridents[i].to_nbt(uuid, reg, self.persist.raw.get(&id));
+                self.save_portal_cooldown(id, &mut tag);
+                (self.world.chunks.canonical(chunk_of(at)), tag)
+            })
     }
     pub(super) fn save_tnt(
         &mut self,

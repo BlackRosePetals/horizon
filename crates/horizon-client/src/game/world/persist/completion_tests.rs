@@ -358,10 +358,8 @@ fn a_saved_vehicle_without_its_attach_discards_the_spawned_tree() {
         );
         assert!(g.score.board.players_team(&root_holder).is_some());
         // Attach 699 is in neither the root (700) nor its passengers.
-        let saved_player = Tag::compound([(
-            "RootVehicle",
-            root_vehicle_tag([161, 26, 3, 699], body),
-        )]);
+        let saved_player =
+            Tag::compound([("RootVehicle", root_vehicle_tag([161, 26, 3, 699], body))]);
         match g.restore_saved_vehicle([161, 26, 3, 699], Some(&saved_player)) {
             crate::game::persist::SavedVehicle::Discarded => {}
             other => panic!("the attachless tree is discarded: {other:?}"),
@@ -398,10 +396,8 @@ fn a_saved_vehicle_already_in_the_world_without_its_attach_is_retried_not_discar
         let body = g.vehicle_tree_nbt(root).unwrap();
         // Attach 709 is in neither the root (710) nor its passenger, and
         // the tree stays in the world: this restore spawned nothing.
-        let saved_player = Tag::compound([(
-            "RootVehicle",
-            root_vehicle_tag([161, 26, 3, 709], body),
-        )]);
+        let saved_player =
+            Tag::compound([("RootVehicle", root_vehicle_tag([161, 26, 3, 709], body))]);
         match g.restore_saved_vehicle([161, 26, 3, 709], Some(&saved_player)) {
             crate::game::persist::SavedVehicle::Retry => {}
             other => panic!("the pre-existing attachless tree is retried: {other:?}"),

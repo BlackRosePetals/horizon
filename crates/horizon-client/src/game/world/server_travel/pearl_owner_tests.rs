@@ -150,7 +150,10 @@ fn a_pearl_in_the_overworld_takes_its_owner_out_of_the_nether() {
             ("minecraft:overworld", [8.5, 64.0, 8.5]),
             "the owner goes to the pearl's level"
         );
-        assert_eq!(guest.health, 15.0, "the 5 damage lands in the pearl's level");
+        assert_eq!(
+            guest.health, 15.0,
+            "the 5 damage lands in the pearl's level"
+        );
         // The owner left the Nether, so the move ends as a dimension change.
         for _ in 0..20 {
             if !game.on_server_trip(CONN) {
@@ -161,7 +164,10 @@ fn a_pearl_in_the_overworld_takes_its_owner_out_of_the_nether() {
         assert!(!game.on_server_trip(CONN), "the move never ended");
         assert_eq!(
             *heard.lock().unwrap(),
-            [("minecraft:the_nether".to_owned(), "minecraft:overworld".to_owned())],
+            [(
+                "minecraft:the_nether".to_owned(),
+                "minecraft:overworld".to_owned()
+            )],
             "the mods hear the Nether left"
         );
     });

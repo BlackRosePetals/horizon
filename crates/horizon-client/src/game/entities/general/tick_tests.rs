@@ -960,7 +960,10 @@ fn a_canceled_vehicle_pre_still_ticks_its_passengers() {
         // Accepted root and rider ticks each advanced their counter once.
         let epoch = game.native_lifecycle.epoch().unwrap();
         for (id, age) in [(root, 1), (rider_id, 1)] {
-            assert_eq!(mod_api::EntityRef::new(epoch, id).tick_count(game), Some(age));
+            assert_eq!(
+                mod_api::EntityRef::new(epoch, id).tick_count(game),
+                Some(age)
+            );
         }
         l.events.lock().unwrap().clear();
         l.cancel_on
@@ -978,7 +981,10 @@ fn a_canceled_vehicle_pre_still_ticks_its_passengers() {
         // The canceled vehicle's own tick counter stood still; its passenger ticked.
         let epoch = game.native_lifecycle.epoch().unwrap();
         for (id, age) in [(root, 1), (rider_id, 2)] {
-            assert_eq!(mod_api::EntityRef::new(epoch, id).tick_count(game), Some(age));
+            assert_eq!(
+                mod_api::EntityRef::new(epoch, id).tick_count(game),
+                Some(age)
+            );
         }
         l.cancel_on.store(0, std::sync::atomic::Ordering::Relaxed);
     });
@@ -1008,7 +1014,10 @@ fn a_canceled_passenger_still_follows_and_his_passengers_tick() {
         // The accepted root tick wrapped MAX to MIN; both riders advanced once.
         let epoch = game.native_lifecycle.epoch().unwrap();
         for (id, age) in [(root, i32::MIN), (ids[1], 1), (ids[2], 1)] {
-            assert_eq!(mod_api::EntityRef::new(epoch, id).tick_count(game), Some(age));
+            assert_eq!(
+                mod_api::EntityRef::new(epoch, id).tick_count(game),
+                Some(age)
+            );
         }
         l.events.lock().unwrap().clear();
         l.cancel_on
@@ -1030,7 +1039,10 @@ fn a_canceled_passenger_still_follows_and_his_passengers_tick() {
         // only its own tick callback and Post were skipped.
         let epoch = game.native_lifecycle.epoch().unwrap();
         for (id, age) in [(root, i32::MIN + 1), (ids[1], 2), (ids[2], 2)] {
-            assert_eq!(mod_api::EntityRef::new(epoch, id).tick_count(game), Some(age));
+            assert_eq!(
+                mod_api::EntityRef::new(epoch, id).tick_count(game),
+                Some(age)
+            );
         }
         // The canceled passenger still follows its vehicle: its bookkeeping
         // ran, and only its own counter stood still.

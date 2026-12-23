@@ -6157,10 +6157,7 @@ impl Game<'_> {
         let weapon = match p.kind {
             ProjectileKind::Trident { .. } if matches!(who, Who::Mob(_)) => None,
             ProjectileKind::Trident { .. } => p.arrow.as_ref().map(|a| a.pickup_item.clone()),
-            _ => p
-                .arrow
-                .as_ref()
-                .and_then(|a| a.fired_from_weapon.clone()),
+            _ => p.arrow.as_ref().and_then(|a| a.fired_from_weapon.clone()),
         };
         if let Some(weapon) = weapon {
             self.projectile_weapon_post_attack(p.owner, &weapon, who, direct, damage_type);
@@ -6472,12 +6469,7 @@ impl Game<'_> {
                 guest,
             } => {
                 self.hit_block_enchantment_effects(
-                    &weapon,
-                    pos,
-                    location,
-                    projectile,
-                    owner,
-                    guest,
+                    &weapon, pos, location, projectile, owner, guest,
                 );
             }
             ArrowEvent::SplashEvent => {
@@ -7077,7 +7069,8 @@ impl Game<'_> {
                         // AbstractArrow.onHitEntity: a hit that hurt leaves a
                         // non-piercing arrow stuck in the body, as it does a
                         // player's.
-                        if hurt && p.arrow.as_ref().is_some_and(|a| (a.pierce as i8) <= 0)
+                        if hurt
+                            && p.arrow.as_ref().is_some_and(|a| (a.pierce as i8) <= 0)
                             && let Some(m) = self.mobs.iter_mut().find(|m| m.id == id)
                         {
                             m.extra.stuck.add_arrow();

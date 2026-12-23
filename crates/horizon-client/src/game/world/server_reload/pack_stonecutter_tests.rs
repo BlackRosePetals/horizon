@@ -35,7 +35,10 @@ fn the_window_lists_the_stonecutting_recipes_of_its_worlds_packs() {
                 .collect()
         };
         let server = ids(game);
-        assert!(server.iter().any(|id| id == "fixture:aa_stone_to_diamond"), "{server:?}");
+        assert!(
+            server.iter().any(|id| id == "fixture:aa_stone_to_diamond"),
+            "{server:?}"
+        );
         // The window: the same game without the world's tables, joined to the
         // server that published them.
         game.world_tables = None;

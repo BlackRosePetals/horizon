@@ -164,10 +164,7 @@ impl TouchButtonSpec {
         }
         if let Some(placements) = &self.placements {
             for placement in placements {
-                let centre_ok = placement
-                    .center
-                    .iter()
-                    .all(|c| (0.025..=0.975).contains(c));
+                let centre_ok = placement.center.iter().all(|c| (0.025..=0.975).contains(c));
                 let size_ok = (0.045..=0.45).contains(&placement.size);
                 let opacity_ok = placement.opacity > 0.0 && placement.opacity <= 1.0;
                 if !(centre_ok && size_ok && opacity_ok) {

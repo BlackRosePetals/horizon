@@ -302,9 +302,17 @@ fn crack_packets_follow_start_clock_and_strict_observer_radius() {
             game.lan_guest_packet(1, action(3));
             assert!(cracks(&receivers[1]).is_empty(), "far STOP sends no crack");
             let play = &game.lan.as_ref().unwrap().play[&1];
-            assert_eq!(play.digging.map(|(dug, _)| dug), Some(pos), "far STOP keeps the dig");
+            assert_eq!(
+                play.digging.map(|(dug, _)| dug),
+                Some(pos),
+                "far STOP keeps the dig"
+            );
             assert!(play.mining.is_some(), "far STOP keeps the mining state");
-            assert_eq!(play.destroy_pos, Some(pos), "far STOP keeps the clock's block");
+            assert_eq!(
+                play.destroy_pos,
+                Some(pos),
+                "far STOP keeps the clock's block"
+            );
             assert_eq!(play.dig_start, dig_start, "far STOP keeps the clock");
             game.lan_guest_packet(1, action(2));
             let far_abort = cracks(&receivers[1]);

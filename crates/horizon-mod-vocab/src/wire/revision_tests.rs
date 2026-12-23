@@ -199,7 +199,13 @@ fn an_earlier_layout_is_the_types_own_then() {
     ];
     assert_eq!([now(0), now(1), now(2)], [old, old, between]);
     assert_ne!(now(3), between);
-    assert_eq!(now(3), [Record::layout(&mut vec![]), <Vec<Draw>>::layout(&mut vec![])]);
+    assert_eq!(
+        now(3),
+        [
+            Record::layout(&mut vec![]),
+            <Vec<Draw>>::layout(&mut vec![])
+        ]
+    );
 }
 
 /// A mod hands back what it was sent, changed or not. It can't hand back what it never saw.
@@ -219,15 +225,27 @@ fn an_older_mods_answer_never_drops_what_it_did_not_know() {
         names: vec![],
         ..record()
     };
-    assert_eq!(back(&plain, &changed), Record { first: 8, ..plain.clone() });
+    assert_eq!(
+        back(&plain, &changed),
+        Record {
+            first: 8,
+            ..plain.clone()
+        }
+    );
     let optional = |held: Option<&Record>, answer: Option<v0::Record>| {
         let bytes = bytes(&answer, REVISION).unwrap();
         Reader::for_revision(&bytes, 0).take_back_opt::<Record>(held)
     };
-    assert_eq!(optional(Some(&record()), Some(changed.clone())), Ok(Some(record())));
+    assert_eq!(
+        optional(Some(&record()), Some(changed.clone())),
+        Ok(Some(record()))
+    );
     assert_eq!(
         optional(Some(&plain), Some(changed.clone())),
-        Ok(Some(Record { first: 8, ..plain.clone() }))
+        Ok(Some(Record {
+            first: 8,
+            ..plain.clone()
+        }))
     );
     assert_eq!(optional(None, None), Ok(None));
     assert!(optional(None, Some(changed)).is_err() && optional(Some(&plain), None).is_err());
@@ -236,9 +254,16 @@ fn an_older_mods_answer_never_drops_what_it_did_not_know() {
 /// What a mod was sent of a list: without the cases it lacks, and with the others as it knew them.
 #[test]
 fn an_older_mod_knows_part_of_a_list() {
-    let list = [Draw::Pop, Draw::Face(3), Draw::TooMany { count: 5, limit: 4 }];
+    let list = [
+        Draw::Pop,
+        Draw::Face(3),
+        Draw::TooMany { count: 5, limit: 4 },
+    ];
     let known = |revision| Reader::for_revision(&[], revision).known_of(&list).unwrap();
-    assert_eq!(known(0), Some(vec![Draw::Pop, Draw::Refused("5 of 4".into())]));
+    assert_eq!(
+        known(0),
+        Some(vec![Draw::Pop, Draw::Refused("5 of 4".into())])
+    );
     assert_eq!(known(REVISION), None);
     assert_eq!(Reader::for_revision(&[], 0).known_of(&[1u32]), Ok(None));
 }

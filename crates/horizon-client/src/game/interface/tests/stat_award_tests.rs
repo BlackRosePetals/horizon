@@ -162,11 +162,8 @@ fn an_award_without_objectives_counts_without_queueing_a_criteria_event() {
 #[ignore = "daily"]
 fn a_listener_created_objective_receives_the_awards_criteria_event() {
     let mode = Arc::new(AtomicUsize::new(8));
-    let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-        "rewrite",
-        Box::new(Rewrite(mode)),
-    )]
-    .into();
+    let mods: mod_api::Mods =
+        vec![mod_api::ModEntry::new("rewrite", Box::new(Rewrite(mode)))].into();
     mod_platform::testing::with_mods(mods, || {
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.build_registries();
@@ -176,7 +173,13 @@ fn a_listener_created_objective_receives_the_awards_criteria_event() {
             assert!(game.score.board.objectives.is_empty());
             game.award_stat("custom", "minecraft:jump", 1);
             assert_eq!(game.stats.get("custom", "minecraft:jump"), 1);
-            assert!(game.score.board.objectives.iter().any(|o| o.name == "listener_created"));
+            assert!(
+                game.score
+                    .board
+                    .objectives
+                    .iter()
+                    .any(|o| o.name == "listener_created")
+            );
             assert_eq!(
                 game.stats.events.pop(),
                 Some(("minecraft:custom".into(), "minecraft:jump".into(), Some(1)))
@@ -217,7 +220,13 @@ fn an_award_before_scoreboard_load_queues_its_criteria_event() {
         game.score.board = Default::default();
         game.award_stat("custom", "minecraft:jump", 1);
         assert_eq!(game.stats.get("custom", "minecraft:jump"), 1);
-        assert!(game.score.board.objectives.iter().any(|o| o.name == "stats_test"));
+        assert!(
+            game.score
+                .board
+                .objectives
+                .iter()
+                .any(|o| o.name == "stats_test")
+        );
         assert_eq!(
             game.stats.events.pop(),
             Some(("minecraft:custom".into(), "minecraft:jump".into(), Some(1)))

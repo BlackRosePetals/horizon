@@ -163,7 +163,11 @@ impl Game<'_> {
     /// The mobs a cloud doses in `area`: the living ones at least one of its
     /// effects can affect (`allEffects.stream().anyMatch(entity::canBeAffected)`),
     /// so the others neither become victims nor use up its radius.
-    pub(super) fn cloud_mob_candidates(&mut self, effects: &[Effect], area: Aabb) -> Vec<(u32, f64, f64)> {
+    pub(super) fn cloud_mob_candidates(
+        &mut self,
+        effects: &[Effect],
+        area: Aabb,
+    ) -> Vec<(u32, f64, f64)> {
         let effects = effects.to_vec();
         let candidates: Vec<(u32, String, f64, f64)> = self
             .mobs
@@ -400,7 +404,8 @@ impl Game<'_> {
         // callback unwound: the local list would drop them.
         if std::mem::take(&mut doses.held) {
             let clouds = std::mem::take(&mut doses.clouds);
-            self.breath_clouds.restore(clouds, RestoreOrder::SurvivorsFirst);
+            self.breath_clouds
+                .restore(clouds, RestoreOrder::SurvivorsFirst);
         }
         // A cloud a dose used up takes its `noPhysics` write with it.
         for id in std::mem::take(&mut doses.removed) {

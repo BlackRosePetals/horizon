@@ -105,9 +105,7 @@ fn a_too_many_give_names_the_prototype_stack() {
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)).unwrap());
     game.set_allow_commands(true);
     game.chat_capture = Some(Vec::new());
-    assert!(!game.run_command(
-        "give @s minecraft:stone[minecraft:custom_name=\"Shiny\"] 6401"
-    ));
+    assert!(!game.run_command("give @s minecraft:stone[minecraft:custom_name=\"Shiny\"] 6401"));
     let lines = game.chat_capture.take().unwrap();
     let line = lines
         .iter()

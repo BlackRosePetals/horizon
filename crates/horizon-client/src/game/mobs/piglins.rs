@@ -104,12 +104,7 @@ impl Game<'_> {
         player: Option<u32>,
     ) {
         let previous_angry = self.piglin_previous_angry(mob);
-        let Some(from) = self
-            .mobs
-            .iter()
-            .find(|m| m.id == mob)
-            .map(|m| m.position)
-        else {
+        let Some(from) = self.mobs.iter().find(|m| m.id == mob).map(|m| m.position) else {
             return;
         };
         // The incoming target must still resolve (and, for a mob, live):
@@ -198,8 +193,7 @@ impl Game<'_> {
         // its player and nemesis branches while it stands.
         if accepted
             && let Some(at) = self.mobs.iter().position(|m| {
-                m.id == mob
-                    && matches!(m.species(), Species::Piglin | Species::PiglinBrute)
+                m.id == mob && matches!(m.species(), Species::Piglin | Species::PiglinBrute)
             })
             && let Some(who) = self.mobs[at].ai.target
         {
@@ -913,7 +907,13 @@ mod tests {
                 "changing the ANGRY_AT memory to the hoglin starts the wait"
             );
             assert_eq!(
-                game.mobs.iter().find(|m| m.id == 9001).unwrap().extra.piglin.angry_at,
+                game.mobs
+                    .iter()
+                    .find(|m| m.id == 9001)
+                    .unwrap()
+                    .extra
+                    .piglin
+                    .angry_at,
                 Some(Who::Mob(9002))
             );
             // A hoglin that cannot be hunted starts no wait in a recipient.
@@ -1034,11 +1034,19 @@ mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.mobs
-                .push(Mob::new(9001, piglin_kind.clone(), Vec3::new(0.0, 64.0, 0.0), 0.0));
+            game.mobs.push(Mob::new(
+                9001,
+                piglin_kind.clone(),
+                Vec3::new(0.0, 64.0, 0.0),
+                0.0,
+            ));
             for (id, x) in [(9002, 2.0), (9003, 5.0), (9004, 10.0)] {
-                game.mobs
-                    .push(Mob::new(id, zombie_kind.clone(), Vec3::new(x, 64.0, 0.0), 0.0));
+                game.mobs.push(Mob::new(
+                    id,
+                    zombie_kind.clone(),
+                    Vec3::new(x, 64.0, 0.0),
+                    0.0,
+                ));
             }
             {
                 let m = game.mobs.iter_mut().find(|m| m.id == 9001).unwrap();
@@ -1060,7 +1068,11 @@ mod tests {
             ])
             .unwrap();
             let recipient = game.mobs.iter().find(|m| m.id == 9001).unwrap();
-            assert_eq!(recipient.ai.target, Some(Who::Mob(9002)), "the nearer first offer stands");
+            assert_eq!(
+                recipient.ai.target,
+                Some(Who::Mob(9002)),
+                "the nearer first offer stands"
+            );
             assert_eq!(
                 recipient.extra.piglin.angry_at,
                 Some(Who::Mob(9002)),
@@ -1068,8 +1080,12 @@ mod tests {
             );
             // A dead current still in the level (9006, health 0, not yet
             // removed) resolves and stands against a farther offer.
-            game.mobs
-                .push(Mob::new(9005, piglin_kind.clone(), Vec3::new(20.0, 64.0, 0.0), 0.0));
+            game.mobs.push(Mob::new(
+                9005,
+                piglin_kind.clone(),
+                Vec3::new(20.0, 64.0, 0.0),
+                0.0,
+            ));
             let mut dead = Mob::new(9006, zombie_kind.clone(), Vec3::new(21.0, 64.0, 0.0), 0.0);
             dead.health = 0.0;
             game.mobs.push(dead);
@@ -1095,8 +1111,12 @@ mod tests {
             // A removed current (9008, nearer than the offer but gone
             // from the level) counts as no current, so the farther
             // offer takes the recipient.
-            game.mobs
-                .push(Mob::new(9007, piglin_kind.clone(), Vec3::new(30.0, 64.0, 0.0), 0.0));
+            game.mobs.push(Mob::new(
+                9007,
+                piglin_kind.clone(),
+                Vec3::new(30.0, 64.0, 0.0),
+                0.0,
+            ));
             let mut gone = Mob::new(9008, zombie_kind.clone(), Vec3::new(31.0, 64.0, 0.0), 0.0);
             gone.removed = true;
             game.mobs.push(gone);
@@ -1211,8 +1231,7 @@ mod tests {
             .unwrap();
             let recipient = game.mobs.iter().find(|m| m.id == 9001).unwrap();
             assert_eq!(
-                recipient.extra.anger,
-                123,
+                recipient.extra.anger, 123,
                 "re-offering the held player starts no new anger"
             );
             game.handle_mob_events(vec![MobEvent::PiglinAngerTarget {

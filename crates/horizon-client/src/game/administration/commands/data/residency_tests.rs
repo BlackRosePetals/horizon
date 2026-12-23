@@ -240,7 +240,11 @@ fn merging_an_ordinary_rabbit_to_evil_keeps_the_killer_goals() {
         assert!(mob.ai.targets.has("HurtByTarget"));
         assert!(mob.ai.targets.has("NearestTarget"));
         assert_eq!(base_value(mob, Attr::Armor), 8.0);
-        assert_eq!(value(mob, Attr::AttackDamage), 8.0, "base 3 plus the transient 5");
+        assert_eq!(
+            value(mob, Attr::AttackDamage),
+            8.0,
+            "base 3 plus the transient 5"
+        );
         assert!(has_transient_modifier(
             mob,
             Attr::AttackDamage,

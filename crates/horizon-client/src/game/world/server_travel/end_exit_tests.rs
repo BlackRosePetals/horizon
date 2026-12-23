@@ -27,9 +27,7 @@ fn light(game: &mut Game<'_>, around: i32) {
 
 /// A server in the Overworld with a stone floor at y 99 and one guest
 /// standing on it: the level the End's exit arrives in.
-fn server(
-    resources: &mut Option<Arc<crate::game::Resources>>,
-) -> (Game<'_>, mpsc::Receiver<Out>) {
+fn server(resources: &mut Option<Arc<crate::game::Resources>>) -> (Game<'_>, mpsc::Receiver<Out>) {
     let mut game = crate::game::native_machines::tests::server_game(resources);
     light(&mut game, 0);
     game.build_registries();
@@ -159,8 +157,7 @@ fn the_end_exit_arrives_level_at_the_bed_it_slept_in() {
     let (mut game, rx) = server(&mut resources);
     // The bed's head, as `setRespawnPosition` keeps it (a bed sets 0 pitch).
     game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.respawn_elsewhere =
-            Some(("minecraft:overworld".into(), [6, 100, 3], 0.0, 0.0, false));
+        g.respawn_elsewhere = Some(("minecraft:overworld".into(), [6, 100, 3], 0.0, 0.0, false));
         g.pitch = 90.0;
         g.yaw = 12.0;
     });
@@ -197,8 +194,7 @@ fn a_gone_bed_at_the_end_exit_sends_no_respawn_block_available() {
     let (mut game, rx) = server(&mut resources);
     // The bed is broken: the point is still remembered, its block is not there.
     game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.respawn_elsewhere =
-            Some(("minecraft:overworld".into(), [6, 100, 3], 0.0, 0.0, false));
+        g.respawn_elsewhere = Some(("minecraft:overworld".into(), [6, 100, 3], 0.0, 0.0, false));
         g.pitch = 90.0;
         g.yaw = 12.0;
     });

@@ -1,7 +1,6 @@
 //! Supervises graphics benchmark workers without giving them the player's game directory.
 use horizon_bench::autotune::{
-    Basis, Failure, Identity, Limit, Mode, Outcome, Preset, Profile, SESSION_VERSION,
-    Session,
+    Basis, Failure, Identity, Limit, Mode, Outcome, Preset, Profile, SESSION_VERSION, Session,
 };
 use horizon_bench::{Gpu, Report};
 use horizon_client::benchmark::{
@@ -9,8 +8,8 @@ use horizon_client::benchmark::{
 };
 use horizon_client::graphics::{Graphics, GraphicsApi};
 use horizon_client::graphics_ui::{
-    BenchmarkAction, BenchmarkChange, BenchmarkLimit, BenchmarkOutcome,
-    BenchmarkPreset, BenchmarkPresetView, BenchmarkReason, BenchmarkResult, BenchmarkView,
+    BenchmarkAction, BenchmarkChange, BenchmarkLimit, BenchmarkOutcome, BenchmarkPreset,
+    BenchmarkPresetView, BenchmarkReason, BenchmarkResult, BenchmarkView,
 };
 use horizon_client::settings::Settings;
 use serde::{Deserialize, Serialize};
@@ -83,7 +82,9 @@ impl Journal {
                 profile.render_distance,
             )
             .map_err(|error| {
-                log::warn!("Horizon graphics benchmark: couldn't copy the benchmark world: {error}");
+                log::warn!(
+                    "Horizon graphics benchmark: couldn't copy the benchmark world: {error}"
+                );
                 Failure::Unavailable
             })?;
         let worker = spawn_worker(&scratch.0, resources, mode.scenario())?;
@@ -91,8 +92,8 @@ impl Journal {
             Mode::Quick => Duration::from_secs(80),
             Mode::Thorough => Duration::from_secs(180),
         };
-        let result = wait_for_report(worker, deadline, &mut || {})
-            .and_then(|()| read_report(&scratch.0));
+        let result =
+            wait_for_report(worker, deadline, &mut || {}).and_then(|()| read_report(&scratch.0));
         if result.is_err() {
             log_worker_tail(&scratch.0);
         }
@@ -119,12 +120,8 @@ impl Journal {
         if staging.is_dir() {
             fs::rename(staging, &world)?;
         }
-        let worker = spawn_worker(
-            &scratch.0,
-            resources,
-            &format!("{WORLD_SCENARIO}{radius}"),
-        )
-        .map_err(|failure| io::Error::other(format!("couldn't start a worker: {failure:?}")))?;
+        let worker = spawn_worker(&scratch.0, resources, &format!("{WORLD_SCENARIO}{radius}"))
+            .map_err(|failure| io::Error::other(format!("couldn't start a worker: {failure:?}")))?;
         let progress_file = scratch.0.join(WORLD_PROGRESS_FILE);
         let waited = wait_for_report(worker, GENERATION_LIMIT, &mut || {
             if let Some(done) = fs::read_to_string(&progress_file)
@@ -140,10 +137,8 @@ impl Journal {
                 "the world generation failed: {failure:?}"
             )));
         }
-        let generation: WorldGeneration =
-            read_json(&scratch.0.join(WORLD_GENERATION_FILE))?.ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "no world generation result")
-            })?;
+        let generation: WorldGeneration = read_json(&scratch.0.join(WORLD_GENERATION_FILE))?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no world generation result"))?;
         fs::rename(&world, staging)?;
         Ok(generation)
     }
@@ -832,7 +827,8 @@ fn start(tuning: &mut Tuning, mode: Option<Mode>) {
             match std::thread::Builder::new()
                 .name("Graphics benchmark".into())
                 .spawn(move || {
-                    if let Err(error) = run(journal, plan, &resources, identity, current, &choices) {
+                    if let Err(error) = run(journal, plan, &resources, identity, current, &choices)
+                    {
                         log::warn!("Horizon graphics benchmark: couldn't save a trial: {error}");
                         let mut tuning = TUNING.get().unwrap().lock().unwrap();
                         tuning.error = true;

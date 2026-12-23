@@ -156,9 +156,7 @@ fn a_resumed_pass_keeps_the_cloud_doses_in_join_order() {
         };
         // The fox joins first and finishes its food on the dose tick, pausing the pass.
         assert!(
-            game.run_command(
-                "summon minecraft:fox 12.5 100 2.5 {UUID:[I;0,12183,9,1],Silent:1b}"
-            ),
+            game.run_command("summon minecraft:fox 12.5 100 2.5 {UUID:[I;0,12183,9,1],Silent:1b}"),
             "the fox"
         );
         summon_pig(game, 1);
@@ -189,7 +187,11 @@ fn a_resumed_pass_keeps_the_cloud_doses_in_join_order() {
         let at = fox(game);
         game.mobs[at].extra.ints[1] = 600;
         game.tick_world(true).unwrap();
-        assert_eq!(pig(game, 1), Some((100, 10, 7.0)), "the pig before the cloud");
+        assert_eq!(
+            pig(game, 1),
+            Some((100, 10, 7.0)),
+            "the pig before the cloud"
+        );
         assert_eq!(
             pig(game, 2),
             Some((99, 9, 7.0)),

@@ -1234,7 +1234,12 @@ impl Game<'_> {
     pub(super) fn remote_chunk_in_range(&self, x: i32, z: i32) -> bool {
         self.remote_chunk_in_range_body(x, z)
     }
-    pub(in crate::game) fn chunk_inside_remote_range(center: (i32, i32), distance: i32, x: i32, z: i32) -> bool {
+    pub(in crate::game) fn chunk_inside_remote_range(
+        center: (i32, i32),
+        distance: i32,
+        x: i32,
+        z: i32,
+    ) -> bool {
         Self::chunk_inside_remote_range_body(center, distance, x, z)
     }
     pub(in crate::game) fn drop_remote_chunks_out_of_range(

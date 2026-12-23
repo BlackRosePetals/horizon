@@ -291,10 +291,7 @@ impl Game<'_> {
     /// `RenderTooltipEvent.GatherComponents`): what the creative search
     /// indexes when a mod reshapes tooltips. Empty when a mod cancels
     /// the tooltip - nothing of it is searchable then.
-    pub(in crate::game) fn creative_search_tooltip_lines(
-        &self,
-        stack: &ItemStack,
-    ) -> Vec<String> {
+    pub(in crate::game) fn creative_search_tooltip_lines(&self, stack: &ItemStack) -> Vec<String> {
         let lines = self.stack_tooltip_lines(stack, false, true);
         match self.gather_tooltip_components(stack, lines, Vec::new(), (0.0, 0.0)) {
             Some(elements) => elements

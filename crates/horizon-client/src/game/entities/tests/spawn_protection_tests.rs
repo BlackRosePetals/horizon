@@ -349,8 +349,12 @@ fn a_guest_landing_inside_spawn_protection_neither_tramples_farmland_nor_breaks_
     let farm_at = [8, 200, 8];
     let egg_at = [9, 200, 8];
     let place = |game: &mut Game<'_>| {
-        game.world.set(farm_at[0], farm_at[1], farm_at[2], farmland).unwrap();
-        game.world.set(egg_at[0], egg_at[1], egg_at[2], egg).unwrap();
+        game.world
+            .set(farm_at[0], farm_at[1], farm_at[2], farmland)
+            .unwrap();
+        game.world
+            .set(egg_at[0], egg_at[1], egg_at[2], egg)
+            .unwrap();
     };
     let block = |game: &Game<'_>, at: [i32; 3]| game.world.block(at[0], at[1], at[2]);
 
@@ -359,18 +363,17 @@ fn a_guest_landing_inside_spawn_protection_neither_tramples_farmland_nor_breaks_
     // its block.
     place(&mut game);
     land_as_guest(&mut game, farm_at);
-    assert_eq!(block(&game, farm_at), farmland, "the farmland is not trampled");
+    assert_eq!(
+        block(&game, farm_at),
+        farmland,
+        "the farmland is not trampled"
+    );
     land_as_guest(&mut game, egg_at);
     assert_eq!(block(&game, egg_at), egg, "no egg breaks");
 
     // The same guest as an operator: `isUnderSpawnProtection` exempts ops,
     // so both landings take effect.
-    game.lan
-        .as_mut()
-        .unwrap()
-        .hub
-        .ops
-        .insert(GUEST_UUID, 4);
+    game.lan.as_mut().unwrap().hub.ops.insert(GUEST_UUID, 4);
     land_as_guest(&mut game, farm_at);
     assert_eq!(block(&game, farm_at), dirt, "the operator tramples");
     land_as_guest(&mut game, egg_at);
@@ -382,7 +385,11 @@ fn a_guest_landing_inside_spawn_protection_neither_tramples_farmland_nor_breaks_
     place(&mut game);
     game.level.world_spawn = Some([100, 200, 100]);
     land_as_guest(&mut game, farm_at);
-    assert_eq!(block(&game, farm_at), dirt, "outside, the farmland tramples");
+    assert_eq!(
+        block(&game, farm_at),
+        dirt,
+        "outside, the farmland tramples"
+    );
     land_as_guest(&mut game, egg_at);
     assert_ne!(block(&game, egg_at), egg, "outside, an egg breaks");
     game.level.world_spawn = Some(SPAWN);
@@ -408,5 +415,8 @@ fn a_guest_landing_inside_spawn_protection_neither_tramples_farmland_nor_breaks_
             break;
         }
     }
-    assert!(trampled, "the pig tramples farmland inside the spawn square");
+    assert!(
+        trampled,
+        "the pig tramples farmland inside the spawn square"
+    );
 }

@@ -108,10 +108,8 @@ impl Game<'_> {
             };
             let mut ordered = std::collections::HashMap::new();
             for (tag, ids) in tags {
-                let members: Vec<String> = ids
-                    .iter()
-                    .filter_map(|&id| names.name(key, id))
-                    .collect();
+                let members: Vec<String> =
+                    ids.iter().filter_map(|&id| names.name(key, id)).collect();
                 ordered.insert(tag.clone(), members);
             }
             *target = Arc::new(

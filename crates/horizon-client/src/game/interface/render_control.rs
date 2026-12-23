@@ -116,7 +116,10 @@ impl Game<'_> {
                         matches!(
                             &*stack.item,
                             "minecraft:honeycomb" | "minecraft:glow_ink_sac" | "minecraft:ink_sac"
-                        ) || self.items().get(&stack.item).is_some_and(|i| i.dye.is_some())
+                        ) || self
+                            .items()
+                            .get(&stack.item)
+                            .is_some_and(|i| i.dye.is_some())
                     }) {
                         return Err(
                             "the main hand holds a sign applicator (dye, ink sac or honeycomb); \

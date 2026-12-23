@@ -252,12 +252,7 @@ mod tests {
         }
     }
 
-    fn add_mob(
-        game: &mut super::Game<'_>,
-        id: u32,
-        kind: &str,
-        at: Vec3,
-    ) -> mod_api::EntityRef {
+    fn add_mob(game: &mut super::Game<'_>, id: u32, kind: &str, at: Vec3) -> mod_api::EntityRef {
         let kind = game.res.mob_types().get(kind).unwrap().clone();
         game.mobs.push(Mob::new(id, kind, at, 0.0));
         game.entity(id).unwrap()
@@ -334,7 +329,11 @@ mod tests {
 
                 let heard = heard.lock().unwrap().clone();
                 assert_eq!(heard.len(), 3);
-                assert!(heard.iter().all(|(entity, bolt)| *bolt != 0 && entity != bolt));
+                assert!(
+                    heard
+                        .iter()
+                        .all(|(entity, bolt)| *bolt != 0 && entity != bolt)
+                );
 
                 game.boats.push(super::super::boats::Boat::new(
                     910,
@@ -389,12 +388,11 @@ mod tests {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
             let mob = add_mob(game, 906, "minecraft:cow", Vec3::ZERO);
-            let stale = mod_api::EntityRef::new(
-                mod_api::WorldEpoch::new(mob.epoch().get() + 1),
-                mob.id(),
-            );
+            let stale =
+                mod_api::EntityRef::new(mod_api::WorldEpoch::new(mob.epoch().get() + 1), mob.id());
             assert_eq!(stale.thunder_hit(game, false), None);
-            game.armor_stands.push(ArmorStand::new(907, Vec3::ZERO, 0.0));
+            game.armor_stands
+                .push(ArmorStand::new(907, Vec3::ZERO, 0.0));
             let stand = game.entity(907).unwrap();
             assert_eq!(stand.thunder_hit(game, false), None);
         });

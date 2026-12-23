@@ -870,10 +870,9 @@ mod tests {
             vec![mod_api::ModEntry::new("cancel-break", Box::new(CancelAll))].into();
         mod_platform::testing::with_mods(mods, || {
             crate::game::native_guest_turn_tests::with_guests(|game| {
-                game.world.chunks.insert(
-                    (0, 0),
-                    Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
-                );
+                game.world
+                    .chunks
+                    .insert((0, 0), Arc::new(horizon_client::chunk::Chunk::empty(0, 0)));
                 let (tx, rx) = std::sync::mpsc::channel();
                 let mut guest = Guest::new(
                     Joined {

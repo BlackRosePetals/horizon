@@ -58,7 +58,10 @@ fn effect_give_applies_to_a_stand_and_counts_it_beside_a_mob() {
     let stand_uuid = "0000006f-0000-0000-0000-000000000001";
     // `tracker.sendFeedback(... RESPONSE_GIVE ...)`: the stand is one of the
     // two recipients a multi-target give counts.
-    let (ok, said) = run(&mut game, "effect give @e[tag=sfx] minecraft:saturation infinite");
+    let (ok, said) = run(
+        &mut game,
+        "effect give @e[tag=sfx] minecraft:saturation infinite",
+    );
     assert!(ok, "{said}");
     assert!(said.contains("2 targets"), "{said}");
     let stand = &game.armor_stands[0];
@@ -108,8 +111,7 @@ fn saved_burning_time(game: &Game<'_>) -> Option<horizon_core::nbt::Tag> {
     tag.get("attributes")
         .and_then(|attrs| match attrs {
             horizon_core::nbt::Tag::List(list) => list.iter().find(|a| {
-                horizon_client::save::text(a.get("id")).as_deref()
-                    == Some("minecraft:burning_time")
+                horizon_client::save::text(a.get("id")).as_deref() == Some("minecraft:burning_time")
             }),
             _ => None,
         })
@@ -209,9 +211,9 @@ fn saved_entry(game: &Game<'_>, attribute: &str) -> Option<horizon_core::nbt::Ta
     );
     tag.get("attributes")
         .and_then(|attrs| match attrs {
-            horizon_core::nbt::Tag::List(list) => list.iter().find(|a| {
-                horizon_client::save::text(a.get("id")).as_deref() == Some(attribute)
-            }),
+            horizon_core::nbt::Tag::List(list) => list
+                .iter()
+                .find(|a| horizon_client::save::text(a.get("id")).as_deref() == Some(attribute)),
             _ => None,
         })
         .cloned()
@@ -283,7 +285,11 @@ fn regeneration_and_instant_health_heal_a_stand_but_poison_does_not_hurt_it() {
     );
     assert!(ok, "{said}");
     game.tick_armor_stands().unwrap();
-    assert_eq!(health(&game), 10.0, "instant damage's magic hurt is refused");
+    assert_eq!(
+        health(&game),
+        10.0,
+        "instant damage's magic hurt is refused"
+    );
 }
 
 /// `LivingEntity.onEffectAdded` on a stand: its speed effect's modifier is a
@@ -324,7 +330,10 @@ fn an_effects_attribute_modifier_is_permanent_on_a_stand_until_it_goes() {
     );
     let loaded = horizon_client::entity_nbt::armor_stand_from_nbt(&tag, stand.id)
         .expect("the saved stand loads");
-    assert!(loaded.has_effect("minecraft:speed"), "the effect itself loads");
+    assert!(
+        loaded.has_effect("minecraft:speed"),
+        "the effect itself loads"
+    );
     let tag = horizon_client::entity_nbt::armor_stand_to_nbt(&loaded, [0; 4], None);
     let reloaded_entry = tag
         .get("attributes")
@@ -362,7 +371,10 @@ fn an_effects_attribute_modifier_is_permanent_on_a_stand_until_it_goes() {
     );
     assert!(ok, "{said}");
     let entry = saved_entry(&game, "minecraft:movement_speed").expect("instance made again");
-    assert_eq!(packed_modifier(&entry, "minecraft:effect.speed"), Some(speed_amount));
+    assert_eq!(
+        packed_modifier(&entry, "minecraft:effect.speed"),
+        Some(speed_amount)
+    );
     for _ in 0..25 {
         game.tick_armor_stands().unwrap();
     }
@@ -392,7 +404,10 @@ fn an_infinite_regeneration_heals_on_the_stands_tick_count() {
     for _ in 0..48 {
         game.tick_armor_stands().unwrap();
     }
-    assert_eq!(game.armor_stands[0].age, 48, "the stand ticked effect or not");
+    assert_eq!(
+        game.armor_stands[0].age, 48,
+        "the stand ticked effect or not"
+    );
     let stand_uuid = "0000006f-0000-0000-0000-000000000001";
     let (ok, said) = run(
         &mut game,
@@ -400,7 +415,10 @@ fn an_infinite_regeneration_heals_on_the_stands_tick_count() {
     );
     assert!(ok, "{said}");
     game.tick_armor_stands().unwrap();
-    assert_eq!(game.armor_stands[0].health, 5.0, "tick count 49: no heal yet");
+    assert_eq!(
+        game.armor_stands[0].health, 5.0,
+        "tick count 49: no heal yet"
+    );
     game.tick_armor_stands().unwrap();
     assert_eq!(game.armor_stands[0].health, 6.0, "tick count 50: healed");
 }
@@ -420,7 +438,10 @@ fn an_absorption_is_topped_up_only_when_given() {
         &format!("effect give {stand_uuid} minecraft:absorption infinite"),
     );
     assert!(ok, "{said}");
-    assert_eq!(game.armor_stands[0].absorption_amount, 4.0, "topped up at the give");
+    assert_eq!(
+        game.armor_stands[0].absorption_amount, 4.0,
+        "topped up at the give"
+    );
     // As if partly consumed (a load or merge lowered it).
     game.armor_stands[0].absorption_amount = 1.0;
     for _ in 0..5 {
@@ -461,19 +482,21 @@ fn an_absorption_is_topped_up_only_when_given() {
 #[ignore = "daily"]
 fn a_mod_effects_modifier_leaves_a_stand_with_the_effect() {
     if horizon_client::brewing::effect("testfx:slow_bind").is_none() {
-        horizon_client::brewing::register_mod_effects_full([horizon_client::brewing::ModEffectRegistration {
-            owner: Some("testfx".to_owned()),
-            id: "testfx:slow_bind".to_owned(),
-            color: 2,
-            category: horizon_client::brewing::Category::Harmful,
-            sort_order: None,
-            attribute_modifiers: vec![horizon_client::brewing::ModEffectModifier {
-                attribute: "minecraft:movement_speed".to_owned(),
-                id: "testfx:effect.slow_bind".to_owned(),
-                amount: -0.2,
-                operation: "add_multiplied_total".to_owned(),
-            }],
-        }]);
+        horizon_client::brewing::register_mod_effects_full([
+            horizon_client::brewing::ModEffectRegistration {
+                owner: Some("testfx".to_owned()),
+                id: "testfx:slow_bind".to_owned(),
+                color: 2,
+                category: horizon_client::brewing::Category::Harmful,
+                sort_order: None,
+                attribute_modifiers: vec![horizon_client::brewing::ModEffectModifier {
+                    attribute: "minecraft:movement_speed".to_owned(),
+                    id: "testfx:effect.slow_bind".to_owned(),
+                    amount: -0.2,
+                    operation: "add_multiplied_total".to_owned(),
+                }],
+            },
+        ]);
     }
     let mut resources = None;
     let mut game = game(&mut resources);
@@ -509,7 +532,10 @@ fn a_mod_effects_modifier_leaves_a_stand_with_the_effect() {
     for _ in 0..25 {
         game.tick_armor_stands().unwrap();
     }
-    assert!(!game.armor_stands[0].has_effect("testfx:slow_bind"), "spent");
+    assert!(
+        !game.armor_stands[0].has_effect("testfx:slow_bind"),
+        "spent"
+    );
     let entry = saved_entry(&game, "minecraft:movement_speed").expect("instance stays");
     assert_eq!(
         packed_modifier(&entry, "testfx:effect.slow_bind"),

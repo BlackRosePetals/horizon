@@ -137,9 +137,9 @@ fn a_spear_jab_follows_its_stack_attack_range() {
     let mut removed = ItemStack::new("minecraft:wooden_spear", 1);
     removed.data_mut().set_other(
         "!minecraft:attack_range",
-        Some(horizon_client::scoreboard::json_to_tag(
-            &serde_json::json!({}),
-        )),
+        Some(horizon_client::scoreboard::json_to_tag(&serde_json::json!(
+            {}
+        ))),
     );
     jab(&mut game, removed, near_plain);
     assert_eq!(

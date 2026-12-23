@@ -312,7 +312,9 @@ impl Game<'_> {
         w.lan = Some(shell);
         w.bind_lan_residents();
         self.lend_server_trips(&mut w, &conns);
-        for (_, parcel) in self.take_arrivals_by(|d, c| (d == dim && layout.of_chunk(c).is_some()).then_some(())) {
+        for (_, parcel) in
+            self.take_arrivals_by(|d, c| (d == dim && layout.of_chunk(c).is_some()).then_some(()))
+        {
             w.give_arrivals(parcel);
         }
         self.lan = Some(host);

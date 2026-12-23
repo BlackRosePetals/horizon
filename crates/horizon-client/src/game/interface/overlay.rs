@@ -240,12 +240,16 @@ impl Canvas for OverlayCanvas<'_, '_> {
     }
 
     fn background(&mut self) {
-        self.game
-            .draw_screen_phase(self.batch, horizon_client::screen_draw::RenderPhase::Background);
+        self.game.draw_screen_phase(
+            self.batch,
+            horizon_client::screen_draw::RenderPhase::Background,
+        );
     }
 
     fn foreground(&mut self) {
-        self.game
-            .draw_screen_phase(self.batch, horizon_client::screen_draw::RenderPhase::Foreground);
+        self.game.draw_screen_phase(
+            self.batch,
+            horizon_client::screen_draw::RenderPhase::Foreground,
+        );
     }
 }

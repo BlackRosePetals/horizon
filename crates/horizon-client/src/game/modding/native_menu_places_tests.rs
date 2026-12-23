@@ -1,9 +1,9 @@
 #![cfg(test)]
 use super::Game;
+use super::native_menu_places::tests::{BOX_SIZE, backpack_menu, held_slot, with_base_game};
 use super::native_menu_places::{
     diff_input_changes, place_matches_backing, unwrap_item_place_root,
 };
-use super::native_menu_places::tests::{BOX_SIZE, backpack_menu, held_slot, with_base_game};
 use mod_api::__private::game::Fields;
 use mod_api::{
     Hand, HostTransaction, ItemPlace, ItemResource, MenuSlotChange, MenuSlotPlace, MenuSlotStorage,
@@ -388,7 +388,11 @@ fn menu_slot_changed_rolls_back_click_on_invalid_write() {
             assert_eq!(held_slot(0).insert(host, tx, &resource, 1), 1);
             Ok(())
         });
-        assert_eq!(held_slot(0).amount(host), 0, "bad output undoes backing write");
+        assert_eq!(
+            held_slot(0).amount(host),
+            0,
+            "bad output undoes backing write"
+        );
     });
 }
 
@@ -399,8 +403,8 @@ fn content_declared_result_slot_reports_zero_holds() {
         let window = backpack_menu(game);
         // Declare slot 2 a result in the menu's content type, as a mod menu type does,
         // before backing plain (non-Result) places over it.
-        let kind: &'static horizon_client::containers::ModMenuType = Box::leak(Box::new(
-            horizon_client::containers::ModMenuType {
+        let kind: &'static horizon_client::containers::ModMenuType =
+            Box::leak(Box::new(horizon_client::containers::ModMenuType {
                 id: "processing_fixture:menu",
                 slots: 27,
                 data_slots: 0,
@@ -409,8 +413,7 @@ fn content_declared_result_slot_reports_zero_holds() {
                 crafting: None,
                 links: None,
                 player_equipment: false,
-            },
-        ));
+            }));
         let guests = &mut game.lan.as_mut().unwrap().hub.guests;
         let index = guests.connection_index(1).unwrap();
         guests.update(index, |g| {

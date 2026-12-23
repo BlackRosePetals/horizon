@@ -14,8 +14,5 @@ pub trait Hooks {
         fabric = ["ClientReceiveMessageEvents.ALLOW_GAME", "ClientReceiveMessageEvents.MODIFY_GAME"],
         cancellable = true
     )]
-    fn client_chat_receive_overlay(
-        message: &mut Text,
-        cancel: &mut bool,
-    );
+    fn client_chat_receive_overlay(message: &mut Text, cancel: &mut bool);
 }

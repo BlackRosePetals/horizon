@@ -52,9 +52,7 @@ impl ModEntry {
 pub(crate) fn client_hook_name(subscribed: &[Option<HookId>]) -> Option<&'static str> {
     generated::CLIENT_HOOKS
         .iter()
-        .find(|(id, _)| {
-            crate::parts::heard(subscribed).any(|s| s as usize == *id as usize)
-        })
+        .find(|(id, _)| crate::parts::heard(subscribed).any(|s| s as usize == *id as usize))
         .map(|(_, name)| *name)
 }
 
@@ -82,11 +80,9 @@ impl Installed {
         let subscriptions = mods.iter().enumerate().flat_map(|(index, entry)| {
             let listeners = entry.hooks.listeners();
             crate::parts::heard(entry.hooks.subscribed()).map(move |hook| {
-                let listener = listeners.iter().find(|listener| {
-                    listener
-                        .hook
-                        .is_some_and(|id| id as usize == hook as usize)
-                });
+                let listener = listeners
+                    .iter()
+                    .find(|listener| listener.hook.is_some_and(|id| id as usize == hook as usize));
                 horizon_mod_runtime::subscribers::Subscription {
                     index,
                     hook: hook as usize,
@@ -219,7 +215,11 @@ fn patched_hooks<'a>(hooks: &[&str], targets: impl Iterator<Item = &'a str>) -> 
         let name = parts.next().unwrap_or_default();
         let ty = parts.next().unwrap_or_default();
         // `Game<'_>` and `Game` are one type; a `<Type as Trait>` segment keeps its trait apart.
-        let ty = if ty.starts_with('<') { ty } else { ty.split('<').next().unwrap_or_default() };
+        let ty = if ty.starts_with('<') {
+            ty
+        } else {
+            ty.split('<').next().unwrap_or_default()
+        };
         format!("{ty}::{name}")
     }
     let targets: std::collections::HashSet<String> = targets.map(tail).collect();
@@ -233,7 +233,11 @@ fn patched_hooks<'a>(hooks: &[&str], targets: impl Iterator<Item = &'a str>) -> 
 /// Each call adds to what earlier calls recorded.
 pub(crate) fn note_patched<'a>(targets: impl Iterator<Item = &'a str>) {
     use std::sync::atomic::{AtomicBool, Ordering};
-    let fresh = || (0..generated::HOOK_COUNT).map(|_| AtomicBool::new(false)).collect();
+    let fresh = || {
+        (0..generated::HOOK_COUNT)
+            .map(|_| AtomicBool::new(false))
+            .collect()
+    };
     #[cfg(any(test, feature = "testing"))]
     let flags = TEST_PATCHED.get().unwrap_or_else(|| {
         let flags: &'static [AtomicBool] = Box::leak(fresh());
@@ -242,7 +246,10 @@ pub(crate) fn note_patched<'a>(targets: impl Iterator<Item = &'a str>) {
     });
     #[cfg(not(any(test, feature = "testing")))]
     let flags = PATCHED.get_or_init(fresh);
-    for (hook, hit) in patched_hooks(&generated::HOOK_TARGETS, targets).iter().enumerate() {
+    for (hook, hit) in patched_hooks(&generated::HOOK_TARGETS, targets)
+        .iter()
+        .enumerate()
+    {
         if *hit {
             flags[hook].store(true, Ordering::Relaxed);
             #[cfg(not(any(test, feature = "testing")))]

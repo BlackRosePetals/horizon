@@ -3,10 +3,7 @@ fn screen(book: &crate::RecipeBookTypeKey) -> crate::Screen {
     crate::Screen {
         width: 176.0,
         height: 166.0,
-        slots: vec![
-            Some([8.0, 8.0]);
-            3
-        ],
+        slots: vec![Some([8.0, 8.0]); 3],
         recipe_book: Some(book.clone()),
         ..Default::default()
     }

@@ -130,9 +130,8 @@ fn tooltip_box_without_a_style_draws_the_default_sprites_unless_colours_changed(
             .sprites
             .insert(format!("gui/sprites/tooltip/{part}"), rect);
     }
-    let within = |r: &Rect, uv: [f32; 2]| {
-        (r.u0..=r.u1).contains(&uv[0]) && (r.v0..=r.v1).contains(&uv[1])
-    };
+    let within =
+        |r: &Rect, uv: [f32; 2]| (r.u0..=r.u1).contains(&uv[0]) && (r.v0..=r.v1).contains(&uv[1]);
     let in_sprite = |uv| rects.iter().any(|r| within(r, uv));
     let draw = |background: u32, style: Option<&Identifier>| {
         let mut batch = HudBatch::scratch([320, 240]);

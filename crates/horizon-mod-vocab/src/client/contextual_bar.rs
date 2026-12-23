@@ -59,7 +59,10 @@ mod tests {
     #[test]
     fn next_respects_experience_pin() {
         // Survival with waypoints, not jumpable, not recent, pinned -> Experience.
-        assert_eq!(B::next(true, false, false, true, false, true), B::Experience);
+        assert_eq!(
+            B::next(true, false, false, true, false, true),
+            B::Experience
+        );
         // Without the pin, locator wins.
         assert_eq!(B::next(true, false, false, true, false, false), B::Locator);
         // Suppressed on a jumpable mount (idle or charging).

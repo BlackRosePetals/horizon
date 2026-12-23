@@ -21,10 +21,9 @@ impl Game<'_> {
                     // comes from the dynamic registry, or the tag loses it
                     // and every positional list built from the tag shifts
                     // (#21924).
-                    let members = members.iter().filter_map(|&id| {
-                        ids.name(id)
-                            .or_else(|| registries.name(registry, id))
-                    });
+                    let members = members
+                        .iter()
+                        .filter_map(|&id| ids.name(id).or_else(|| registries.name(registry, id)));
                     (name.clone(), members.map(str::to_owned).collect())
                 });
             Some(tags.collect())
@@ -220,10 +219,9 @@ mod tests {
         let mut game = client(&mut resources);
         let builtin = game.remote.as_ref().unwrap().builtin.clone();
         let base = builtin.get("minecraft:item").unwrap().names.len() as i32;
-        let mut entries: Vec<(String, Option<horizon_core::nbt::Tag>)> =
-            (0..base as usize)
-                .map(|_| ("minecraft:air".to_string(), None))
-                .collect();
+        let mut entries: Vec<(String, Option<horizon_core::nbt::Tag>)> = (0..base as usize)
+            .map(|_| ("minecraft:air".to_string(), None))
+            .collect();
         entries.push(("custom:thing".to_string(), None));
         let mut registries = std::collections::HashMap::new();
         registries.insert("minecraft:item".to_string(), entries);

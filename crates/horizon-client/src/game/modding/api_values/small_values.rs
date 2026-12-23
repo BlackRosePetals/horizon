@@ -41,7 +41,11 @@ mod recipe_tests {
         assert!(parse(&items, r##""#test:missing""##).unwrap().is_none());
         assert!(parse(&items, r##""#test:empty""##).unwrap().is_none());
         assert!(parse(&items, r#"[]"#).unwrap().is_none());
-        assert!(parse(&items, r#"{"type":"mymod:custom"}"#).unwrap().is_none());
+        assert!(
+            parse(&items, r#"{"type":"mymod:custom"}"#)
+                .unwrap()
+                .is_none()
+        );
 
         let bare = parse(&items, r#""water""#).unwrap().unwrap();
         assert_eq!(bare.fluids(), [key("minecraft:water")]);
@@ -69,7 +73,10 @@ mod recipe_tests {
             .into(),
         );
         let after = parse(&items, r##""#test:coolant""##).unwrap().unwrap();
-        assert_eq!(after.fluids(), [key("minecraft:lava"), key("minecraft:water")]);
+        assert_eq!(
+            after.fluids(),
+            [key("minecraft:lava"), key("minecraft:water")]
+        );
         assert!(after.test(&stack("minecraft:lava")));
     }
 

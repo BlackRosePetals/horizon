@@ -317,11 +317,10 @@ impl adv::World for View<'_, '_> {
     fn entity_view(&self, who: Who) -> Option<EntityView> {
         use super::commands::Target;
         match who {
-            Who::Player => self
-                .0
-                .player
-                .as_ref()
-                .map(|_| self.0.entity_view_asking(Target::Player, adv::FactsAsked::ALL)),
+            Who::Player => self.0.player.as_ref().map(|_| {
+                self.0
+                    .entity_view_asking(Target::Player, adv::FactsAsked::ALL)
+            }),
             Who::Mob(id) => self
                 .0
                 .mobs
@@ -723,9 +722,9 @@ impl Game<'_> {
         if !self.adv.tree.list.is_empty() {
             return self.adv.tree.clone();
         }
-        self.adv.pending_tree.wait(|| {
-            Tree::shared(&self.options.resources.join("data"), &self.pack_files())
-        })
+        self.adv
+            .pending_tree
+            .wait(|| Tree::shared(&self.options.resources.join("data"), &self.pack_files()))
     }
     /// The advancement tree, loaded once.
     pub(super) fn advancement_tree(&mut self) -> Arc<Tree> {
@@ -1088,10 +1087,17 @@ impl Game<'_> {
             return EntityView::default();
         };
         let mut eq: [Option<ItemView>; 7] = Default::default();
-        eq[0] = self.held().map(|s| item_view(s, &self.items().component_defaults));
-        eq[1] = self.offhand.as_ref().map(|s| item_view(s, &self.items().component_defaults));
+        eq[0] = self
+            .held()
+            .map(|s| item_view(s, &self.items().component_defaults));
+        eq[1] = self
+            .offhand
+            .as_ref()
+            .map(|s| item_view(s, &self.items().component_defaults));
         for (i, a) in self.armor.iter().enumerate() {
-            eq[2 + i] = a.as_ref().map(|s| item_view(s, &self.items().component_defaults));
+            eq[2 + i] = a
+                .as_ref()
+                .map(|s| item_view(s, &self.items().component_defaults));
         }
         let vehicle = self.riding.and_then(|id| {
             self.mobs
@@ -1327,7 +1333,10 @@ impl Game<'_> {
             finalize::FEET,
             m.extra.slot_id(horizon_items::equipment::FEET),
         );
-        equipment[6] = m.extra.body_stack().map(|s| item_view(s, &self.items().component_defaults));
+        equipment[6] = m
+            .extra
+            .body_stack()
+            .map(|s| item_view(s, &self.items().component_defaults));
         // Only the new snapshot is adopted; the existing view fields stay as
         // constructed above. Body and other view consumers stay unprojected.
         for (view, slot) in equipment[..6].iter_mut().zip([
@@ -3104,7 +3113,9 @@ impl Game<'_> {
             return;
         };
         let me = self.player_entity_for("minecraft:bee_nest_destroyed");
-        let tool = tool.map(|s| item_view(s, &self.items().component_defaults)).unwrap_or_default();
+        let tool = tool
+            .map(|s| item_view(s, &self.items().component_defaults))
+            .unwrap_or_default();
         self.trigger("minecraft:bee_nest_destroyed", move |c, w| {
             let pctx = adv::Entities {
                 this: Some(&me),
@@ -3638,12 +3649,7 @@ impl Game<'_> {
             let obtained: BTreeMap<String, String> = criteria
                 .into_iter()
                 .filter_map(|(name, at)| {
-                    at.map(|millis| {
-                        (
-                            name,
-                            adv::date_text(millis.div_euclid(1000)),
-                        )
-                    })
+                    at.map(|millis| (name, adv::date_text(millis.div_euclid(1000))))
                 })
                 .collect();
             self.adv.progress.criteria.insert(id, obtained);
@@ -5124,7 +5130,10 @@ mod item_predicate_tests {
             let pred = json!({"items": "minecraft:iron_sword", "components": components});
             assert_eq!(adv::item(&pred, &plain, &Nowhere), want, "{components}");
         }
-        let patched = stack("minecraft:iron_sword", &[("minecraft:max_damage", json!(300))]);
+        let patched = stack(
+            "minecraft:iron_sword",
+            &[("minecraft:max_damage", json!(300))],
+        );
         let patched = item_view(&patched, &defaults);
         assert!(!adv::item(
             &json!({"components": {"minecraft:max_damage": 250}}),

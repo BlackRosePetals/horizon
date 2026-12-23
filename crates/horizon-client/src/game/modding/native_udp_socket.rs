@@ -143,8 +143,7 @@ mod tests {
         let b = StdUdpSocket::bind().unwrap();
         assert!(!a.local_addr().is_empty());
         let b_port = port_of(&b.local_addr());
-        a.send_to(&format!("127.0.0.1:{b_port}"), b"ping")
-            .unwrap();
+        a.send_to(&format!("127.0.0.1:{b_port}"), b"ping").unwrap();
         let got = wait_poll(&b);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].bytes, b"ping");

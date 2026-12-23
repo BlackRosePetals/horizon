@@ -464,14 +464,13 @@ fn assert_engineer_acquisition(game: &mut Game<'_>) {
         .set(1, 64, 0, registry.default_state("test:assembler").unwrap())
         .unwrap();
     let save_tables = horizon_client::save::SaveTables::new(&game.pack.assets);
-    let poi =
-        horizon_client::save::encode_poi(
-            &game.world.chunks[&(0, 0)],
-            &save_tables,
-            Some(&table),
-            None,
-        )
-        .unwrap();
+    let poi = horizon_client::save::encode_poi(
+        &game.world.chunks[&(0, 0)],
+        &save_tables,
+        Some(&table),
+        None,
+    )
+    .unwrap();
     let records = poi
         .tag
         .get("Sections")
@@ -909,7 +908,11 @@ fn villager_work_restock_rolls_offers_and_catches_up_demand_for_a_never_traded_v
             let id = game.load_mob(raw, None).unwrap();
             let index = game.mobs.iter().position(|mob| mob.id == id).unwrap();
             assert!(
-                game.mobs[index].extra.trade.as_ref().is_none_or(|t| t.unset),
+                game.mobs[index]
+                    .extra
+                    .trade
+                    .as_ref()
+                    .is_none_or(|t| t.unset),
                 "never traded: no offers rolled yet"
             );
             game.world.game_time = 20000;
@@ -1011,15 +1014,14 @@ fn villager_restock_dispatch_rolls_offers_only_when_should_restock_asks_for_them
             // counters untouched, only the check day stamped.
             let id = load(game);
             let index = game.mobs.iter().position(|m| m.id == id).unwrap();
-            game.mobs[index].extra.trade =
-                Some(Box::new(horizon_client::merchant::Trader {
-                    xp: 20,
-                    unset: true,
-                    last_restock: 26000,
-                    restocks_today: 2,
-                    check_day: 0,
-                    ..Default::default()
-                }));
+            game.mobs[index].extra.trade = Some(Box::new(horizon_client::merchant::Trader {
+                xp: 20,
+                unset: true,
+                last_restock: 26000,
+                restocks_today: 2,
+                check_day: 0,
+                ..Default::default()
+            }));
             game.world.game_time = 26000;
             game.world.day_time = 26000;
             dispatch(game, id);

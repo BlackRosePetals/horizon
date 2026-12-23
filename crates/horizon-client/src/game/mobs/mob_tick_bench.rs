@@ -175,8 +175,7 @@ fn placements(game: &Game<'_>, seed: i64, mobs: usize) -> Result<Vec<Placement>,
                     let mut x = rng.place(-56, 113);
                     let z = rng.place(-56, 113);
                     // Keep land mobs out of the pond.
-                    if x >= f64::from(POND.0) && x <= f64::from(POND.1) && z >= f64::from(POND.2)
-                    {
+                    if x >= f64::from(POND.0) && x <= f64::from(POND.1) && z >= f64::from(POND.2) {
                         x -= 80.0;
                     }
                     Vec3::new(x, 64.0, z)
@@ -359,7 +358,9 @@ fn median(values: &mut [f64]) -> f64 {
 fn phase_stats(samples: &[f64]) -> Value {
     let mut sorted = samples.to_vec();
     let med = median(&mut sorted);
-    let p90 = sorted[((sorted.len() * 9).div_ceil(10)).saturating_sub(1).min(sorted.len() - 1)];
+    let p90 = sorted[((sorted.len() * 9).div_ceil(10))
+        .saturating_sub(1)
+        .min(sorted.len() - 1)];
     json!({
         "median_ns_per_tick": med,
         "min_ns_per_tick": sorted.first().copied().unwrap_or(0.0),
@@ -433,12 +434,14 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
     )
     .map_err(|e| format!("Game::new: {e:?}"))?;
     game.reset_entity_residency();
-    game.native_lifecycle.begin_open(Authority::IntegratedServer);
+    game.native_lifecycle
+        .begin_open(Authority::IntegratedServer);
     super::api_values::resolve_block_definitions(game.pack.assets.registry)
         .map_err(|e| format!("block definitions: {e}"))?;
     mod_api::__private::resolve_items(game.items().registry_order.iter().map(|id| &**id))
         .map_err(|errors| format!("fixture item keys refused: {errors:?}"))?;
-    game.resolve_parts().map_err(|e| format!("resolve_parts: {e}"))?;
+    game.resolve_parts()
+        .map_err(|e| format!("resolve_parts: {e}"))?;
     game.save = Arc::new(horizon_client::save::SaveDir::new(
         config.work_dir.clone(),
         horizon_client::save::LevelShape::OVERWORLD,
@@ -475,7 +478,10 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
             bench_tick(&mut game)?;
             if trace && (tick + 1) % 10 == 0 {
                 let (hash, entities) = state_digest(&game);
-                eprintln!("repeat {repeat} tick {}: entities={entities} hash={hash}", tick + 1);
+                eprintln!(
+                    "repeat {repeat} tick {}: entities={entities} hash={hash}",
+                    tick + 1
+                );
             }
             for span in horizon_client::spans::take_raw() {
                 *phase_ns.entry(span.name).or_default() += f64::from(span.ms) * 1e6;
@@ -485,7 +491,8 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
         let (hash, entities) = state_digest(&game);
         match &expected {
             None => expected = Some((hash.clone(), entities)),
-            Some((want_hash, want_entities)) if *want_hash == hash && *want_entities == entities => {}
+            Some((want_hash, want_entities))
+                if *want_hash == hash && *want_entities == entities => {}
             Some(_) => deterministic = false,
         }
         repeat_rows.push(json!({

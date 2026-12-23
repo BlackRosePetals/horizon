@@ -9,7 +9,7 @@ use crate::game::native_entity_refs::tests::with_game;
 use horizon_client::chunk::Chunk;
 use mod_api::{
     AttachmentType, EntityJoinLevelEvent, EntityPart, EntityRef, EntitySpawn, Flow,
-    GeneralEntityCategory, GeneralEntityTickEvent, GeneralSavePolicy, Hooks, Holder, LevelRef,
+    GeneralEntityCategory, GeneralEntityTickEvent, GeneralSavePolicy, Holder, Hooks, LevelRef,
     Registrar, ServerHost, SpawnBody, SpawnReason, WorldEpoch,
 };
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -181,7 +181,10 @@ fn a_spawned_general_entity_joins_and_ticks_with_its_motion() {
         assert_eq!(game.entity_rotation(hull), Some([135.0, 90.0]));
         tick(game);
         tick(game);
-        assert_eq!(*heard.ticks.lock().unwrap(), [(hull.id(), 0), (hull.id(), 0)]);
+        assert_eq!(
+            *heard.ticks.lock().unwrap(),
+            [(hull.id(), 0), (hull.id(), 0)]
+        );
         // A second spawn is its own entity, at rest.
         let other = game
             .level_spawn_entity(level, "mymod:hull", [1.5, 64.0, 0.5], &general())
@@ -298,7 +301,14 @@ fn a_living_spawn_makes_a_mob_with_its_motion() {
         );
         assert_eq!(game.mobs.len(), 1);
         assert!(game.resident_entities.general.rows.is_empty());
-        assert!(heard.joins.lock().unwrap().iter().all(|join| join.0 == cow.id()));
+        assert!(
+            heard
+                .joins
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|join| join.0 == cow.id())
+        );
     });
 }
 
@@ -337,7 +347,13 @@ fn an_entity_spawn_refuses_wrong_kinds_and_bad_input() {
             ("mob", level, "minecraft:cow", at, &g),
             ("nan", level, "mymod:hull", [f64::NAN, 64.0, 0.5], &g),
             ("bounds", level, "mymod:hull", [0.5, 20_000_000.0, 0.5], &g),
-            ("bounds", level, "mymod:hull", [f64::from(i32::MAX), 64.0, 0.5], &g),
+            (
+                "bounds",
+                level,
+                "mymod:hull",
+                [f64::from(i32::MAX), 64.0, 0.5],
+                &g,
+            ),
             ("unloaded", level, "mymod:hull", [1000.5, 64.0, 0.5], &g),
             ("stale", stale, "mymod:hull", at, &g),
             ("owner", level, "mymod:hull", at, &owned),
@@ -350,7 +366,11 @@ fn an_entity_spawn_refuses_wrong_kinds_and_bad_input() {
         ];
         let next = game.next_entity;
         for (why, level, kind, pos, spawn) in refused {
-            assert_eq!(game.level_spawn_entity(level, kind, pos, spawn), None, "{why}");
+            assert_eq!(
+                game.level_spawn_entity(level, kind, pos, spawn),
+                None,
+                "{why}"
+            );
         }
         assert!(game.resident_entities.general.rows.is_empty());
         assert_eq!(game.mobs.len(), 0);

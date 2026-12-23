@@ -103,10 +103,13 @@ impl Game<'_> {
                 |sprite| {
                     // A missing-texture layer is not a loaded sprite: the look's PNG (or a
                     // capacity drop) leaves the name in both maps, with the checkerboard.
-                    let found = layers.get(sprite).map(|layer| (sprite, *layer)).or_else(|| {
-                        let stripped = sprite.strip_prefix("minecraft:")?;
-                        layers.get(stripped).map(|layer| (stripped, *layer))
-                    });
+                    let found = layers
+                        .get(sprite)
+                        .map(|layer| (sprite, *layer))
+                        .or_else(|| {
+                            let stripped = sprite.strip_prefix("minecraft:")?;
+                            layers.get(stripped).map(|layer| (stripped, *layer))
+                        });
                     found
                         .filter(|(name, _)| !missing.contains(*name))
                         .map(|(_, layer)| layer)
@@ -532,13 +535,8 @@ mod tests {
             "test:flowing_oil",
             |sprite| (sprite == "test:block/oil_still").then_some(5),
             |id| {
-                (id == "test:oil").then(|| {
-                    look(
-                        "test:oil",
-                        Some("test:block/oil_still"),
-                        Some(0xFF11_2233),
-                    )
-                })
+                (id == "test:oil")
+                    .then(|| look("test:oil", Some("test:block/oil_still"), Some(0xFF11_2233)))
             },
             || 4,
         )
@@ -555,9 +553,11 @@ mod tests {
         assert_eq!(result, Ok(()));
         assert_eq!(vertices.len(), 6 * 4);
         // Sky 12 kept, block light 3 raised to 4; ARGB 0xFF112233 -> ABGR 0xFF332211.
-        assert!(vertices.iter().all(|v| v.glint_uv == [5.0, 0.0]
-            && v.color == 0xFF33_2211
-            && v.light == 0x40C0));
+        assert!(
+            vertices
+                .iter()
+                .all(|v| v.glint_uv == [5.0, 0.0] && v.color == 0xFF33_2211 && v.light == 0x40C0)
+        );
 
         // Vanilla's flowing forms draw their still sprite like their sources.
         for (fluid, light) in [
@@ -572,7 +572,9 @@ mod tests {
             assert_eq!(result, Ok(()), "{fluid}");
             assert_eq!(vertices.len(), 6 * 4, "{fluid}");
             assert!(
-                vertices.iter().all(|v| v.glint_uv == [7.0, 0.0] && v.light == light),
+                vertices
+                    .iter()
+                    .all(|v| v.glint_uv == [7.0, 0.0] && v.light == light),
                 "{fluid}"
             );
         }

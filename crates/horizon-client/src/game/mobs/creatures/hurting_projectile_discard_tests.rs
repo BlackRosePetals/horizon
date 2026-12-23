@@ -21,7 +21,10 @@ fn a_fireball_in_a_gone_chunk_is_discarded_not_frozen() {
         game.world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.spawn_mob_projectile(fireball(Vec3::new(0.5, 64.0, 0.5), Vec3::new(0.1, 0.0, 0.0)));
+        game.spawn_mob_projectile(fireball(
+            Vec3::new(0.5, 64.0, 0.5),
+            Vec3::new(0.1, 0.0, 0.0),
+        ));
         let loaded_id = game.creatures.projectiles.last().unwrap().id;
         game.spawn_mob_projectile(fireball(
             Vec3::new(1000.5, 64.0, 1000.5),
@@ -32,7 +35,13 @@ fn a_fireball_in_a_gone_chunk_is_discarded_not_frozen() {
         game.tick_projectiles_now().unwrap();
 
         let ids: Vec<u32> = game.creatures.projectiles.iter().map(|p| p.id).collect();
-        assert!(ids.contains(&loaded_id), "the loaded fireball ticked on: {ids:?}");
-        assert!(!ids.contains(&gone_id), "the chunkless fireball was discarded: {ids:?}");
+        assert!(
+            ids.contains(&loaded_id),
+            "the loaded fireball ticked on: {ids:?}"
+        );
+        assert!(
+            !ids.contains(&gone_id),
+            "the chunkless fireball was discarded: {ids:?}"
+        );
     });
 }

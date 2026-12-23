@@ -1,8 +1,8 @@
 //! Source as mods published for 26.3 wrote it. A change that stops it compiling stops those
 //! mods: give what is new a name of its own.
 use crate::parts::capabilities::tests::{Marked, ordered_world};
-use crate::parts::*;
 use crate::parts::tests::here;
+use crate::parts::*;
 use crate::{
     BlockProperties, DimensionSettings, ENERGY, ITEMS, ModContainer, ModEnergyBuffer, ModEntry,
     RegistrationContext, Screen,
@@ -227,7 +227,11 @@ fn a_part_with_both_forms_of_a_hook_is_asked_once() {
     crate::__private::part_tests::install_parts_fixture(&mods).unwrap();
     let requires = mod_vocab::__private::client_requirement;
     assert_eq!(requires("both"), None);
-    assert!(requires("old").unwrap().ends_with("the client hook use_animation"));
+    assert!(
+        requires("old")
+            .unwrap()
+            .ends_with("the client hook use_animation")
+    );
     mod_vocab::__private::resolve_items(["old:cup", "old:mug"]).unwrap();
     mark_game_thread();
     let ask = |item: &str| {

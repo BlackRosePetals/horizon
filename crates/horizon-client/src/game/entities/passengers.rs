@@ -365,11 +365,7 @@ impl Game<'_> {
         // there is nothing to freeze. Skip both maps entirely. Callers
         // probing the set with non-mob or off-level parent ids from saved
         // passenger trees never matched those either way.
-        let mounted = self
-            .mobs
-            .iter()
-            .filter(|m| m.extra.mount.is_some())
-            .count();
+        let mounted = self.mobs.iter().filter(|m| m.extra.mount.is_some()).count();
         if mounted == 0 {
             return Default::default();
         }
@@ -1190,8 +1186,12 @@ mod lazy_passenger_tests {
             game.mobs.push(pig(game, 302, lazy_at, None));
             // Carriers in lazy chunks alone freeze nobody: only a mounted
             // mob's chain is ever consulted.
-            game.boats
-                .push(super::super::boats::Boat::new(311, "oak".into(), lazy_at, 0.0));
+            game.boats.push(super::super::boats::Boat::new(
+                311,
+                "oak".into(),
+                lazy_at,
+                0.0,
+            ));
             game.carts.push(super::super::minecarts::Minecart::new(
                 312,
                 super::super::minecarts::CartKind::Rideable,
@@ -1210,13 +1210,21 @@ mod lazy_passenger_tests {
             let ticking = Vec3::new(8.5, 64.0, 8.5);
             let lazy_at = Vec3::new(136.5, 64.0, 8.5);
             // Mob riding a mob riding a boat in a lazy chunk: both freeze.
-            game.boats
-                .push(super::super::boats::Boat::new(201, "oak".into(), lazy_at, 0.0));
+            game.boats.push(super::super::boats::Boat::new(
+                201,
+                "oak".into(),
+                lazy_at,
+                0.0,
+            ));
             game.mobs.push(pig(game, 202, ticking, Some(201)));
             game.mobs.push(pig(game, 203, ticking, Some(202)));
             // The same chain rooted on a ticking boat: neither freezes.
-            game.boats
-                .push(super::super::boats::Boat::new(211, "oak".into(), ticking, 0.0));
+            game.boats.push(super::super::boats::Boat::new(
+                211,
+                "oak".into(),
+                ticking,
+                0.0,
+            ));
             game.mobs.push(pig(game, 212, ticking, Some(211)));
             game.mobs.push(pig(game, 213, ticking, Some(212)));
             // A boat that ticked this tick seats its rider from the lazy side.

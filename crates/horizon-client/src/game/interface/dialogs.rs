@@ -1265,14 +1265,14 @@ fn draw_background(batch: &mut HudBatch, atlas: &horizon_client::hud::HudAtlas, 
 #[path = "dialogs/background_tests.rs"]
 mod background_tests;
 #[cfg(test)]
-#[path = "dialogs/pause_tests.rs"]
-mod pause_tests;
-#[cfg(test)]
 #[path = "dialogs/covered_screen_tests.rs"]
 mod covered_screen_tests;
 #[cfg(test)]
 #[path = "dialogs/hover_tests.rs"]
 mod hover_tests;
+#[cfg(test)]
+#[path = "dialogs/pause_tests.rs"]
+mod pause_tests;
 
 #[cfg(test)]
 #[path = "dialogs/quirk_tests.rs"]

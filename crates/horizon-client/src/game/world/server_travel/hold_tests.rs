@@ -152,7 +152,13 @@ fn a_lit_command_destination_finishes_the_staged_credits_return() {
     assert!(game.on_server_trip(CONN));
     let at = [2.5, 108.0, 3.5];
     game.as_guest(CONN, |g| {
-        g.teleport_to(crate::game::commands::Target::Player, at, None, false, false)
+        g.teleport_to(
+            crate::game::commands::Target::Player,
+            at,
+            None,
+            false,
+            false,
+        )
     })
     .unwrap();
     game.tick_server_travel();
@@ -785,7 +791,8 @@ fn a_gateway_jump_holds_the_player_until_its_exit_is_found() {
     });
     drain_packets(&mut game);
     assert_eq!(
-        game.lan.as_ref().unwrap().hub.guests[0].position, step,
+        game.lan.as_ref().unwrap().hub.guests[0].position,
+        step,
         "unheld, the same falling step is accepted"
     );
 }

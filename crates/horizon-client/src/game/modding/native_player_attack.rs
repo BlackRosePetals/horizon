@@ -28,18 +28,18 @@ impl Game<'_> {
         Some(match read {
             PlayerRead::Acting { .. } => return self.attack_strength_scale_at(partial),
             PlayerRead::Guest(guest) => {
-                let (ticks, item, item_broken) = self
-                    .lan
-                    .as_ref()?
-                    .play
-                    .get(&guest.conn)
-                    .map_or((0, None, false), |play| {
-                        (
-                            play.attack_ticks(),
-                            play.attack_item(),
-                            play.attack_item_broken(),
-                        )
-                    });
+                let (ticks, item, item_broken) =
+                    self.lan
+                        .as_ref()?
+                        .play
+                        .get(&guest.conn)
+                        .map_or((0, None, false), |play| {
+                            (
+                                play.attack_ticks(),
+                                play.attack_item(),
+                                play.attack_item_broken(),
+                            )
+                        });
                 let speed = guest_attack_speed(self, guest, item, item_broken);
                 ((ticks as f32 + partial) / delay(speed)).clamp(0.0, 1.0)
             }

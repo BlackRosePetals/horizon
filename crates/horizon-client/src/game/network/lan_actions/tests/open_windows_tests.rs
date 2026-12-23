@@ -15,7 +15,11 @@ use horizon_client::menu::{Kind, Menu};
 fn every_kind_of_window_counts_as_open() {
     assert_eq!(open_windows(None, None, None), Vec::<i32>::new());
     assert_eq!(
-        open_windows(None, Some(&GuestMenus::default()), Some(&GuestPlay::default())),
+        open_windows(
+            None,
+            Some(&GuestMenus::default()),
+            Some(&GuestPlay::default())
+        ),
         Vec::<i32>::new(),
         "nothing open"
     );

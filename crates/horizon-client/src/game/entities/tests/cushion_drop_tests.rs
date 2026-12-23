@@ -340,7 +340,10 @@ fn an_invulnerable_cushion_survives_fire_and_lava_but_not_a_blast() {
         false,
     )
     .unwrap();
-    assert!(game.cushions.is_empty(), "the blast breaks it despite the flag");
+    assert!(
+        game.cushions.is_empty(),
+        "the blast breaks it despite the flag"
+    );
     assert_eq!(game.dropped.len(), 1, "and drops its item");
 
     // A fresh invulnerable cushion for the fire and lava hurts.

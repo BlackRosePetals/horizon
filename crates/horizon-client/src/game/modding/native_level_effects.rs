@@ -103,8 +103,7 @@ impl Game<'_> {
                 let seed = match seed {
                     Some(seed) => seed,
                     None => {
-                        let Some(seed) =
-                            self.lan.as_ref().map(|host| host.hub.next_sound_seed())
+                        let Some(seed) = self.lan.as_ref().map(|host| host.hub.next_sound_seed())
                         else {
                             return;
                         };

@@ -261,7 +261,7 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-        use horizon_client::{chunk::Chunk as Column, gamerules::Value, mobs::ai};
+    use horizon_client::{chunk::Chunk as Column, gamerules::Value, mobs::ai};
     use horizon_core::geometry::Aabb;
     use mod_api::ChunkLoader;
 
@@ -307,7 +307,10 @@ mod tests {
 
     #[test]
     fn every_chunk_gets_one_turn_a_tick_and_debits_every_covering_loader() {
-        let centers = HashSet::from([(-1, -1), (0, -1)]).into_iter().map(|c| (c, loaders(1, true))).collect::<Vec<_>>();
+        let centers = HashSet::from([(-1, -1), (0, -1)])
+            .into_iter()
+            .map(|c| (c, loaders(1, true)))
+            .collect::<Vec<_>>();
         let mut a = Areas::new(centers.iter().copied(), &[], 50, |_| false);
         let turns = a.attempts();
         assert_eq!(turns.len(), 12);
@@ -340,7 +343,12 @@ mod tests {
             is_mob: true,
             persistent: false,
         };
-        let a = Areas::new(centers.iter().copied(), std::slice::from_ref(&p), 50, |_| false);
+        let a = Areas::new(
+            centers.iter().copied(),
+            std::slice::from_ref(&p),
+            50,
+            |_| false,
+        );
         assert!(a.player_counted(&hostile));
         assert!(a.remote.is_empty());
         p.spectator = true;
@@ -511,10 +519,8 @@ mod tests {
             hold(game, floor + 50);
             advance(game, 500);
             assert_eq!(game.mobs.len(), 12);
-            assert!(
-                game.mobs.iter().all(|m| m.kind.category == "monster"
-                    && around(center, 1).any(|c| c == chunk(m.position)))
-            );
+            assert!(game.mobs.iter().all(|m| m.kind.category == "monster"
+                && around(center, 1).any(|c| c == chunk(m.position))));
             advance(game, 1000);
             assert_eq!(game.mobs.len(), 12);
             // Mobs that leave the area, say into chunks another ticket keeps ticking, make

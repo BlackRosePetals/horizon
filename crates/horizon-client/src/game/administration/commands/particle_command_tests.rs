@@ -138,9 +138,7 @@ fn elder_guardian_particle_command_spawns_the_apparition() {
     let mut game = game(&mut resources);
     game.particles.created_requests = None;
     game.particles.clear();
-    assert!(game.run_command(
-        "particle minecraft:elder_guardian 0.5 100.5 0.5 0 0 0 0 1"
-    ));
+    assert!(game.run_command("particle minecraft:elder_guardian 0.5 100.5 0.5 0 0 0 0 1"));
     let level = ParticleLevel {
         world: &game.world,
         facts: game.res.facts(),

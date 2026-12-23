@@ -20,7 +20,11 @@ pub struct VillagerTypeDefinition {
 
 impl VillagerTypeDefinition {
     /// A type with its two clothing textures and no biome selectors yet.
-    pub fn new(key: Identifier, villager_texture: Identifier, zombie_villager_texture: Identifier) -> Self {
+    pub fn new(
+        key: Identifier,
+        villager_texture: Identifier,
+        zombie_villager_texture: Identifier,
+    ) -> Self {
         Self {
             key,
             biomes: Vec::new(),

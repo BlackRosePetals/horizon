@@ -2941,7 +2941,11 @@ mod tnt_impact_tests {
         );
         let push = game.redstone_direction([5, 64, 8], super::Shape::EastWest);
         assert_eq!(push.x, 0.0, "an opening shulker box pushes nothing");
-        game.be_anims.shulkers.get_mut(&[4, 64, 8]).unwrap().progress = 0.0;
+        game.be_anims
+            .shulkers
+            .get_mut(&[4, 64, 8])
+            .unwrap()
+            .progress = 0.0;
         let push = game.redstone_direction([5, 64, 8], super::Shape::EastWest);
         assert_eq!(push.x, 1.0, "a closed shulker box conducts");
     }

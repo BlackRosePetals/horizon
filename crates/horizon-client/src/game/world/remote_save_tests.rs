@@ -35,13 +35,14 @@ fn eager_saves_write_a_claimed_pois_live_free_tickets() {
         dir.clone(),
         horizon_client::save::LevelShape::OVERWORLD,
     ));
-    assert!(game
-        .save
-        .tables
-        .set(std::sync::Arc::new(horizon_client::save::SaveTables::new(
-            &game.pack.assets,
-        )))
-        .is_ok());
+    assert!(
+        game.save
+            .tables
+            .set(std::sync::Arc::new(horizon_client::save::SaveTables::new(
+                &game.pack.assets,
+            )))
+            .is_ok()
+    );
     let bell = game
         .pack
         .assets
@@ -52,7 +53,12 @@ fn eager_saves_write_a_claimed_pois_live_free_tickets() {
     let chunk = Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap());
     chunk.lit = true;
     chunk.set(5, 71, 5, bell);
-    let kind = game.res.mob_types().get("minecraft:villager").unwrap().clone();
+    let kind = game
+        .res
+        .mob_types()
+        .get("minecraft:villager")
+        .unwrap()
+        .clone();
     let mut villager = horizon_client::mobs::Mob::new(
         77,
         kind,

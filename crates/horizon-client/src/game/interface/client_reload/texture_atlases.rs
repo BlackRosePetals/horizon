@@ -113,9 +113,11 @@ pub(in crate::game) fn stage_texture_atlases(
     let mut block_files = files.clone();
     block_files.extend(edits.blocks_files);
     files.extend(edits.items_files);
-    let block_view =
-        root.clone()
-            .with_runtime_texture_changes(block_files, &edits.removed_blocks, blocks.clone());
+    let block_view = root.clone().with_runtime_texture_changes(
+        block_files,
+        &edits.removed_blocks,
+        blocks.clone(),
+    );
     root.with_runtime_texture_changes(files, &edits.removed_items, blocks)
         .with_block_source(block_view.source().clone())
 }
@@ -225,7 +227,9 @@ fn stage_builtin_atlases(
             && let Some(filtered_def) = append_atlas_filters(&pass.text, &removed_ids)
         {
             let resource = Resource::bytes(filtered_def);
-            edits.blocks_files.insert(pass.file.clone(), resource.clone());
+            edits
+                .blocks_files
+                .insert(pass.file.clone(), resource.clone());
             edits.items_files.insert(pass.file.clone(), resource);
         }
         for (id, origin) in resolved {
@@ -1333,8 +1337,7 @@ mod tests {
             let items_sources = atlases.get("minecraft:items").expect("items atlas");
             let mut textures = atlas_sources::list_textures(staged.source());
             textures.sort_unstable();
-            let listed =
-                atlas_sources::list(items_sources, &textures, &mut atlas_sources::unasked);
+            let listed = atlas_sources::list(items_sources, &textures, &mut atlas_sources::unasked);
             assert!(
                 !listed.contains_key("minecraft:item/trim_gold"),
                 "removed paletted_permutations sprite must not be regenerated on unasked re-list"

@@ -268,43 +268,46 @@ impl Game<'_> {
                 .map_or([0.0; 2], |d| [d.yaw, 0.0]),
             // A cushion's yaw is its own; its pitch stays in its saved
             // compound, as `cushion_to_nbt` reads it.
-            Target::Cushion(id) => self.cushions.iter().find(|c| c.id == id).map_or(
-                [0.0; 2],
-                |c| {
-                    [
-                        c.yaw,
-                        self.persist
-                            .raw
-                            .get(&id)
-                            .map_or(0.0, |raw| horizon_client::entity_nbt::loaded_rotation(raw)[1]),
-                    ]
-                },
-            ),
+            Target::Cushion(id) => {
+                self.cushions
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map_or([0.0; 2], |c| {
+                        [
+                            c.yaw,
+                            self.persist.raw.get(&id).map_or(0.0, |raw| {
+                                horizon_client::entity_nbt::loaded_rotation(raw)[1]
+                            }),
+                        ]
+                    })
+            }
             // A spawner's rotation lives in its saved compound (normalized
             // at load), where `/rotate` writes it.
-            Target::Spawner(id) => self
-                .ominous_spawners
-                .iter()
-                .find(|s| s.id == id)
-                .map_or([0.0; 2], |s| {
-                    s.raw
-                        .as_deref()
-                        .map_or([0.0; 2], horizon_client::entity_nbt::loaded_rotation)
-                }),
+            Target::Spawner(id) => {
+                self.ominous_spawners
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map_or([0.0; 2], |s| {
+                        s.raw
+                            .as_deref()
+                            .map_or([0.0; 2], horizon_client::entity_nbt::loaded_rotation)
+                    })
+            }
             // A painting's yaw is its facing's (`painting_to_nbt`); its pitch
             // is the loaded one `/rotate` writes into its saved compound.
-            Target::Painting(id) => self
-                .paintings
-                .iter()
-                .find(|p| p.id == id)
-                .map_or([0.0; 2], |p| {
-                    [
-                        f32::from(p.facing) * 90.0,
-                        self.persist.raw.get(&id).map_or(0.0, |raw| {
-                            horizon_client::entity_nbt::loaded_rotation(raw)[1]
-                        }),
-                    ]
-                }),
+            Target::Painting(id) => {
+                self.paintings
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map_or([0.0; 2], |p| {
+                        [
+                            f32::from(p.facing) * 90.0,
+                            self.persist.raw.get(&id).map_or(0.0, |raw| {
+                                horizon_client::entity_nbt::loaded_rotation(raw)[1]
+                            }),
+                        ]
+                    })
+            }
             _ => [0.0; 2],
         }
     }
@@ -366,67 +369,59 @@ impl Game<'_> {
                 Some(a) => a.eye_height(),
                 None => self.type_eye_height(&self.target_type(t)),
             },
-            Target::Item(id) => self
-                .dropped
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Orb(id) => self
-                .orbs
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Boat(id) => self
-                .boats
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Cart(id) => self
-                .carts
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
+            Target::Item(id) => self.dropped.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Orb(id) => self.orbs.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Boat(id) => self.boats.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Cart(id) => self.carts.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
             Target::Projectile(id) => self
                 .creatures
                 .projectiles
                 .iter()
                 .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Tnt(id) => self
-                .tnts
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Falling(id) => self
-                .falling
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Rocket(id) => self
-                .rockets
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Trident(id) => self
-                .tridents
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Frame(id) => self
-                .item_frames
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Painting(id) => self
-                .paintings
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
-            Target::Cushion(id) => self
-                .cushions
-                .iter()
-                .find(|e| e.id == id)
-                .map_or_else(|| self.type_eye_height(&self.target_type(t)), |e| e.eye_height()),
+                .map_or_else(
+                    || self.type_eye_height(&self.target_type(t)),
+                    |e| e.eye_height(),
+                ),
+            Target::Tnt(id) => self.tnts.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Falling(id) => self.falling.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Rocket(id) => self.rockets.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Trident(id) => self.tridents.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Frame(id) => self.item_frames.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Painting(id) => self.paintings.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
+            Target::Cushion(id) => self.cushions.iter().find(|e| e.id == id).map_or_else(
+                || self.type_eye_height(&self.target_type(t)),
+                |e| e.eye_height(),
+            ),
             // Entity.getEyeHeight: the type's dimensions.
             _ => self.type_eye_height(&self.target_type(t)),
         }
@@ -1734,7 +1729,12 @@ impl Game<'_> {
             }
         }
         let [qx, qy, qz] = self.streaming.biome_zoom.quart_at_block(at).map(|q| q << 2);
-        Some(self.world.chunks.get(&(qx >> 4, qz >> 4))?.biome(qx, qy, qz))
+        Some(
+            self.world
+                .chunks
+                .get(&(qx >> 4, qz >> 4))?
+                .biome(qx, qy, qz),
+        )
     }
     /// The biome name at a block position, as `LevelReader.getBiome` zooms it.
     pub(in crate::game) fn biome_name_at_block(&self, p: [i32; 3]) -> Option<String> {
@@ -1840,8 +1840,14 @@ mod loaded_condition_tests {
             );
         }
         for &(x, z) in &[(0, 0), (364, 256), (2, 0)] {
-            assert!(game.world.chunks.contains_key(&(x, z)), "({x}, {z}) resident");
-            assert!(!game.streaming.is_lit(x, z), "({x}, {z}) unlit by render streaming");
+            assert!(
+                game.world.chunks.contains_key(&(x, z)),
+                "({x}, {z}) resident"
+            );
+            assert!(
+                !game.streaming.is_lit(x, z),
+                "({x}, {z}) unlit by render streaming"
+            );
         }
         // The player holds (0, 0) entity-ticking at view distance 1, so
         // (2, 0) is only block-ticking. Both forced chunks are entity-ticking;
@@ -1889,7 +1895,10 @@ mod loaded_condition_tests {
         game.run_command(
             "execute in minecraft:the_nether if loaded 8 100 8 run scoreboard players set #s loadedtest 1",
         );
-        assert_eq!(game.score.board.score("#s", "loadedtest").unwrap().value, -99);
+        assert_eq!(
+            game.score.board.score("#s", "loadedtest").unwrap().value,
+            -99
+        );
     }
 }
 

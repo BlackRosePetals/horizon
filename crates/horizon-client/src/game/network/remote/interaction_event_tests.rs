@@ -1845,7 +1845,10 @@ fn a_glass_bottle_on_a_full_hive_swaps_to_a_honey_bottle_in_hand() {
         // One bottle: the hand itself becomes the honey bottle.
         place_full(game);
         game.inventory[game.selected] = Some(ItemStack::new("minecraft:glass_bottle", 1));
-        assert!(game.remote_use_item_on(Hand::Main), "the hive takes the click");
+        assert!(
+            game.remote_use_item_on(Hand::Main),
+            "the hive takes the click"
+        );
         assert_eq!(
             game.held().map(|s| (&*s.item, s.count)),
             Some(("minecraft:honey_bottle", 1)),
@@ -1861,7 +1864,10 @@ fn a_glass_bottle_on_a_full_hive_swaps_to_a_honey_bottle_in_hand() {
         }
         game.inventory[game.selected] = Some(ItemStack::new("minecraft:glass_bottle", 2));
         game.dropped.clear();
-        assert!(game.remote_use_item_on(Hand::Main), "the hive takes the click");
+        assert!(
+            game.remote_use_item_on(Hand::Main),
+            "the hive takes the click"
+        );
         assert_eq!(
             game.held().map(|s| (&*s.item, s.count)),
             Some(("minecraft:glass_bottle", 1)),
@@ -1918,7 +1924,10 @@ fn a_creative_glass_bottle_on_a_full_hive_shrinks_and_gains_a_honey_bottle() {
         game.world.set(0, 64, 0, full).unwrap();
         game.forced_hit = Some(hit());
         game.inventory[game.selected] = Some(ItemStack::new("minecraft:glass_bottle", 2));
-        assert!(game.remote_use_item_on(Hand::Main), "the hive takes the click");
+        assert!(
+            game.remote_use_item_on(Hand::Main),
+            "the hive takes the click"
+        );
         assert_eq!(
             game.held().map(|s| (&*s.item, s.count)),
             Some(("minecraft:glass_bottle", 1)),
@@ -2097,7 +2106,9 @@ fn pouring_water_on_a_lit_waterlogged_campfire_predicts_no_douse_puffs() {
             .state(registry.default_state("minecraft:campfire").unwrap())
             .unwrap()
             .clone();
-        variant.properties.insert("waterlogged".into(), "true".into());
+        variant
+            .properties
+            .insert("waterlogged".into(), "true".into());
         let campfire = registry.resolve(&variant).unwrap();
         game.world.set(0, 64, 0, campfire).unwrap();
         assert_eq!(

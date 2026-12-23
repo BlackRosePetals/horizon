@@ -170,7 +170,12 @@ impl Game<'_> {
     /// A position with no loaded block entity, including a chunk that is not loaded, reads None.
     pub(super) fn block_entity_data_at(&self, pos: [i32; 3]) -> Option<Compound> {
         let [x, y, z] = pos;
-        let block = &self.pack.assets.registry.state(self.world.block(x, y, z))?.name;
+        let block = &self
+            .pack
+            .assets
+            .registry
+            .state(self.world.block(x, y, z))?
+            .name;
         block_entity_data_at(&self.world, block, pos)
     }
 
@@ -795,11 +800,7 @@ fn mod_item_slots(
     Ok(slots)
 }
 
-pub(super) fn block_entity_data_at(
-    world: &World,
-    block: &str,
-    pos: [i32; 3],
-) -> Option<Compound> {
+pub(super) fn block_entity_data_at(world: &World, block: &str, pos: [i32; 3]) -> Option<Compound> {
     let entity = loaded_block_entity(world, pos)?;
     save_without_metadata(world, (pos[0], pos[1], pos[2]), entity, block)
 }

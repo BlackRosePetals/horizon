@@ -57,10 +57,7 @@ mod tests {
         mod_api::Screen {
             width: 176.0,
             height: 166.0,
-            slots: vec![
-                Some([8.0, 8.0]);
-                3
-            ],
+            slots: vec![Some([8.0, 8.0]); 3],
             ..Default::default()
         }
     }
@@ -121,10 +118,7 @@ mod tests {
             ..menu()
         };
         let geometry = mod_api::Screen {
-            slots: vec![
-                Some([8.0, 8.0]);
-                8
-            ],
+            slots: vec![Some([8.0, 8.0]); 8],
             ..screen()
         };
         let roles = RecipeBookLayout::Crafting {

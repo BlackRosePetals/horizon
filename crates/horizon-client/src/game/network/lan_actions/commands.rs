@@ -648,7 +648,10 @@ mod merge_tests {
         let loop_ctx = Arc::new(
             LoadContext::new(
                 DataLoadOrigin::ServerDataLoad,
-                Arc::new(LoadInputs::new(Default::default(), std::path::PathBuf::new())),
+                Arc::new(LoadInputs::new(
+                    Default::default(),
+                    std::path::PathBuf::new(),
+                )),
                 [],
             )
             .loop_context(LoopSide::Server, []),

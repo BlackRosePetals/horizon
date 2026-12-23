@@ -1209,13 +1209,20 @@ pub(super) mod tests {
                 }
             }
             assert!(
-                game.client_session().client_fishing_hook().unwrap().open_water,
+                game.client_session()
+                    .client_fishing_hook()
+                    .unwrap()
+                    .open_water,
                 "open water under the bobber reads open during the lure wait"
             );
             // One solid block in the area encloses it.
             game.world.set(4, 6, 6, stone).unwrap();
             assert!(
-                !game.client_session().client_fishing_hook().unwrap().open_water,
+                !game
+                    .client_session()
+                    .client_fishing_hook()
+                    .unwrap()
+                    .open_water,
                 "enclosed water reads not open"
             );
 

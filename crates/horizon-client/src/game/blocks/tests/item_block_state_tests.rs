@@ -213,7 +213,10 @@ fn a_remote_placement_preview_carries_the_items_block_state() {
     *game.held_mut() = Some(door.clone());
     assert!(game.use_hand(Some(&hit(12))).unwrap());
     let host_upper = game.world.block(12, 66, 0);
-    assert_eq!(property(&game, [12, 66, 0], "open").as_deref(), Some("true"));
+    assert_eq!(
+        property(&game, [12, 66, 0], "open").as_deref(),
+        Some("true")
+    );
     let preview = game
         .remote_can_place(&hit(4), &door)
         .expect("the door previews");
@@ -223,7 +226,10 @@ fn a_remote_placement_preview_carries_the_items_block_state() {
         .find(|(p, _)| [p.x, p.y, p.z] == [4, 66, 0])
         .map(|(_, s)| *s)
         .expect("the preview places the door's upper half");
-    assert_eq!(upper, host_upper, "the preview's upper half matches the host's");
+    assert_eq!(
+        upper, host_upper,
+        "the preview's upper half matches the host's"
+    );
     assert_eq!(
         game.world.block(4, 65, 0),
         game.res.facts().air,

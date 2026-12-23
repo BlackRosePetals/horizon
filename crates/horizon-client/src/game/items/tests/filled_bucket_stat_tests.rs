@@ -199,13 +199,16 @@ fn a_creative_bottle_fill_adds_a_copy_only_when_none_is_carried() {
             .map(|s| s.count)
             .sum::<u32>()
     };
-    let fill = |resources: &mut Option<std::sync::Arc<crate::game::Resources>>, already: Option<ItemStack>| {
+    let fill = |resources: &mut Option<std::sync::Arc<crate::game::Resources>>,
+                already: Option<ItemStack>| {
         let mut game = server_game(resources);
         game.build_registries();
         game.world
             .chunks
             .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks.add_empty_chunk(ChunkPos::new(0, 0)).unwrap();
+        game.block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
         game.player = Some(
             horizon_client::motion::PlayerMotion::new(
                 game.motion,

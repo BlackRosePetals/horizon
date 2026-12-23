@@ -913,9 +913,8 @@ fn reaches_why(
             .reduce(union_box)
             .expect("a column has a villager");
         let near = grow(body, POI_CLAIM + SLACK);
-        let chunks = |axis: Axis| {
-            (near.max(axis) / CELL).floor() - (near.min(axis) / CELL).floor() + 1.0
-        };
+        let chunks =
+            |axis: Axis| (near.max(axis) / CELL).floor() - (near.min(axis) / CELL).floor() + 1.0;
         let add = if chunks(Axis::X) * chunks(Axis::Z) > 24.0 * 24.0 || chunks(Axis::Y) > 48.0 {
             Some(grow(body, POI_CLAIM))
         } else {

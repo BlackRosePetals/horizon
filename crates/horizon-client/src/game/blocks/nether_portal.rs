@@ -2178,7 +2178,12 @@ impl Game<'_> {
                 match exit {
                     Exit::Found(exit) => {
                         let (at, rotation) = self.arrival(&plan, exit);
-                        (at, rotate_y(motion, -rotation), [yaw + rotation, pitch], 0.0)
+                        (
+                            at,
+                            rotate_y(motion, -rotation),
+                            [yaw + rotation, pitch],
+                            0.0,
+                        )
                     }
                     // A region's arrival whose exit has waited past `ARRIVAL_STUCK_TICKS` for ground the region
                     // does not hold lands at the portal closest to its approximate exit (or there) in the region's
@@ -2945,12 +2950,18 @@ mod tests {
             Some(Tag::List(riders)) => riders,
             other => panic!("passengers lost: {other:?}"),
         };
-        assert_eq!(horizon_client::entity_nbt::rotation(&riders[0]), [40.0, 90.0]);
+        assert_eq!(
+            horizon_client::entity_nbt::rotation(&riders[0]),
+            [40.0, 90.0]
+        );
         let nested = match riders[0].get("Passengers") {
             Some(Tag::List(nested)) => nested,
             other => panic!("nested passenger lost: {other:?}"),
         };
-        assert_eq!(horizon_client::entity_nbt::rotation(&nested[0]), [25.0, 25.0]);
+        assert_eq!(
+            horizon_client::entity_nbt::rotation(&nested[0]),
+            [25.0, 25.0]
+        );
         assert_eq!(
             horizon_client::entity_nbt::position(&riders[0]),
             Some(Vec3::new(65.0, 50.0, 67.0))
@@ -2961,13 +2972,7 @@ mod tests {
     fn resolved_arrival_keeps_source_cooldown() {
         for cooldown in [2, 10, 300] {
             let mut tag = Tag::compound([("PortalCooldown", Tag::Int(cooldown))]);
-            set_arrival_pose(
-                &mut tag,
-                Vec3::ZERO,
-                Vec3::ZERO,
-                [90.0, 0.0],
-                [90.0, 0.0],
-            );
+            set_arrival_pose(&mut tag, Vec3::ZERO, Vec3::ZERO, [90.0, 0.0], [90.0, 0.0]);
             assert_eq!(tag.get("PortalCooldown"), Some(&Tag::Int(cooldown)));
             assert_eq!(horizon_client::entity_nbt::position(&tag), Some(Vec3::ZERO));
         }

@@ -35,7 +35,11 @@ mod tests {
 
     #[mod_api::__subscriptions]
     impl Hooks for CustomPrecipitation {
-        fn render_weather(&self, _: &mut dyn ClientHost, event: &mut RenderWeatherEvent<'_>) -> Flow {
+        fn render_weather(
+            &self,
+            _: &mut dyn ClientHost,
+            event: &mut RenderWeatherEvent<'_>,
+        ) -> Flow {
             self.log.lock().unwrap().push((
                 event.dimension.to_owned(),
                 event.camera,

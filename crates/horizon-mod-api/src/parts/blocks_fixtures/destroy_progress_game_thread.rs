@@ -29,7 +29,11 @@ pub fn destroy_progress_game_thread() {
     struct HalfSpeed;
     #[mod_api::horizon_part]
     impl BlockPart for HalfSpeed {
-        fn destroy_progress(&self, _: HostSide<'_>, event: &mut DestroyProgressEvent) -> Option<f32> {
+        fn destroy_progress(
+            &self,
+            _: HostSide<'_>,
+            event: &mut DestroyProgressEvent,
+        ) -> Option<f32> {
             Some(event.vanilla * 0.5)
         }
     }

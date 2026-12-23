@@ -39,10 +39,7 @@ impl Game<'_> {
             match cache.as_ref().filter(|(s, _)| *s == stamp) {
                 Some((_, present)) => *present,
                 None => {
-                    let present = self
-                        .mobs
-                        .iter()
-                        .any(|m| m.species() == Species::Pufferfish);
+                    let present = self.mobs.iter().any(|m| m.species() == Species::Pufferfish);
                     *cache = Some((stamp, present));
                     present
                 }

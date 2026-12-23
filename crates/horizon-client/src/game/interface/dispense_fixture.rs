@@ -78,7 +78,9 @@ fn event_sound(
     let (id, pos, data) = (parts.next()?, parts.next()?, parts.next()?);
     let sound = match id {
         "1501" => "minecraft:block.lava.extinguish".to_owned(),
-        "1500" if data.parse::<i32>().ok()? > 0 => "minecraft:block.composter.fill_success".to_owned(),
+        "1500" if data.parse::<i32>().ok()? > 0 => {
+            "minecraft:block.composter.fill_success".to_owned()
+        }
         "1500" => "minecraft:block.composter.fill".to_owned(),
         "1505" => "minecraft:item.bone_meal.use".to_owned(),
         "1009" => match data.parse::<i32>().ok()? {

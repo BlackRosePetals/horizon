@@ -874,7 +874,6 @@ impl Game<'_> {
     }
 }
 
-
 fn world_push_reaction_to_api(
     reaction: horizon_world::level::data::PushReaction,
 ) -> mod_api::PushReaction {
@@ -2412,15 +2411,18 @@ mod tests {
                 );
                 assert_eq!(cloud.is_hanging(game), Some(false));
 
-                assert!(game.spawn_entity_from_nbt(
-                    horizon_client::entity_nbt::ominous_item_spawner_to_nbt(
-                        &horizon_client::items::ItemStack::new("minecraft:air", 1),
-                        Vec3::new(7.0, 64.0, 1.0),
-                        0,
-                        [7, 6, 5, 4],
-                        None,
+                assert!(
+                    game.spawn_entity_from_nbt(
+                        horizon_client::entity_nbt::ominous_item_spawner_to_nbt(
+                            &horizon_client::items::ItemStack::new("minecraft:air", 1),
+                            Vec3::new(7.0, 64.0, 1.0),
+                            0,
+                            [7, 6, 5, 4],
+                            None,
+                        )
                     )
-                ).is_some());
+                    .is_some()
+                );
                 let spawner = game.entity(game.ominous_spawners[0].id).unwrap();
                 assert_eq!(
                     spawner.piston_push_reaction(game),

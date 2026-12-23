@@ -5113,7 +5113,11 @@ impl Game<'_> {
         }
         self.list_native_mods();
         let Some(index) = self.settings.mods.installed.iter().position(|row| {
-            row.id == mod_id && row.native.as_ref().is_some_and(|page| !page.settings.is_empty())
+            row.id == mod_id
+                && row
+                    .native
+                    .as_ref()
+                    .is_some_and(|page| !page.settings.is_empty())
         }) else {
             return false;
         };
@@ -5572,7 +5576,7 @@ mod held_break_slot_tests {
     #[test]
     #[ignore = "daily"]
     fn held_durability_retains_the_stack_hand_and_explicit_break_slot() {
-        use crate::game::{load_resources, Audio, Game, Hand, Options, Progress, Settings};
+        use crate::game::{Audio, Game, Hand, Options, Progress, Settings, load_resources};
         use horizon_client::{items::ItemStack, motion::PlayerMotion};
         use horizon_core::equipment_slot::EquipmentSlot;
         use horizon_core::geometry::Vec3;

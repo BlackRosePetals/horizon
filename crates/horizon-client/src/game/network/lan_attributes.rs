@@ -88,11 +88,13 @@ fn fill_syncable<G: FnMut() -> i32>(
         let target = instance(out, key.attribute().registry_id(), base);
         target.base = base;
         target.modifiers.clear();
-        target.modifiers.extend(value.modifiers().iter().map(|m| AttributeModifier {
-            id: m.id().to_owned(),
-            amount: m.amount(),
-            operation: operation_id(m.operation()),
-        }));
+        target
+            .modifiers
+            .extend(value.modifiers().iter().map(|m| AttributeModifier {
+                id: m.id().to_owned(),
+                amount: m.amount(),
+                operation: operation_id(m.operation()),
+            }));
     }
 }
 

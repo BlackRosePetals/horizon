@@ -46,6 +46,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 
 if os.name == "nt":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1303,6 +1304,19 @@ def revision_state():
             git("diff", "HEAD", "--binary") + repr(metadata))
 
 
+def gpu_backend():
+    """WGPU_BACKEND as Cargo's test binaries see it: the environment's, else the Cargo home's `[env]`
+    (how testbox.yml sets it, out of this script's own environment)."""
+    if "WGPU_BACKEND" in os.environ:
+        return os.environ["WGPU_BACKEND"]
+    home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    try:
+        value = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))["env"]["WGPU_BACKEND"]
+    except (OSError, KeyError, ValueError):
+        return None
+    return value.get("value") if isinstance(value, dict) else value
+
+
 def block(args, base, merge_base, changed, counts, steps, label, elapsed, revision, changed_during_run=False,
           skipped=(0, 0)):
     where = socket.gethostname().split(".")[0] if args.host == "local" else args.host
@@ -1328,6 +1342,10 @@ def block(args, base, merge_base, changed, counts, steps, label, elapsed, revisi
         took = f" ({duration(step.seconds)})" if step.seconds else ""
         detail = f" {step.detail}" if step.detail else ""
         lines.append(f"| {step.name} | {MARK[step.status]}{detail}{took} |")
+    # A GPU test without an adapter returns early, and Cargo counts it as passed.
+    if (args.host == "local" and sys.platform != "win32" and gpu_backend() == "dx12"
+            and any(step.name.startswith("tests") and step.status != "skip" for step in steps)):
+        lines.append("| GPU tests | skipped, though counted as passed above: WGPU_BACKEND=dx12 has no adapter here |")
     content = next((step for step in steps if step.name == "content root tests"), None)
     resource_override = os.environ.get("HORIZON_TEST_RESOURCES")
     resources = lab.RESOURCES.relative_to(lab.ROOT)

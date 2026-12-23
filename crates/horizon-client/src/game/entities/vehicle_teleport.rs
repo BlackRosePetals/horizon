@@ -922,10 +922,11 @@ impl Game<'_> {
                 // A cloud's model has no rotation slot: its saved compound
                 // holds it, where `/data get` and the save read it.
                 if self.breath_clouds.iter().any(|c| c.id == id) {
-                    let cur = self.persist.raw.get(&id).map_or(
-                        [0.0, 0.0],
-                        horizon_client::entity_nbt::loaded_rotation,
-                    );
+                    let cur = self
+                        .persist
+                        .raw
+                        .get(&id)
+                        .map_or([0.0, 0.0], horizon_client::entity_nbt::loaded_rotation);
                     self.write_raw_rotation(
                         id,
                         [
@@ -940,10 +941,10 @@ impl Game<'_> {
                 // at load); its save writes it back from there.
                 if let Some(i) = self.ominous_spawners.iter().position(|e| e.id == id) {
                     self.ominous_spawners.update(i, |s| {
-                        let cur = s.raw.as_deref().map_or(
-                            [0.0, 0.0],
-                            horizon_client::entity_nbt::loaded_rotation,
-                        );
+                        let cur = s
+                            .raw
+                            .as_deref()
+                            .map_or([0.0, 0.0], horizon_client::entity_nbt::loaded_rotation);
                         let rotation = [
                             if yaw.is_finite() { yaw } else { cur[0] },
                             pitch.unwrap_or(cur[1]),
@@ -992,10 +993,11 @@ impl Game<'_> {
                 if let Some(pitch) = pitch
                     && self.paintings.iter().any(|p| p.id == id)
                 {
-                    let cur = self.persist.raw.get(&id).map_or(
-                        [0.0, pitch],
-                        horizon_client::entity_nbt::loaded_rotation,
-                    );
+                    let cur = self
+                        .persist
+                        .raw
+                        .get(&id)
+                        .map_or([0.0, pitch], horizon_client::entity_nbt::loaded_rotation);
                     self.write_raw_rotation(id, [cur[0], pitch]);
                 }
             }
@@ -1050,9 +1052,7 @@ mod tests {
         game.build_registries();
         game.set_allow_commands(true);
         assert!(game.run_command("summon minecraft:experience_orb 0.5 100 0.5 {NoGravity:1b}"));
-        assert!(game.run_command(
-            "summon minecraft:arrow 2.5 100 0.5 {NoGravity:1b,inGround:1b}"
-        ));
+        assert!(game.run_command("summon minecraft:arrow 2.5 100 0.5 {NoGravity:1b,inGround:1b}"));
         assert!(game.run_command("rotate @e[type=minecraft:experience_orb,limit=1] 90 -45"));
         assert!(game.run_command("rotate @e[type=minecraft:arrow,limit=1] 90 -45"));
         let orb_id = game.orbs.last().expect("the orb is in the level").id;
@@ -1071,7 +1071,9 @@ mod tests {
         let shot = game.creatures.projectiles.last().unwrap();
         assert_eq!([shot.yaw, shot.pitch], [90.0, -45.0]);
         assert_eq!([shot.previous_yaw, shot.previous_pitch], [90.0, -45.0]);
-        let arrow_tag = game.command_target_nbt(Target::Projectile(shot_id)).unwrap();
+        let arrow_tag = game
+            .command_target_nbt(Target::Projectile(shot_id))
+            .unwrap();
         assert_eq!(
             horizon_client::entity_nbt::rotation(&arrow_tag),
             [90.0, -45.0]
@@ -1167,23 +1169,38 @@ mod tests {
         // `y_rotation` selector arguments, `execute at`/`rotated as` and a
         // relative turn) read the same slots back, not [0, 0].
         assert_eq!(game.target_rotation(Target::Tnt(tnt)), [90.0, -45.0]);
-        assert_eq!(game.target_rotation(Target::Falling(falling)), [90.0, -45.0]);
+        assert_eq!(
+            game.target_rotation(Target::Falling(falling)),
+            [90.0, -45.0]
+        );
         assert_eq!(game.target_rotation(Target::Rocket(rocket)), [90.0, -45.0]);
         assert_eq!(
             game.target_rotation(Target::Trident(trident_id)),
             [90.0, -45.0]
         );
-        assert_eq!(game.target_rotation(Target::Crystal(crystal)), [90.0, -45.0]);
-        assert_eq!(game.target_rotation(Target::Cushion(cushion)), [90.0, -45.0]);
+        assert_eq!(
+            game.target_rotation(Target::Crystal(crystal)),
+            [90.0, -45.0]
+        );
+        assert_eq!(
+            game.target_rotation(Target::Cushion(cushion)),
+            [90.0, -45.0]
+        );
         assert_eq!(game.target_rotation(Target::Cloud(cloud)), [90.0, -45.0]);
-        assert_eq!(game.target_rotation(Target::Spawner(spawner)), [90.0, -45.0]);
-        assert_eq!(game.target_rotation(Target::Painting(painting)), [0.0, -45.0]);
+        assert_eq!(
+            game.target_rotation(Target::Spawner(spawner)),
+            [90.0, -45.0]
+        );
+        assert_eq!(
+            game.target_rotation(Target::Painting(painting)),
+            [0.0, -45.0]
+        );
         assert_eq!(game.target_rotation(Target::Dragon(dragon_id)), [90.0, 0.0]);
         // A relative turn under `at @s` keeps the turned angles, and the
         // rotation selector arguments match them.
-        assert!(game.run_command(
-            "execute as @e[type=minecraft:tnt,limit=1] at @s run rotate @s ~ ~"
-        ));
+        assert!(
+            game.run_command("execute as @e[type=minecraft:tnt,limit=1] at @s run rotate @s ~ ~")
+        );
         assert_eq!(game.tnts.last().unwrap().rotation, [90.0, -45.0]);
         assert!(game.run_command(
             "execute if entity @e[type=minecraft:tnt,y_rotation=90,x_rotation=-45,limit=1]"

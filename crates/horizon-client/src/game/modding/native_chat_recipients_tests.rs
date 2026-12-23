@@ -123,7 +123,10 @@ fn system_texts(rx: &mpsc::Receiver<Out>) -> Vec<String> {
             match play::Clientbound::decode(id, reader.rest()) {
                 Ok(play::Clientbound::SystemChat(chat)) => {
                     let json = horizon_client::scoreboard::tag_to_json(&chat.content);
-                    Some(horizon_client::component::to_text(&json, &mut |s| Text::literal(s)).plain())
+                    Some(
+                        horizon_client::component::to_text(&json, &mut |s| Text::literal(s))
+                            .plain(),
+                    )
                 }
                 _ => None,
             }
@@ -252,48 +255,87 @@ fn execute_runs_say_me_and_msg_only_when_their_condition_holds() {
             };
             // A holding condition first, so the failing ones below aren't a refused command.
             assert_eq!(
-                run(game, "execute if dimension minecraft:overworld run say shown").1,
+                run(
+                    game,
+                    "execute if dimension minecraft:overworld run say shown"
+                )
+                .1,
                 1,
                 "the condition holds"
             );
             asked.lock().unwrap().clear();
             assert_eq!(
-                run(game, "execute if entity @e[type=minecraft:pig,distance=..0] run say hidden").1,
+                run(
+                    game,
+                    "execute if entity @e[type=minecraft:pig,distance=..0] run say hidden"
+                )
+                .1,
                 0,
                 "no pig there: nothing is said"
             );
-            assert_eq!(run(game, "execute if dimension minecraft:the_end run say hidden").1, 0);
-            assert!(asked.lock().unwrap().is_empty(), "nothing said, nobody asked");
             assert_eq!(
-                run(game, "execute if dimension minecraft:overworld run say a secret").1,
+                run(
+                    game,
+                    "execute if dimension minecraft:the_end run say hidden"
+                )
+                .1,
+                0
+            );
+            assert!(
+                asked.lock().unwrap().is_empty(),
+                "nothing said, nobody asked"
+            );
+            assert_eq!(
+                run(
+                    game,
+                    "execute if dimension minecraft:overworld run say a secret"
+                )
+                .1,
                 0,
                 "the mod keeps it from guest 13"
             );
             {
                 let asked = asked.lock().unwrap();
                 assert!(
-                    asked
-                        .iter()
-                        .any(|(sender, name, message, to)| (*sender, name.as_str(), message.as_str(), *to)
-                            == (12, "guest12", "a secret", 13)),
+                    asked.iter().any(|(sender, name, message, to)| (
+                        *sender,
+                        name.as_str(),
+                        message.as_str(),
+                        *to
+                    ) == (
+                        12, "guest12", "a secret", 13
+                    )),
                     "asked about the guest's line: {asked:?}"
                 );
             }
             assert_eq!(
-                run(game, "execute if dimension minecraft:overworld run msg guest13 hello"),
+                run(
+                    game,
+                    "execute if dimension minecraft:overworld run msg guest13 hello"
+                ),
                 (1, 1),
                 "the sender's outgoing line and guest 13's incoming one"
             );
             assert_eq!(
-                run(game, "execute if dimension minecraft:the_end run msg guest13 hidden"),
+                run(
+                    game,
+                    "execute if dimension minecraft:the_end run msg guest13 hidden"
+                ),
                 (0, 0)
             );
             assert_eq!(
-                run(game, "execute if dimension minecraft:overworld run me waves").1,
+                run(
+                    game,
+                    "execute if dimension minecraft:overworld run me waves"
+                )
+                .1,
                 1,
                 "the emote reaches guest 13"
             );
-            assert_eq!(run(game, "execute if dimension minecraft:the_end run me waves").1, 0);
+            assert_eq!(
+                run(game, "execute if dimension minecraft:the_end run me waves").1,
+                0
+            );
             // Run as guest 13, the line is kept from guest 13 only: guest 12, who typed it, still
             // gets its copy with the command's output.
             game.guest_command(12, "execute as guest13 run say a secret", None);
@@ -389,7 +431,11 @@ fn captured_say_hidden_from_the_acting_guest_is_not_replayed_to_them() {
             game.chat_capture = Some(Vec::new());
             assert!(game.as_console(|g| g.run_command("say hello")));
             assert_eq!(lines(&first), 1);
-            assert_eq!(lines(&second), 0, "the acting guest is skipped by the broadcast");
+            assert_eq!(
+                lines(&second),
+                0,
+                "the acting guest is skipped by the broadcast"
+            );
             assert_eq!(
                 game.chat_capture.take().unwrap().len(),
                 1,

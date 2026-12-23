@@ -368,7 +368,8 @@ mod tests {
         body.set(HumanoidPart::Head, part_pose(nine(5.0))).unwrap();
         body.set_bend(HumanoidPart::RightArm, 0.25, -1.5).unwrap();
         body.set_bend(HumanoidPart::Body, 0.0, 0.5).unwrap();
-        body.set_root(part_pose([0.0, -20.0, 0.0, 6.0, 0.0, 0.0, 1.0, 1.0, 1.0])).unwrap();
+        body.set_root(part_pose([0.0, -20.0, 0.0, 6.0, 0.0, 0.0, 1.0, 1.0, 1.0]))
+            .unwrap();
         let mut w = Writer::new();
         w.put(&body);
         assert_eq!(

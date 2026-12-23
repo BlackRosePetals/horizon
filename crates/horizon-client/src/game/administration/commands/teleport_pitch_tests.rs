@@ -53,11 +53,25 @@ fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
     ] {
         game.yaw = 10.0;
         game.pitch = 20.0;
-        game.teleport_to_in_level(Target::Player, [0.0; 3], Some(rotation), [false; 3], true, false);
+        game.teleport_to_in_level(
+            Target::Player,
+            [0.0; 3],
+            Some(rotation),
+            [false; 3],
+            true,
+            false,
+        );
         assert_eq!([game.yaw, game.pitch], expected);
         game.mobs[0].yaw = 10.0;
         game.mobs[0].head_pitch = 20.0;
-        game.teleport_to_in_level(Target::Mob(42), [0.0; 3], Some(rotation), [false; 3], true, false);
+        game.teleport_to_in_level(
+            Target::Mob(42),
+            [0.0; 3],
+            Some(rotation),
+            [false; 3],
+            true,
+            false,
+        );
         assert_eq!([game.mobs[0].yaw, game.mobs[0].head_pitch], expected);
     }
     game.build_registries();
@@ -90,9 +104,7 @@ fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
 
     game.mobs[0].head_pitch = 360.0;
     assert!(
-        game.run_command(
-            "tp @e[type=minecraft:zombie,limit=1] @e[type=minecraft:zombie,limit=1]"
-        )
+        game.run_command("tp @e[type=minecraft:zombie,limit=1] @e[type=minecraft:zombie,limit=1]")
     );
     assert_eq!(
         game.mobs[0].head_pitch, 0.0,
@@ -131,7 +143,14 @@ fn teleport_to_the_current_position_marks_the_player_for_sync() {
         let at = Vec3::new(0.5, 64.0, 0.5);
         game.player = Some(PlayerMotion::new(game.motion, at).unwrap());
 
-        game.teleport_to_in_level(Target::Player, [at.x, at.y, at.z], None, [false; 3], false, false);
+        game.teleport_to_in_level(
+            Target::Player,
+            [at.x, at.y, at.z],
+            None,
+            [false; 3],
+            false,
+            false,
+        );
 
         assert!(game.player.as_ref().is_some_and(|p| p.teleported));
     });

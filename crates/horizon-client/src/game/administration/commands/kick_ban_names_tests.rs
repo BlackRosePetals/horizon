@@ -255,7 +255,9 @@ fn a_command_block_ban_keeps_its_name_after_execute_in() {
     assert_eq!(back, overworld);
     assert_eq!(game.dim, crate::game::Dim::Nether);
     // A different command block at the same coordinates in the nether.
-    game.world.block_entities.insert((0, 100, 0), named("Decoy"));
+    game.world
+        .block_entities
+        .insert((0, 100, 0), named("Decoy"));
     game.command_source = Some(crate::game::commands::execute::Source {
         entity: None,
         pos: [0.5, 100.5, 0.5],

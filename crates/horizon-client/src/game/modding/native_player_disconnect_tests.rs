@@ -198,7 +198,15 @@ fn disconnect_forwards_to_the_players_owning_region() {
             );
             b.run_region_tasks();
             assert_eq!(left_reason(&b, 13), "Kicked from region A");
-            assert!(b.lan.as_ref().unwrap().hub.guest(13).unwrap().disconnect_pending);
+            assert!(
+                b.lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(13)
+                    .unwrap()
+                    .disconnect_pending
+            );
             let sent_b = disconnects(&to_b);
             assert_eq!(sent_b.len(), 1);
             assert_eq!(
@@ -225,7 +233,15 @@ fn disconnect_forwards_to_the_players_owning_region() {
                 disconnects(&to_a),
                 [translatable("multiplayer.disconnect.kicked", &[])]
             );
-            assert!(a.lan.as_ref().unwrap().hub.guest(12).unwrap().disconnect_pending);
+            assert!(
+                a.lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .disconnect_pending
+            );
 
             // Offline, stale and mismatched handles are refused without queueing tasks.
             let offline = mod_api::__private::game::player_ref(p13.entity(), 999);

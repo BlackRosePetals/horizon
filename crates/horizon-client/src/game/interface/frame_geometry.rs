@@ -129,7 +129,9 @@ impl Game<'_> {
     /// The texture, UV region, optional standalone dynamic handle, and model width that the
     /// first-person arms use, including the fallback when the player's skin has not reached the
     /// atlas.
-    fn first_person_arm_skin(&self) -> Option<(&str, horizon_client::hud::Rect, Option<u32>, bool)> {
+    fn first_person_arm_skin(
+        &self,
+    ) -> Option<(&str, horizon_client::hud::Rect, Option<u32>, bool)> {
         let model = self.player_model.as_ref();
         let slim = model.is_some_and(|m| m.slim);
         if let Some(skin) = model.and_then(|m| m.skin.as_deref())

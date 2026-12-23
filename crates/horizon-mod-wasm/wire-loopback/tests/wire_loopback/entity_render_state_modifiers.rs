@@ -35,7 +35,8 @@ impl Hooks for Native {
 }
 
 #[test]
-fn wire_loopback_entity_render_state_modifiers_register_and_modify_alike_for_native_and_guest_mods() {
+fn wire_loopback_entity_render_state_modifiers_register_and_modify_alike_for_native_and_guest_mods()
+{
     struct Client;
     impl mod_api::Host for Client {}
     mod_api::impl_host_areas!(Client);

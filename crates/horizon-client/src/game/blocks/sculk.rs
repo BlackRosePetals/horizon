@@ -2082,7 +2082,11 @@ impl Game<'_> {
         {
             let key = (step.x, step.y, step.z);
             // The listener index is kept by stored position; `key` is where the entity stands.
-            if !self.sculk.index.contains(&self.world.block_entities.stored(key)) {
+            if !self
+                .sculk
+                .index
+                .contains(&self.world.block_entities.stored(key))
+            {
                 continue;
             }
             let state = self.world.block(key.0, key.1, key.2);
@@ -2883,9 +2887,9 @@ impl Game<'_> {
             && let Some(EventSource::Mob(id)) = blast.source
             && self.mob_slot(id).is_none()
         {
-            ctx.targetable = blast.source_bounds.is_none_or(|b| {
-                warden_brain::box_within_border(Some(self.border.geometry()), b)
-            });
+            ctx.targetable = blast
+                .source_bounds
+                .is_none_or(|b| warden_brain::box_within_border(Some(self.border.geometry()), b));
         }
         self.post_game_event("minecraft:explode", at, ctx);
     }
@@ -3871,14 +3875,26 @@ mod tests {
 
     #[test]
     fn game_event_cause_uses_acting_guest() {
-        assert_eq!(event_cause(Some(Who::Player.into()), Some(42), None), Some(42));
+        assert_eq!(
+            event_cause(Some(Who::Player.into()), Some(42), None),
+            Some(42)
+        );
         assert_eq!(event_cause(Some(Who::Player.into()), None, None), None);
         // Nobody acting, but the context names the player by UUID (a guest
         // boat driver's splash): that guest is the cause.
-        assert_eq!(event_cause(Some(Who::Player.into()), None, Some(42)), Some(42));
+        assert_eq!(
+            event_cause(Some(Who::Player.into()), None, Some(42)),
+            Some(42)
+        );
         // An acting guest still wins over the named one.
-        assert_eq!(event_cause(Some(Who::Player.into()), Some(7), Some(42)), Some(7));
-        assert_eq!(event_cause(Some(Who::Mob(7).into()), Some(42), None), Some(7));
+        assert_eq!(
+            event_cause(Some(Who::Player.into()), Some(7), Some(42)),
+            Some(7)
+        );
+        assert_eq!(
+            event_cause(Some(Who::Mob(7).into()), Some(42), None),
+            Some(7)
+        );
         assert_eq!(
             event_cause(Some(EventSource::Entity(99)), Some(42), None),
             Some(99)

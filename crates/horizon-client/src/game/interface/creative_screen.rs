@@ -56,8 +56,9 @@ impl Game<'_> {
 
         let paintings = self.painting_variants();
         let is_placeable = |id: &str| paintings.placeable.iter().any(|p| p.as_ref() == id);
-        if !self.creative_screen.matches_painting_holders(
-            paintings.all.iter().map(|v| {
+        if !self
+            .creative_screen
+            .matches_painting_holders(paintings.all.iter().map(|v| {
                 (
                     v.id.as_ref(),
                     v.width,
@@ -66,8 +67,8 @@ impl Game<'_> {
                     v.title.as_ref(),
                     v.author.as_ref(),
                 )
-            }),
-        ) {
+            }))
+        {
             let holders = paintings
                 .all
                 .iter()
@@ -89,8 +90,9 @@ impl Game<'_> {
             .instrument_tag_order
             .get("minecraft:goat_horns")
             .map_or(&[][..], Vec::as_slice);
-        if !self.creative_screen.matches_instrument_holders(
-            horns.iter().map(|id| {
+        if !self
+            .creative_screen
+            .matches_instrument_holders(horns.iter().map(|id| {
                 (
                     id.as_str(),
                     items
@@ -98,8 +100,8 @@ impl Game<'_> {
                         .get(id)
                         .and_then(|i| i.description.as_ref()),
                 )
-            }),
-        ) {
+            }))
+        {
             let holders = horns
                 .iter()
                 .map(|id| horizon_client::creative::InstrumentHolder {
@@ -498,7 +500,10 @@ impl Game<'_> {
             let trash = Self::creative_trash_hovered(batch, cursor);
             let (tx, ty) = Creative::TRASH_POSITION;
             // Destroy Item is no slot of the menu, and is clicked like one.
-            horizon_client::widgets::target_as([ox + tx, oy + ty, 16.0, 16.0], horizon_client::widgets::Kind::Slot);
+            horizon_client::widgets::target_as(
+                [ox + tx, oy + ty, 16.0, 16.0],
+                horizon_client::widgets::Kind::Slot,
+            );
             if trash {
                 self.draw_slot_highlight(batch, false, ox + tx, oy + ty);
             }
@@ -511,7 +516,10 @@ impl Game<'_> {
         } else {
             let window = self.creative_screen.display_window(&self.pack.names);
             for (slot, (dx, dy)) in Creative::display_slots() {
-                horizon_client::widgets::target_as([ox + dx, oy + dy, 16.0, 16.0], horizon_client::widgets::Kind::Slot);
+                horizon_client::widgets::target_as(
+                    [ox + dx, oy + dy, 16.0, 16.0],
+                    horizon_client::widgets::Kind::Slot,
+                );
                 let Some(stack) = window.stack(slot) else {
                     continue;
                 };
@@ -544,7 +552,10 @@ impl Game<'_> {
             let drag = self.drag_view();
             for c in 0..9 {
                 let (x, y) = (ox + 9.0 + c as f32 * 18.0, oy + 112.0);
-                horizon_client::widgets::target_as([x, y, 16.0, 16.0], horizon_client::widgets::Kind::Slot);
+                horizon_client::widgets::target_as(
+                    [x, y, 16.0, 16.0],
+                    horizon_client::widgets::Kind::Slot,
+                );
                 let over = hovered_slot == Some(c);
                 if over {
                     self.draw_slot_highlight(batch, false, x, y);

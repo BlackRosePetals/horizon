@@ -376,13 +376,7 @@ impl Game<'_> {
         for pos in tops {
             self.bubble_column_particles(pos);
         }
-        self.entity_powder_snow_particles(
-            from,
-            f.position,
-            f.bounds(),
-            f.velocity,
-            false,
-        );
+        self.entity_powder_snow_particles(from, f.position, f.bounds(), f.velocity, false);
         // FallingBlockEntity.tick handles its portal after the move's block
         // effects, before placing/dropping on the floor under an End portal.
         let teleported = self.falling_through_portal(f);

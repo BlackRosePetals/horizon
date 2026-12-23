@@ -232,12 +232,17 @@ fn print_falling_and_chain_clicks(game: &mut Game<'_>, tnt: i32) {
     };
     for case in ["open", "nearer_cow", "farther_cow", "wall", "out_of_reach"] {
         fresh(game);
-        game.falling
-            .update(0, |f| f.position.z = if case == "out_of_reach" { 7.5 } else { 5.5 });
+        game.falling.update(0, |f| {
+            f.position.z = if case == "out_of_reach" { 7.5 } else { 5.5 }
+        });
         if case == "nearer_cow" || case == "farther_cow" {
             let z = if case == "nearer_cow" { 4.5 } else { 6.5 };
-            game.mobs
-                .push(Mob::new(cow_id, cow_type.clone(), Vec3::new(0.5, 65.0, z), 0.0));
+            game.mobs.push(Mob::new(
+                cow_id,
+                cow_type.clone(),
+                Vec3::new(0.5, 65.0, z),
+                0.0,
+            ));
         }
         game.world
             .set(0, 65, 4, if case == "wall" { stone } else { air })
@@ -251,18 +256,24 @@ fn print_falling_and_chain_clicks(game: &mut Game<'_>, tnt: i32) {
     // Copassenger: player 7 and the falling block ride, through 901, the
     // root vehicle 900; the cow behind rides nothing.
     fresh(game);
-    game.mobs.push(Mob::new(
-        cow_id,
-        cow_type,
-        Vec3::new(0.5, 65.0, 6.5),
-        0.0,
-    ));
+    game.mobs
+        .push(Mob::new(cow_id, cow_type, Vec3::new(0.5, 65.0, 6.5), 0.0));
     game.riding = Some(901);
     if let Some(r) = game.remote.as_mut() {
-        r.passenger_vehicles
-            .insert(901, PassengerSeat { vehicle: 900, index: 0 });
-        r.passenger_vehicles
-            .insert(falling_id, PassengerSeat { vehicle: 901, index: 0 });
+        r.passenger_vehicles.insert(
+            901,
+            PassengerSeat {
+                vehicle: 900,
+                index: 0,
+            },
+        );
+        r.passenger_vehicles.insert(
+            falling_id,
+            PassengerSeat {
+                vehicle: 901,
+                index: 0,
+            },
+        );
     }
     println!("tnt-crosshair: chain copassenger {}", picked(game));
 
@@ -271,8 +282,13 @@ fn print_falling_and_chain_clicks(game: &mut Game<'_>, tnt: i32) {
     game.riding = None;
     if let Some(r) = game.remote.as_mut() {
         r.passenger_vehicles.clear();
-        r.passenger_vehicles
-            .insert(7, PassengerSeat { vehicle: falling_id, index: 0 });
+        r.passenger_vehicles.insert(
+            7,
+            PassengerSeat {
+                vehicle: falling_id,
+                index: 0,
+            },
+        );
     }
     println!("tnt-crosshair: chain root {}", picked(game));
 
@@ -280,10 +296,20 @@ fn print_falling_and_chain_clicks(game: &mut Game<'_>, tnt: i32) {
     fresh(game);
     if let Some(r) = game.remote.as_mut() {
         r.passenger_vehicles.clear();
-        r.passenger_vehicles
-            .insert(7, PassengerSeat { vehicle: 900, index: 0 });
-        r.passenger_vehicles
-            .insert(falling_id, PassengerSeat { vehicle: 999, index: 0 });
+        r.passenger_vehicles.insert(
+            7,
+            PassengerSeat {
+                vehicle: 900,
+                index: 0,
+            },
+        );
+        r.passenger_vehicles.insert(
+            falling_id,
+            PassengerSeat {
+                vehicle: 999,
+                index: 0,
+            },
+        );
     }
     println!("tnt-crosshair: chain unrelated {}", picked(game));
 }
@@ -600,7 +626,12 @@ fn check_falling_blocks_and_camera_vehicle_chain() {
 
             let falling_id = 801_u32;
             spawn_test_falling_block(game, falling_id, sand, Vec3::new(0.5, 65.0, 5.5));
-            track_test_entity(game, falling_id, "minecraft:falling_block", [0.5, 65.0, 5.5]);
+            track_test_entity(
+                game,
+                falling_id,
+                "minecraft:falling_block",
+                [0.5, 65.0, 5.5],
+            );
             let falling_ref = game.entity(falling_id).unwrap();
 
             // Open view: falling block is picked by crosshair, remote object hit, and client targeting.
@@ -683,7 +714,10 @@ fn check_falling_blocks_and_camera_vehicle_chain() {
             game.carts.clear();
             game.world.set(0, 65, 7, barrel).unwrap();
             game.falling.update(0, |f| f.position.z = 7.1);
-            assert!(game.falling_block_hit(game.entity_interaction_range()).is_none());
+            assert!(
+                game.falling_block_hit(game.entity_interaction_range())
+                    .is_none()
+            );
             assert!(
                 !game.spectator_crosshair(),
                 "out-of-entity-reach falling block still hides barrel behind it"
@@ -729,16 +763,41 @@ fn check_falling_blocks_and_camera_vehicle_chain() {
 
             game.riding = Some(901);
             if let Some(r) = game.remote.as_mut() {
-                r.passenger_vehicles
-                    .insert(901, PassengerSeat { vehicle: 900, index: 0 });
-                r.passenger_vehicles
-                    .insert(7, PassengerSeat { vehicle: 901, index: 0 });
-                r.passenger_vehicles
-                    .insert(falling_id, PassengerSeat { vehicle: 901, index: 0 });
-                r.passenger_vehicles
-                    .insert(chained_tnt_id, PassengerSeat { vehicle: 900, index: 0 });
-                r.passenger_vehicles
-                    .insert(902, PassengerSeat { vehicle: 900, index: 0 });
+                r.passenger_vehicles.insert(
+                    901,
+                    PassengerSeat {
+                        vehicle: 900,
+                        index: 0,
+                    },
+                );
+                r.passenger_vehicles.insert(
+                    7,
+                    PassengerSeat {
+                        vehicle: 901,
+                        index: 0,
+                    },
+                );
+                r.passenger_vehicles.insert(
+                    falling_id,
+                    PassengerSeat {
+                        vehicle: 901,
+                        index: 0,
+                    },
+                );
+                r.passenger_vehicles.insert(
+                    chained_tnt_id,
+                    PassengerSeat {
+                        vehicle: 900,
+                        index: 0,
+                    },
+                );
+                r.passenger_vehicles.insert(
+                    902,
+                    PassengerSeat {
+                        vehicle: 900,
+                        index: 0,
+                    },
+                );
             }
 
             assert_eq!(
@@ -776,8 +835,13 @@ fn check_falling_blocks_and_camera_vehicle_chain() {
             game.riding = None;
             if let Some(r) = game.remote.as_mut() {
                 r.passenger_vehicles.remove(&7);
-                r.passenger_vehicles
-                    .insert(903, PassengerSeat { vehicle: 900, index: 0 });
+                r.passenger_vehicles.insert(
+                    903,
+                    PassengerSeat {
+                        vehicle: 900,
+                        index: 0,
+                    },
+                );
                 r.camera = Some(903);
             }
             assert_eq!(

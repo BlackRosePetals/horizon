@@ -1225,7 +1225,8 @@ pub mod tests {
                     &from,
                     &to,
                     |host, resource| {
-                        (0..to.size(host)).any(|slot| to.resource(host, slot).as_ref() == Some(resource))
+                        (0..to.size(host))
+                            .any(|slot| to.resource(host, slot).as_ref() == Some(resource))
                     },
                     7,
                     tx,

@@ -265,7 +265,6 @@ impl Game<'_> {
             }
         }
     }
-
 }
 
 #[cfg(test)]

@@ -34,7 +34,8 @@ impl Meta {
     /// Whether the generation rate it was made at projects the rest of the way to
     /// [`FULL_RADIUS`] within [`EXTEND_LIMIT_SECONDS`].
     fn extension_fits(&self) -> bool {
-        let more = view_chunks(u64::from(FULL_RADIUS)).saturating_sub(view_chunks(u64::from(self.radius)));
+        let more =
+            view_chunks(u64::from(FULL_RADIUS)).saturating_sub(view_chunks(u64::from(self.radius)));
         self.radius < FULL_RADIUS
             && self
                 .chunks_per_second
@@ -115,9 +116,7 @@ impl Cache {
 
     /// Copies the world to `dest` with the region files a trial at `render_distance` can reach.
     pub(super) fn copy_to(&self, dest: &Path, render_distance: u32) -> io::Result<()> {
-        copy_tree(&self.world(), dest, &|x, z| {
-            reaches(x, z, render_distance)
-        })
+        copy_tree(&self.world(), dest, &|x, z| reaches(x, z, render_distance))
     }
 }
 
@@ -210,7 +209,10 @@ mod tests {
         assert_eq!(cache.ensure(Mode::Quick, &mut generate).unwrap(), 64);
         assert_eq!(cache.ensure(Mode::Thorough, &mut generate).unwrap(), 64);
         assert_eq!(*calls.borrow(), [32, 64]);
-        assert_eq!(fs::read_to_string(cache.world().join("level.dat")).unwrap(), "64");
+        assert_eq!(
+            fs::read_to_string(cache.world().join("level.dat")).unwrap(),
+            "64"
+        );
     }
 
     #[test]
@@ -231,8 +233,12 @@ mod tests {
         let root = dir();
         let calls = RefCell::new(Vec::new());
         let mut generate = generator(&calls, 2573, 100.0);
-        Cache::new(root.path(), "one").ensure(Mode::Quick, &mut generate).unwrap();
-        Cache::new(root.path(), "two").ensure(Mode::Quick, &mut generate).unwrap();
+        Cache::new(root.path(), "one")
+            .ensure(Mode::Quick, &mut generate)
+            .unwrap();
+        Cache::new(root.path(), "two")
+            .ensure(Mode::Quick, &mut generate)
+            .unwrap();
         assert_eq!(*calls.borrow(), [32, 32]);
     }
 
@@ -245,7 +251,13 @@ mod tests {
         fs::write(world.join("level.dat"), "level").unwrap();
         // The flights are around chunk (-70, -36..-22): regions x -3, z -2 and -1. Spawn is region
         // 0,0 and its neighbours below and left. Anything else is out of reach at render distance 2.
-        for name in ["r.-3.-2.mca", "r.-3.-1.mca", "r.0.0.mca", "r.-3.0.mca", "r.5.5.mca"] {
+        for name in [
+            "r.-3.-2.mca",
+            "r.-3.-1.mca",
+            "r.0.0.mca",
+            "r.-3.0.mca",
+            "r.5.5.mca",
+        ] {
             fs::write(world.join("region").join(name), name).unwrap();
         }
         let dest = root.path().join("copy");

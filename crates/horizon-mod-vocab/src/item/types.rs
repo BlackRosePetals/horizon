@@ -1,7 +1,7 @@
 // Types that lived in the API root before the domain split.
 use crate::*;
-use std::collections::BTreeSet;
 use horizon_core::equipment_slot::EquipmentSlot;
+use std::collections::BTreeSet;
 
 /// A baked standalone model resolved through [`RenderAssets::model`].
 /// Retain it between frames; reacquire it after a successful resource reload.

@@ -382,7 +382,11 @@ fn a_lingering_cloud_skips_a_player_no_effect_can_affect() {
         "the mob is dosed"
     );
     let victims = &game.breath_clouds[0].potion.as_ref().unwrap().victims;
-    assert_eq!(victims.len(), 1, "only one victim takes a reapplication slot");
+    assert_eq!(
+        victims.len(),
+        1,
+        "only one victim takes a reapplication slot"
+    );
     assert!(
         matches!(victims[0].0, Victim::Mob(9001)),
         "the mob is the victim, not the denied player"

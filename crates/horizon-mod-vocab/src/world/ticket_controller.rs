@@ -31,7 +31,9 @@ pub enum TicketFootprint {
 /// center chunk ([`TicketFootprint::Compact1x1`]) or the 3×3 around it
 /// ([`TicketFootprint::Compact3x3`]). Player-covered chunks keep their usual
 /// spawning.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, horizon_mod_api_macros::Wire)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, horizon_mod_api_macros::Wire,
+)]
 #[non_exhaustive]
 pub struct ChunkLoader {
     /// The loader's block.

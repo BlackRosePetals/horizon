@@ -494,8 +494,7 @@ mod tests {
         context.source = player(10.0, 20.0, true);
         assert_eq!(context.placer(), player(90.0, 0.0, false));
 
-        let mut context =
-            PlacementContext::directional(pos, Direction::West, Direction::Up, None);
+        let mut context = PlacementContext::directional(pos, Direction::West, Direction::Up, None);
         assert_eq!((context.yaw, context.pitch), (90.0, 0.0));
         assert_eq!(context.placer(), context.source);
         context.sneaking = true;
@@ -508,8 +507,7 @@ mod tests {
 
     #[test]
     fn a_placement_crosses_to_wasm_as_its_placer() {
-        let mut context =
-            PlacementContext::new(BlockPos::new(4, 64, -2), Direction::Up, None);
+        let mut context = PlacementContext::new(BlockPos::new(4, 64, -2), Direction::Up, None);
         context.hit_pos = BlockPos::new(4, 63, -2);
         context.inside = true;
         context.replace_clicked = true;

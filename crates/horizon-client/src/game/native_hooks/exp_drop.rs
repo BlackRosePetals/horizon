@@ -96,11 +96,8 @@ impl Game<'_> {
             let amount = level
                 .part_break_experience(pos, state, breaker, tool.as_ref())
                 .unwrap_or_else(|| {
-                    horizon_world::level::removal::break_experience(
-                        &mut level.world.random,
-                        kind,
-                    )
-                    .unwrap_or(0)
+                    horizon_world::level::removal::break_experience(&mut level.world.random, kind)
+                        .unwrap_or(0)
                 });
             Some(
                 if tool

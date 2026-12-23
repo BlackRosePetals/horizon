@@ -315,12 +315,7 @@ fn a_spectator_outlines_only_interactable_blocks() {
         ([1, 64, 0], "minecraft:nether_portal"),
         ([2, 64, 0], "minecraft:stone"),
     ] {
-        let state = game
-            .pack
-            .assets
-            .registry
-            .default_state(name)
-            .unwrap();
+        let state = game.pack.assets.registry.default_state(name).unwrap();
         game.world.set(pos[0], pos[1], pos[2], state).unwrap();
     }
     let hit = |pos: [i32; 3]| crate::game::Hit {

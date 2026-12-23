@@ -120,7 +120,10 @@ impl Game<'_> {
             },
             PlayerRead::Guest(g) => numbered(&g.ender_items),
         };
-        Some(super::native_player_inventory::convertible_stacks(slots, |(_, stack)| stack))
+        Some(super::native_player_inventory::convertible_stacks(
+            slots,
+            |(_, stack)| stack,
+        ))
     }
 
     /// `PlayerEnderChestContainer.setItem`, in the player's turn.

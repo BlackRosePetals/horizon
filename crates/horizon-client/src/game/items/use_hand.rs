@@ -276,7 +276,9 @@ impl Game<'_> {
                     && empty_template_ran
                     && branch == UseBranch::WithoutItem
                     && self.hand == Hand::Main
-                    && self.mod_menu_at((hit.pos[0], hit.pos[1], hit.pos[2])).is_some()
+                    && self
+                        .mod_menu_at((hit.pos[0], hit.pos[1], hit.pos[2]))
+                        .is_some()
                 {
                     self.open_block_effect_menu(hit.pos);
                     result = InteractionResult::Success;
@@ -1109,7 +1111,9 @@ impl Game<'_> {
         // negative amount's split grew the stack by |amount| — except
         // i32::MIN, whose wrapping negation in vanilla `grow(-amount)`
         // stays i32::MIN and empties the stack instead.
-        if !self.creative && let Some(i) = arrow_slot {
+        if !self.creative
+            && let Some(i) = arrow_slot
+        {
             let cell = self.stack_in_mut(i);
             if let Some(s) = cell.as_mut() {
                 if ammo_use > 0 && !first_empty {

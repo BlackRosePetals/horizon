@@ -123,21 +123,22 @@ fn item_replace_from_chest_caps_furnace_stacks() {
                 .map(|s| (s.item.to_string(), s.count))
         };
         assert_eq!(source(game, 0), Some(("minecraft:coal".into(), 99)));
-        assert_eq!(
-            source(game, 1),
-            Some(("minecraft:cobblestone".into(), 99))
+        assert_eq!(source(game, 1), Some(("minecraft:cobblestone".into(), 99)));
+        assert!(
+            game.run_command(
+                "item replace block 4 200 4 container.0 from block 8 200 4 container.1"
+            )
         );
-        assert!(game.run_command(
-            "item replace block 4 200 4 container.0 from block 8 200 4 container.1"
-        ));
         assert_eq!(
             game.slot_get(&Slot::Block([4, 200, 4], 0))
                 .map(|s| (s.item.to_string(), s.count)),
             Some(("minecraft:cobblestone".into(), 64))
         );
-        assert!(game.run_command(
-            "item replace block 4 200 4 container.1 from block 8 200 4 container.0"
-        ));
+        assert!(
+            game.run_command(
+                "item replace block 4 200 4 container.1 from block 8 200 4 container.0"
+            )
+        );
         assert_eq!(
             game.slot_get(&Slot::Block([4, 200, 4], 1))
                 .map(|s| (s.item.to_string(), s.count)),
@@ -145,10 +146,7 @@ fn item_replace_from_chest_caps_furnace_stacks() {
         );
         // The copy leaves the source stacks untouched.
         assert_eq!(source(game, 0), Some(("minecraft:coal".into(), 99)));
-        assert_eq!(
-            source(game, 1),
-            Some(("minecraft:cobblestone".into(), 99))
-        );
+        assert_eq!(source(game, 1), Some(("minecraft:cobblestone".into(), 99)));
     });
 }
 
@@ -531,7 +529,10 @@ fn loot_mine_air_names_the_block_not_its_id() {
         assert!(game.run_command("setblock 12 200 4 chest"));
         assert!(!game.run_command("loot replace block 12 200 4 container.0 mine 4 200 4"));
         let lines = game.ui.chat.recent_lines(4);
-        assert!(lines.iter().any(|l| l == "Block Air has no loot table"), "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l == "Block Air has no loot table"),
+            "{lines:?}"
+        );
     });
 }
 
@@ -540,39 +541,37 @@ fn loot_mine_air_names_the_block_not_its_id() {
 fn block_container_takes_hotbar_and_inventory_slot_names() {
     with_game(|game| {
         assert!(game.run_command("setblock 4 200 4 chest"));
-        assert!(game.run_command(
-            "item replace block 4 200 4 inventory.9 with minecraft:warped_planks"
-        ));
+        assert!(
+            game.run_command("item replace block 4 200 4 inventory.9 with minecraft:warped_planks")
+        );
         assert_eq!(
             game.slot_get(&Slot::Block([4, 200, 4], 18))
                 .map(|s| (s.item.to_string(), s.count)),
             Some(("minecraft:warped_planks".into(), 1))
         );
-        assert!(game.run_command(
-            "item replace block 4 200 4 hotbar.0 with minecraft:stone"
-        ));
+        assert!(game.run_command("item replace block 4 200 4 hotbar.0 with minecraft:stone"));
         assert_eq!(
             game.slot_get(&Slot::Block([4, 200, 4], 0))
                 .map(|s| (s.item.to_string(), s.count)),
             Some(("minecraft:stone".into(), 1))
         );
-        assert!(game.run_command(
-            "loot replace block 4 200 4 hotbar.1 loot minecraft:entities/pig"
-        ));
+        assert!(
+            game.run_command("loot replace block 4 200 4 hotbar.1 loot minecraft:entities/pig")
+        );
         assert_eq!(
-            game.slot_get(&Slot::Block([4, 200, 4], 1)).map(|s| s.item.to_string()),
+            game.slot_get(&Slot::Block([4, 200, 4], 1))
+                .map(|s| s.item.to_string()),
             Some("minecraft:porkchop".into())
         );
         // A counted `hotbar.8` continues by slot id into id 9, clearing the
         // stone there (the pig table yields one stack).
-        assert!(game.run_command(
-            "item replace block 4 200 4 container.9 with minecraft:stone"
-        ));
-        assert!(game.run_command(
-            "loot replace block 4 200 4 hotbar.8 2 loot minecraft:entities/pig"
-        ));
+        assert!(game.run_command("item replace block 4 200 4 container.9 with minecraft:stone"));
+        assert!(
+            game.run_command("loot replace block 4 200 4 hotbar.8 2 loot minecraft:entities/pig")
+        );
         assert_eq!(
-            game.slot_get(&Slot::Block([4, 200, 4], 8)).map(|s| s.item.to_string()),
+            game.slot_get(&Slot::Block([4, 200, 4], 8))
+                .map(|s| s.item.to_string()),
             Some("minecraft:porkchop".into())
         );
         assert_ne!(
@@ -589,9 +588,7 @@ fn decorated_pot_is_a_one_slot_container_for_commands() {
     with_game(|game| {
         assert!(game.run_command("setblock 4 200 4 decorated_pot"));
         assert!(game.run_command("execute if slots block 4 200 4 container.*"));
-        assert!(game.run_command(
-            "item replace block 4 200 4 container.0 with minecraft:stone"
-        ));
+        assert!(game.run_command("item replace block 4 200 4 container.0 with minecraft:stone"));
 
         assert_eq!(
             game.slot_get(&Slot::Block([4, 200, 4], 0))
@@ -611,10 +608,7 @@ fn item_replace_into_a_stands_armor_star_reaches_the_head() {
         assert!(game.run_command(
             "item replace entity @e[type=minecraft:armor_stand,limit=1] armor.* with minecraft:stone_brick_wall[glider={}] 1"
         ));
-        let stand = game
-            .armor_stands
-            .first()
-            .expect("the summoned stand");
+        let stand = game.armor_stands.first().expect("the summoned stand");
         assert_eq!(
             stand
                 .equipment

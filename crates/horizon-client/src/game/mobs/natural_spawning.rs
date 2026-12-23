@@ -1396,7 +1396,13 @@ impl<H: LevelHost> NaturalLevel for Level<'_, H> {
             return Vec::new();
         };
         let starts = |sx, sz| Some(locator.starts_at(sx, sz));
-        reaching(chunk, [x, y, z], self.w.world.chunks.alias(), wanted, &starts)
+        reaching(
+            chunk,
+            [x, y, z],
+            self.w.world.chunks.alias(),
+            wanted,
+            &starts,
+        )
         .unwrap_or_default()
         .into_iter()
         .map(|reach| StructureAt {
@@ -2659,7 +2665,12 @@ mod tests {
             game.update_chunk_tickets();
             let monsters = |game: &mut Game<'_>, chunk_x: i32| {
                 game.mobs.clear();
-                let kind = game.res.mob_types().get("minecraft:zombie").unwrap().clone();
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
                 let at = Vec3::new(f64::from(chunk_x * 16) + 8.5, 64.0, 8.5);
                 game.mobs
                     .extend((0..71).map(|id| Mob::new(id, kind.clone(), at, 0.0)));
@@ -2821,8 +2832,9 @@ mod tests {
             // roll, chunk 1 must not see that second draw as a hit.
             let mut grouped_hit_seed = 0i64;
             loop {
-                let mut probe =
-                    horizon_core::random::LevelRandom::for_level(LegacyRandom::new(grouped_hit_seed));
+                let mut probe = horizon_core::random::LevelRandom::for_level(LegacyRandom::new(
+                    grouped_hit_seed,
+                ));
                 let mut chunks = vec![(0, 0), (1, 0)];
                 shuffle_spawning_chunks(&mut chunks, &mut probe);
                 if probe.next_int_bound(100_000) != Ok(0) && probe.next_int_bound(100_000) == Ok(0)

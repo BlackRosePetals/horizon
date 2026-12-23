@@ -261,10 +261,7 @@ fn an_over_max_stack_written_to_an_ender_slot_is_limited_to_the_container_max() 
             "minecraft:max_stack_size",
             Some(horizon_core::nbt::Tag::Byte(99)),
         );
-        assert!(game.slot_set(
-            &super::commands::items::Slot::Ender(2),
-            Some(wide),
-        ));
+        assert!(game.slot_set(&super::commands::items::Slot::Ender(2), Some(wide),));
         assert_eq!(game.ender_items[2].as_ref().map(|s| s.count), Some(99));
     });
 }
@@ -413,7 +410,10 @@ fn an_unknown_item_leaves_the_rest_of_the_ender_chest_readable() {
     with_guests(|game| {
         let b = game.players().server_players()[1];
         let pearls = api_item(game, r#"{id:"minecraft:ender_pearl",count:16}"#).unwrap();
-        assert_eq!(b.set_ender_chest_slot(game, 1, Some(pearls.clone())), Ok(()));
+        assert_eq!(
+            b.set_ender_chest_slot(game, 1, Some(pearls.clone())),
+            Ok(())
+        );
         let host = game.lan.as_mut().unwrap();
         let index = host.hub.guests.iter().position(|g| g.conn == 13).unwrap();
         host.hub.guests.update(index, |g| {

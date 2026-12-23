@@ -228,9 +228,7 @@ fn merging_id_cannot_change_an_arrows_class_and_removing_owner_clears_it() {
         assert!(p.is_spectral_arrow());
         assert!(p.arrow.as_deref().unwrap().spectral);
         assert_eq!(p.arrow.as_deref().unwrap().spectral_duration, 600);
-        assert!(game.run_command(
-            "data remove entity 00001234-0000-0000-0000-000000000004 item"
-        ));
+        assert!(game.run_command("data remove entity 00001234-0000-0000-0000-000000000004 item"));
         let p = game
             .creatures
             .projectiles
@@ -296,8 +294,9 @@ fn a_data_edit_adopts_can_break_on_a_non_arrow_projectile() {
                 .clone()
         };
         assert_eq!(live(game).can_break, None);
-        let predicate =
-            horizon_core::nbt::parse_snbt("{blocks:\"minecraft:chorus_flower\"}").unwrap().0;
+        let predicate = horizon_core::nbt::parse_snbt("{blocks:\"minecraft:chorus_flower\"}")
+            .unwrap()
+            .0;
         assert!(game.run_command(&format!(
             "data merge entity {uuid} {{can_break:{{blocks:\"minecraft:chorus_flower\"}}}}"
         )));
@@ -309,7 +308,9 @@ fn a_data_edit_adopts_can_break_on_a_non_arrow_projectile() {
         assert!(game.run_command(&format!(
             "data modify entity {uuid} can_break set value {{blocks:\"minecraft:stone\"}}"
         )));
-        let stone = horizon_core::nbt::parse_snbt("{blocks:\"minecraft:stone\"}").unwrap().0;
+        let stone = horizon_core::nbt::parse_snbt("{blocks:\"minecraft:stone\"}")
+            .unwrap()
+            .0;
         assert_eq!(live(game).can_break, Some(stone));
         // Removing the key clears the predicate (`orElse(null)`), and the
         // save no longer writes one back.

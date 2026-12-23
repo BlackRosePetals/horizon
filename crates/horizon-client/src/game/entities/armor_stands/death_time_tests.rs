@@ -32,8 +32,7 @@ fn say(game: &mut Game<'_>, command: &str) -> (bool, String) {
     )
 }
 
-const HELMET: &str =
-    "execute if entity @e[type=item,nbt={Item:{id:\"minecraft:diamond_helmet\"}}]";
+const HELMET: &str = "execute if entity @e[type=item,nbt={Item:{id:\"minecraft:diamond_helmet\"}}]";
 
 /// A stand saved at 0.1 health simply exists: ticking does not break it,
 /// only a damaging hurt does (`causeDamage` through `in_fire` on a burning
@@ -53,7 +52,11 @@ fn a_low_health_stand_survives_ticking_until_damaged() {
     for _ in 0..25 {
         game.tick_armor_stands().unwrap();
     }
-    assert_eq!(game.armor_stands.len(), 1, "low health alone does not break it");
+    assert_eq!(
+        game.armor_stands.len(),
+        1,
+        "low health alone does not break it"
+    );
     assert_eq!(game.armor_stands[0].health, 0.1);
     assert_eq!(game.armor_stands[0].death_time, 0);
     // A damaging hurt breaks it, loot and equipment and all.
@@ -85,7 +88,10 @@ fn a_zero_health_stand_expires_without_drops() {
     }
     let uuid = "00007a69-0000-0000-0000-000000000003";
     let (_, said) = say(&mut game, &format!("data get entity {uuid} DeathTime"));
-    assert!(said.ends_with(": 19s"), "the save's DeathTime is live: {said}");
+    assert!(
+        said.ends_with(": 19s"),
+        "the save's DeathTime is live: {said}"
+    );
     game.tick_armor_stands().unwrap();
     assert!(game.armor_stands.is_empty(), "discarded at DeathTime 20");
     assert!(
@@ -117,9 +123,7 @@ fn a_stand_merged_to_zero_health_expires_without_drops() {
          equipment:{head:{id:\"minecraft:diamond_helmet\",count:1}}}"
     ));
     let uuid = "00007a69-0000-0000-0000-000000000005";
-    assert!(game.run_command(&format!(
-        "data merge entity {uuid} {{Health:0.0f}}"
-    )));
+    assert!(game.run_command(&format!("data merge entity {uuid} {{Health:0.0f}}")));
     assert_eq!(game.armor_stands[0].health, 0.0);
     for _ in 0..19 {
         game.tick_armor_stands().unwrap();

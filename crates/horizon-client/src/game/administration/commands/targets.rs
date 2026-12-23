@@ -353,10 +353,7 @@ impl Game<'_> {
     /// is a fixed id: a selector resolves every candidate's type, and only
     /// the variable families (a mob's kind, a boat's wood, a mod's `Other`)
     /// own a string. The text is exactly `target_type`'s.
-    pub(in crate::game) fn target_type_cow(
-        &self,
-        t: Target,
-    ) -> std::borrow::Cow<'static, str> {
+    pub(in crate::game) fn target_type_cow(&self, t: Target) -> std::borrow::Cow<'static, str> {
         use std::borrow::Cow;
         match t {
             Target::Player | Target::Guest(_) => Cow::Borrowed("minecraft:player"),
@@ -406,9 +403,7 @@ impl Game<'_> {
                 .map_or_else(|| Cow::Borrowed(""), |o| Cow::Owned(o.kind.clone())),
             Target::Crystal(_) => Cow::Borrowed("minecraft:end_crystal"),
             // `EnderDragonPart` takes its parent's type.
-            Target::Dragon(_) | Target::DragonPart(_) => {
-                Cow::Borrowed("minecraft:ender_dragon")
-            }
+            Target::Dragon(_) | Target::DragonPart(_) => Cow::Borrowed("minecraft:ender_dragon"),
             Target::Tnt(_) => Cow::Borrowed("minecraft:tnt"),
             Target::Cushion(_) => Cow::Borrowed("minecraft:cushion"),
             Target::Falling(_) => Cow::Borrowed("minecraft:falling_block"),

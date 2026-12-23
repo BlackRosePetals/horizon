@@ -56,11 +56,7 @@ impl Game<'_> {
             let Some(mob) = self.player_model.as_mut() else {
                 return false;
             };
-            (
-                mob.skin.replace(name.clone()),
-                mob.slim,
-                mob.skin_3d.take(),
-            )
+            (mob.skin.replace(name.clone()), mob.slim, mob.skin_3d.take())
         };
         self.local_player_skin_override = Some(ActiveLocalPlayerSkin {
             saved_skin,

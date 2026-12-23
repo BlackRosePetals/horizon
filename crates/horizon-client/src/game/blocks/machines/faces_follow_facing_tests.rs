@@ -62,7 +62,8 @@ fn state_facing(
             registry
                 .state(horizon_world::registry::BlockStateId(i))
                 .is_some_and(|s| {
-                    s.name == block && s.properties.get("facing").map(String::as_str) == Some(facing)
+                    s.name == block
+                        && s.properties.get("facing").map(String::as_str) == Some(facing)
                 })
         })
         .unwrap_or_else(|| panic!("no {block} state facing {facing}"))
@@ -72,7 +73,9 @@ struct Machine;
 #[mod_api::__subscriptions]
 impl Hooks for Machine {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
-        r.block_entity_type("machine").blocks(&[MACHINE, UNTURNABLE, SLOTS_ONLY]).build();
+        r.block_entity_type("machine")
+            .blocks(&[MACHINE, UNTURNABLE, SLOTS_ONLY])
+            .build();
         for block in [MACHINE, UNTURNABLE, SLOTS_ONLY] {
             let key = r.block_key(block);
             r.block_container_facing(&key, "facing");
@@ -117,7 +120,9 @@ impl Hooks for Machine {
                     values: SIDES.map(String::from).to_vec(),
                 },
             );
-            machine.default_state.insert("facing".into(), "north".into());
+            machine
+                .default_state
+                .insert("facing".into(), "north".into());
             event.blocks.push(machine);
         }
         event
@@ -181,9 +186,15 @@ fn a_mod_blocks_faces_turn_with_its_facing_and_an_unturnable_one_keeps_them_fixe
             // A block whose states have no `facing` keeps all three, with the faces as declared
             // (fixed to the world): its block entity's slots still scatter when it is broken.
             let unturnable = registry.default_state(UNTURNABLE).unwrap().0;
-            let c = containers.get(&unturnable).expect("the unturnable block's slots");
-            let f = fluids.get(&unturnable).expect("the unturnable block's tanks");
-            let e = energy.get(&unturnable).expect("the unturnable block's energy");
+            let c = containers
+                .get(&unturnable)
+                .expect("the unturnable block's slots");
+            let f = fluids
+                .get(&unturnable)
+                .expect("the unturnable block's tanks");
+            let e = energy
+                .get(&unturnable)
+                .expect("the unturnable block's energy");
             for side in Direction::ALL {
                 let (slots, inserts, extracts): (&[usize], bool, bool) = match side {
                     North => (&[0], true, false),
@@ -201,11 +212,19 @@ fn a_mod_blocks_faces_turn_with_its_facing_and_an_unturnable_one_keeps_them_fixe
             // Only the slots turn: facing east, slot 0 is reached from the east, while energy still
             // goes in from the north and tank 0 is still there.
             let state = state_facing(registry, SLOTS_ONLY, "east");
-            let c = containers.get(&state).expect("the slots-only block's slots");
+            let c = containers
+                .get(&state)
+                .expect("the slots-only block's slots");
             let f = fluids.get(&state).expect("the slots-only block's tanks");
             let e = energy.get(&state).expect("the slots-only block's energy");
-            assert_eq!(c.faces, table_of(&[(East, vec![0]), (West, vec![1]), (Up, vec![2])]));
-            assert_eq!(f.faces, table_of(&[(North, vec![0]), (South, vec![1]), (Up, vec![2])]));
+            assert_eq!(
+                c.faces,
+                table_of(&[(East, vec![0]), (West, vec![1]), (Up, vec![2])])
+            );
+            assert_eq!(
+                f.faces,
+                table_of(&[(North, vec![0]), (South, vec![1]), (Up, vec![2])])
+            );
             assert_eq!(e.insert_faces, table_of(&[(North, true)]));
             assert_eq!(e.extract_faces, table_of(&[(South, true)]));
 
@@ -217,7 +236,8 @@ fn a_mod_blocks_faces_turn_with_its_facing_and_an_unturnable_one_keeps_them_fixe
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.world.block_entities.set_mod_fluids(fluids);
             let level = game.level("minecraft:overworld").unwrap();
-            let east = horizon_world::registry::BlockStateId(state_facing(registry, MACHINE, "east"));
+            let east =
+                horizon_world::registry::BlockStateId(state_facing(registry, MACHINE, "east"));
             let pos = [0, 64, 0];
             assert_eq!(
                 game.level_set_block(level, pos, east, BlockUpdateFlags::NEIGHBORS),
@@ -253,7 +273,11 @@ fn a_mod_blocks_faces_turn_with_its_facing_and_an_unturnable_one_keeps_them_fixe
             let north = level
                 .capability(game, &FLUIDS, pos, Some(mod_api::Direction::North))
                 .unwrap();
-            assert_eq!(north.size(game), 0, "north is a side of an east-facing machine");
+            assert_eq!(
+                north.size(game),
+                0,
+                "north is a side of an east-facing machine"
+            );
         });
     });
 }

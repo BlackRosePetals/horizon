@@ -183,7 +183,8 @@ fn a_canceled_blow_records_nothing_of_its_target() {
     let probe = Probe::default();
     with_probe(&probe, || {
         with_guests(|game| {
-            let dir = std::env::temp_dir().join(format!("horizon-pvp-cancel-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("horizon-pvp-cancel-{}", std::process::id()));
             let mut config = horizon_anticheat::Config {
                 log: String::new(),
                 ..Default::default()

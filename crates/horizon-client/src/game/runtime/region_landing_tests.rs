@@ -388,7 +388,10 @@ fn server_trips_survive_region_split_and_merge() {
             );
             a.tick_server_travel();
             born.game.tick_server_travel();
-            assert!(a.on_server_trip(kept_conn), "parent trip survives travel tick");
+            assert!(
+                a.on_server_trip(kept_conn),
+                "parent trip survives travel tick"
+            );
             assert!(
                 born.game.on_server_trip(moved_conn),
                 "carved trip survives travel tick"

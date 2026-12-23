@@ -230,7 +230,10 @@ fn the_hud_facts_read_the_keyboard_jump_a_source_does_not_hold() {
             false,
             horizon_client::hud_layout::ContextualBar::JumpableVehicle,
         );
-        assert!(facts.jump_key_down, "the keyboard jump reaches the HUD facts");
+        assert!(
+            facts.jump_key_down,
+            "the keyboard jump reaches the HUD facts"
+        );
         assert!(
             !facts.jump_charging,
             "with no jump scale the vehicle is not charging"

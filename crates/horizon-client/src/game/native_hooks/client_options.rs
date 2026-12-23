@@ -252,9 +252,7 @@ fn damage_tilt_strength_snapshot(s: &horizon_client::settings::Settings) -> f64 
 }
 
 /// The current `darkMojangStudiosBackground` option.
-fn dark_mojang_studios_background_snapshot(
-    s: &horizon_client::settings::Settings,
-) -> bool {
+fn dark_mojang_studios_background_snapshot(s: &horizon_client::settings::Settings) -> bool {
     s.file.bool("darkMojangStudiosBackground")
 }
 
@@ -419,7 +417,10 @@ mod tests {
         let mut keys = std::collections::HashSet::new();
         for (option, _) in every_option() {
             let (key, _) = client_option_key(option);
-            assert!(keys.insert(key), "{option:?} and another option share {key}");
+            assert!(
+                keys.insert(key),
+                "{option:?} and another option share {key}"
+            );
         }
     }
 
@@ -437,12 +438,9 @@ mod tests {
     #[test]
     fn valid_values_still_snap_to_their_step() {
         let settings = horizon_client::settings::Settings::default();
-        let (_, max_fps) = client_option_update(
-            &settings,
-            ClientOption::MaxFps,
-            ClientOptionValue::Int(125),
-        )
-        .unwrap();
+        let (_, max_fps) =
+            client_option_update(&settings, ClientOption::MaxFps, ClientOptionValue::Int(125))
+                .unwrap();
         assert_eq!(max_fps.max_fps, 120);
         let (_, entity_distance) = client_option_update(
             &settings,
@@ -456,12 +454,9 @@ mod tests {
     #[test]
     fn one_option_leaves_the_others_alone() {
         let before = horizon_client::settings::Settings::default();
-        let (_, after) = client_option_update(
-            &before,
-            ClientOption::Fov,
-            ClientOptionValue::Float(90.0),
-        )
-        .unwrap();
+        let (_, after) =
+            client_option_update(&before, ClientOption::Fov, ClientOptionValue::Float(90.0))
+                .unwrap();
         assert_eq!(after.fov, 90.0);
         assert_eq!(after.render_distance, before.render_distance);
         assert_eq!(after.chat_scale, before.chat_scale);
@@ -480,7 +475,10 @@ mod tests {
             (ClientOption::Fov, ClientOptionValue::Float(200.0)),
             (ClientOption::RenderDistance, ClientOptionValue::Int(1)),
             (ClientOption::Particles, ClientOptionValue::Int(3)),
-            (ClientOption::MainHand, ClientOptionValue::Text("middle".into())),
+            (
+                ClientOption::MainHand,
+                ClientOptionValue::Text("middle".into()),
+            ),
             (ClientOption::MaxFps, ClientOptionValue::Int(261)),
             (ClientOption::EntityDistance, ClientOptionValue::Float(5.1)),
             (

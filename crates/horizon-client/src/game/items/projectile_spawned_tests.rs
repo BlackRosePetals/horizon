@@ -314,17 +314,12 @@ fn an_angled_rocket_shot_draws_its_spawned_sound_after_the_spread() {
         // The dispenser closure: a real `Projectile.shoot` on the rocket's
         // random, capturing that random's state once the spread has drawn.
         let after_shot = std::cell::RefCell::new(None);
-        game.launch_angled_rocket(
-            Vec3::new(0.5, 70.0, 0.5),
-            &stack,
-            None,
-            |own| {
-                let mut shot = Projectile::new(ProjectileKind::Snowball, Vec3::ZERO, None);
-                shot.shoot(own, [0.0, 1.0, 0.0], 1.5, 12.0);
-                *after_shot.borrow_mut() = Some(own.clone());
-                shot.velocity
-            },
-        );
+        game.launch_angled_rocket(Vec3::new(0.5, 70.0, 0.5), &stack, None, |own| {
+            let mut shot = Projectile::new(ProjectileKind::Snowball, Vec3::ZERO, None);
+            shot.shoot(own, [0.0, 1.0, 0.0], 1.5, 12.0);
+            *after_shot.borrow_mut() = Some(own.clone());
+            shot.velocity
+        });
         let heard = played(game);
         // UniformFloat.sample: nextFloat() * (max - min) + min, volume first.
         let mut expected_random = after_shot.borrow().clone().unwrap();

@@ -23,9 +23,15 @@ pub(crate) fn rotate(
         Rotation::Clockwise180 => StructureRotation::Clockwise180,
         Rotation::Counterclockwise90 => StructureRotation::Counterclockwise90,
     };
-    ask(HookId::Rotate, "rotate", state, table, |host, asked, out| {
-        mod_api::world::rotation::native_rotate(host, asked, pos, rotation, out);
-    })
+    ask(
+        HookId::Rotate,
+        "rotate",
+        state,
+        table,
+        |host, asked, out| {
+            mod_api::world::rotation::native_rotate(host, asked, pos, rotation, out);
+        },
+    )
 }
 
 /// Asks the parts of `state`'s block for the state a template places, starting from the game's

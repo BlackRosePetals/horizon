@@ -14,6 +14,9 @@ impl Game<'_> {
             crate::game::native_server::PlayerRead::Guest(guest) => &guest.inventory,
         };
         let stacks = inventory.iter().flatten().cloned();
-        Some(crate::game::native_player_inventory::convertible_stacks(stacks, |stack| stack))
+        Some(crate::game::native_player_inventory::convertible_stacks(
+            stacks,
+            |stack| stack,
+        ))
     }
 }

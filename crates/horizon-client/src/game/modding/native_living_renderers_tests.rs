@@ -338,11 +338,7 @@ fn a_screens_local_player_draw_reports_the_server_id_to_living_model_posed() {
                 .expect("a player"),
             );
             game.player.as_mut().expect("a player").entity_id = 77;
-            let kind = game
-                .res
-                .player_type()
-                .clone()
-                .expect("a player type");
+            let kind = game.res.player_type().clone().expect("a player type");
             let at = horizon_core::geometry::Vec3::new(0.5, 64.0, 0.5);
             // The local player's own model as a screen draws it: synthetic id 0.
             let local = Mob::new(0, kind, at, 0.0);

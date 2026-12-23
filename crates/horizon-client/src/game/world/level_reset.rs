@@ -514,10 +514,8 @@ mod tests {
         use horizon_world::world_storage::{
             DIMENSION_CONVERT_JOURNALS, NATIVE_LEVEL, NATIVE_STORE, PRUNE_STAGING,
         };
-        let root = std::env::temp_dir().join(format!(
-            "level-reset-native-guard-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("level-reset-native-guard-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         write(&root.join(NATIVE_LEVEL));
         let overworld = root.join("dimensions/minecraft/overworld");

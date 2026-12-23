@@ -347,7 +347,11 @@ impl Game<'_> {
         let proj_changed = self.creatures.projectiles.stamp() != proj_stamp;
         let targets_changed = self.projectile_target_stamp() != target_stamp;
         *projectiles = self.creatures.projectiles.lift();
-        let reordered = proj_changed && !proj_ids.iter().copied().eq(projectiles.iter().map(|p| p.id));
+        let reordered = proj_changed
+            && !proj_ids
+                .iter()
+                .copied()
+                .eq(projectiles.iter().map(|p| p.id));
         if reordered {
             let indices: std::collections::HashMap<_, _> = projectiles
                 .iter()

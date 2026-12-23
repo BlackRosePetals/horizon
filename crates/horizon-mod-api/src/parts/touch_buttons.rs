@@ -36,11 +36,7 @@ pub mod tests {
             Ok(())
         );
         assert_eq!(
-            registrar.register_touch_button(TouchButtonSpec::new(
-                "use",
-                "action:key.use",
-                "Use"
-            )),
+            registrar.register_touch_button(TouchButtonSpec::new("use", "action:key.use", "Use")),
             Ok(())
         );
         let owners: Vec<_> = registrar
@@ -128,10 +124,8 @@ pub mod tests {
         // A mapping named like the explicit token, defaulting elsewhere: the
         // button still fires the token literally, so a second button on the
         // same token refuses startup naming the token, not the default.
-        registrar.register_key_mapping(KeyRegistration::new(
-            "key.keyboard.space",
-            "key.keyboard.z",
-        ));
+        registrar
+            .register_key_mapping(KeyRegistration::new("key.keyboard.space", "key.keyboard.z"));
         assert_eq!(
             registrar.register_touch_button(TouchButtonSpec::new(
                 "jump",

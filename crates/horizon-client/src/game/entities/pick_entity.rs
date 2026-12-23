@@ -8,8 +8,8 @@ use horizon_client::{
     save::uuid_text,
 };
 use horizon_core::geometry::Vec3;
-use std::collections::HashMap;
 use mod_api::{BlockPos, CrosshairTarget, EntityRef};
+use std::collections::HashMap;
 
 /// `Entity.canBePickedFromInside`, with `SulfurCube`'s override: a sulfur
 /// cube carrying a block cannot be picked when the view ray starts inside
@@ -247,8 +247,7 @@ impl Game<'_> {
             .iter()
             .filter(|f| f.id != 0 && !self.same_camera_vehicle_chain(f.id))
             .filter_map(|f| {
-                let distance =
-                    ray_box(eye, direction, reach, self.client_falling_block_bounds(f))?;
+                let distance = ray_box(eye, direction, reach, self.client_falling_block_bounds(f))?;
                 (distance < reach).then_some((f, distance))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))

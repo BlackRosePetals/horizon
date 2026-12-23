@@ -1225,7 +1225,9 @@ pub mod tests {
                     assert!(crate::__private::set_mod_enabled("first", false));
                     None
                 });
-                r.entity_capability(&KEY, "minecraft:zombie", |_, _, ()| Some(Box::new(Marked(9))));
+                r.entity_capability(&KEY, "minecraft:zombie", |_, _, ()| {
+                    Some(Box::new(Marked(9)))
+                });
             }
         }
         let mods: crate::Mods = vec![

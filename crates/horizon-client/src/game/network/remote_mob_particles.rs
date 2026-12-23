@@ -65,7 +65,10 @@ impl Game<'_> {
     /// copy resets its clocks in `apply_packet` with the crumb.
     pub(super) fn rabbit_hop_particles(&mut self, id: u32) {
         let hop = {
-            let m = self.mobs.iter().find(|m| m.id == id && m.species() == Species::Rabbit);
+            let m = self
+                .mobs
+                .iter()
+                .find(|m| m.id == id && m.species() == Species::Rabbit);
             m.map(|m| (m.position, m.velocity, f64::from(m.width()), m.supporting))
         };
         if let Some((position, movement, width, support)) = hop {

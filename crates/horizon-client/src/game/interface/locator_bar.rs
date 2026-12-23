@@ -110,22 +110,14 @@ impl Game<'_> {
                 return Some(at(v(m.position), v(m.previous), m.eye_height()));
             }
             let view = self.camera_entities().view(entity)?;
-            return Some(at(
-                view.position,
-                view.previous,
-                f64::from(view.eye_height),
-            ));
+            return Some(at(view.position, view.previous, f64::from(view.eye_height)));
         }
         if let Some(host) = &self.lan
             && let Some(g) = host.hub.guests.iter().find(|g| g.uuid == id && g.placed)
         {
             return Some(at(g.position, g.previous_position, PLAYER_EYES));
         }
-        let (&entity, _) = self
-            .persist
-            .uuids
-            .iter()
-            .find(|(_, u)| uuid(**u) == id)?;
+        let (&entity, _) = self.persist.uuids.iter().find(|(_, u)| uuid(**u) == id)?;
         if let Some(m) = self.mobs.iter().find(|m| m.id == entity) {
             return Some(at(v(m.position), v(m.previous), m.eye_height()));
         }

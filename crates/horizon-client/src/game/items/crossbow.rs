@@ -396,7 +396,9 @@ impl Game<'_> {
             };
             let ammo_count = i32::try_from(ammo.stack.count).unwrap_or(i32::MAX);
             let first_empty = ammo_use < 0 || ammo_use > ammo_count;
-            if !self.creative && let Some(i) = ammo.slot {
+            if !self.creative
+                && let Some(i) = ammo.slot
+            {
                 let cell = self.stack_in_mut(i);
                 if let Some(s) = cell.as_mut() {
                     if ammo_use > 0 && !first_empty {
@@ -1163,10 +1165,7 @@ mod tests {
             let (charged, left) = load(game, &[("ammo_test:two", 1)], 4);
             assert_eq!(left, Some(2), "two arrows are used to load");
             assert_eq!(charged.len(), 1, "one stack is loaded");
-            assert_eq!(
-                charged[0].count, 2,
-                "split(2) is the charged stack"
-            );
+            assert_eq!(charged[0].count, 2, "split(2) is the charged stack");
             assert!(
                 charged[0]
                     .data()
@@ -1178,11 +1177,7 @@ mod tests {
                 &[("ammo_test:negative", 1), ("minecraft:multishot", 1)],
                 3,
             );
-            assert_eq!(
-                left,
-                Some(5),
-                "shrink(-2) grows the stack from 3 to 5"
-            );
+            assert_eq!(left, Some(5), "shrink(-2) grows the stack from 3 to 5");
             assert_eq!(
                 charged.len(),
                 2,

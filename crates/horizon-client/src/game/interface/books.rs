@@ -3,6 +3,7 @@
 //! pixels, 1024 characters, 100 pages), signing it into a written book,
 //! reading written books, and lecterns (placing a book, turning its pages
 //! with a redstone pulse, the comparator output and taking the book).
+use super::key_focus::editor_typing_allowed;
 use super::{
     Game,
     api_values::TryIntoApi,
@@ -23,7 +24,6 @@ use horizon_client::{
     ui,
     widgets::{self, Narratable, ScreenInfo},
 };
-use super::key_focus::editor_typing_allowed;
 use horizon_core::nbt::Tag;
 use horizon_core::position::BlockPos;
 use horizon_protocol::packets::play::{self, Clientbound as C, Serverbound as S};
@@ -696,8 +696,14 @@ impl Game<'_> {
     /// A key and the text it typed in the open book (the keyboard, or a
     /// controller's on-screen keyboard).
     pub(super) fn book_input(&mut self, key: Option<KeyCode>, text: Option<&str>) {
-        let typing_allowed = editor_typing_allowed(self.pad.menu.keyboard, self.pad.menu.focus.map(|f| f.kind));
-        if let Some(BookScreen::Edit { title_edit, page_edit, .. }) = self.book.as_mut() {
+        let typing_allowed =
+            editor_typing_allowed(self.pad.menu.keyboard, self.pad.menu.focus.map(|f| f.kind));
+        if let Some(BookScreen::Edit {
+            title_edit,
+            page_edit,
+            ..
+        }) = self.book.as_mut()
+        {
             title_edit.focused = typing_allowed;
             page_edit.focused = typing_allowed;
         }
@@ -746,7 +752,9 @@ impl Game<'_> {
                 {
                     self.book_line_edge(edge == KeyCode::End)
                 }
-                Some(KeyCode::Enter | KeyCode::NumpadEnter) if typing_allowed => self.page_insert("\n"),
+                Some(KeyCode::Enter | KeyCode::NumpadEnter) if typing_allowed => {
+                    self.page_insert("\n")
+                }
                 Some(KeyCode::Backspace | KeyCode::Delete) if !typing_allowed => {}
                 Some(key) if self.book_page_key(key) => {}
                 _ => {
@@ -761,7 +769,8 @@ impl Game<'_> {
     /// Typing for `horizon-ctl type` (`\n` is a line break).
     pub(super) fn book_type(&mut self, text: &str) {
         let text = text.replace("\\n", "\n");
-        let typing_allowed = editor_typing_allowed(self.pad.menu.keyboard, self.pad.menu.focus.map(|f| f.kind));
+        let typing_allowed =
+            editor_typing_allowed(self.pad.menu.keyboard, self.pad.menu.focus.map(|f| f.kind));
         match self.book.as_mut() {
             Some(BookScreen::Edit { signing: true, .. }) => {
                 if typing_allowed {
@@ -774,7 +783,12 @@ impl Game<'_> {
             _ => {}
         }
         // Sync narratable focused state: typing accepted when focus is not on a Button
-        if let Some(BookScreen::Edit { title_edit, page_edit, .. }) = self.book.as_mut() {
+        if let Some(BookScreen::Edit {
+            title_edit,
+            page_edit,
+            ..
+        }) = self.book.as_mut()
+        {
             title_edit.focused = typing_allowed;
             page_edit.focused = typing_allowed;
         }
@@ -837,8 +851,12 @@ impl Game<'_> {
     /// Ctrl+A/C/V/X: the title box while signing, else the page.
     pub(super) fn book_shortcut(&mut self, shortcut: horizon_client::clipboard::EditShortcut) {
         // Cut and Paste change text: gated like typing. Copy and Select All stay.
-        if matches!(shortcut, horizon_client::clipboard::EditShortcut::Cut | horizon_client::clipboard::EditShortcut::Paste)
-            && !editor_typing_allowed(self.pad.menu.keyboard, self.pad.menu.focus.map(|f| f.kind)) {
+        if matches!(
+            shortcut,
+            horizon_client::clipboard::EditShortcut::Cut
+                | horizon_client::clipboard::EditShortcut::Paste
+        ) && !editor_typing_allowed(self.pad.menu.keyboard, self.pad.menu.focus.map(|f| f.kind))
+        {
             return;
         }
         let signing = matches!(self.book, Some(BookScreen::Edit { signing: true, .. }));
@@ -1590,8 +1608,14 @@ impl Game<'_> {
     ) {
         let mut hovered = None;
         // Focus flags follow keyboard focus transitions (Tab), not only input.
-        let typing_allowed = editor_typing_allowed(self.pad.menu.keyboard, self.pad.menu.focus.map(|f| f.kind));
-        if let Some(BookScreen::Edit { title_edit, page_edit, .. }) = self.book.as_mut() {
+        let typing_allowed =
+            editor_typing_allowed(self.pad.menu.keyboard, self.pad.menu.focus.map(|f| f.kind));
+        if let Some(BookScreen::Edit {
+            title_edit,
+            page_edit,
+            ..
+        }) = self.book.as_mut()
+        {
             title_edit.focused = typing_allowed;
             page_edit.focused = typing_allowed;
         }
@@ -1794,15 +1818,9 @@ impl Game<'_> {
                 }
                 let sign_enabled = !horizon_core::java_character::is_blank(title);
                 if sign_enabled {
-                    widgets::target_as(
-                        [w / 2.0 - 100.0, 196.0, 98.0, 20.0],
-                        widgets::Kind::Button,
-                    );
+                    widgets::target_as([w / 2.0 - 100.0, 196.0, 98.0, 20.0], widgets::Kind::Button);
                 }
-                widgets::target_as(
-                    [w / 2.0 + 2.0, 196.0, 98.0, 20.0],
-                    widgets::Kind::Button,
-                );
+                widgets::target_as([w / 2.0 + 2.0, 196.0, 98.0, 20.0], widgets::Kind::Button);
                 button(
                     batch,
                     w / 2.0 - 100.0,
@@ -1898,14 +1916,8 @@ impl Game<'_> {
                     );
                 }
                 page_buttons(batch, *page > 0, true);
-                widgets::target_as(
-                    [w / 2.0 - 100.0, 196.0, 98.0, 20.0],
-                    widgets::Kind::Button,
-                );
-                widgets::target_as(
-                    [w / 2.0 + 2.0, 196.0, 98.0, 20.0],
-                    widgets::Kind::Button,
-                );
+                widgets::target_as([w / 2.0 - 100.0, 196.0, 98.0, 20.0], widgets::Kind::Button);
+                widgets::target_as([w / 2.0 + 2.0, 196.0, 98.0, 20.0], widgets::Kind::Button);
                 button(
                     batch,
                     w / 2.0 - 100.0,
@@ -1961,14 +1973,8 @@ impl Game<'_> {
                 page_buttons(batch, *page > 0, *page + 1 < pages.len());
                 // LecternScreen.createMenuControls: Done and Take Book only with build permission, else BookViewScreen wide Done
                 if lectern.is_some() && self.may_build() {
-                    widgets::target_as(
-                        [w / 2.0 - 100.0, 196.0, 98.0, 20.0],
-                        widgets::Kind::Button,
-                    );
-                    widgets::target_as(
-                        [w / 2.0 + 2.0, 196.0, 98.0, 20.0],
-                        widgets::Kind::Button,
-                    );
+                    widgets::target_as([w / 2.0 - 100.0, 196.0, 98.0, 20.0], widgets::Kind::Button);
+                    widgets::target_as([w / 2.0 + 2.0, 196.0, 98.0, 20.0], widgets::Kind::Button);
                     // Done button
                     action_button(
                         batch,

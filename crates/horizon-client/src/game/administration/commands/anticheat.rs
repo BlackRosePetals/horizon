@@ -26,7 +26,10 @@ pub(in crate::game) fn register(tree: &mut Dispatcher, level: u8) {
     );
     tree.executes(minutes, "anticheat.top");
     let alerts = tree.literal(root, "alerts");
-    for (word, id) in [("on", "anticheat.alerts.on"), ("off", "anticheat.alerts.off")] {
+    for (word, id) in [
+        ("on", "anticheat.alerts.on"),
+        ("off", "anticheat.alerts.off"),
+    ] {
         let node = tree.literal(alerts, word);
         tree.executes(node, id);
     }

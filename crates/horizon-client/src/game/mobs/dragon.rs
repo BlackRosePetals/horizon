@@ -2643,8 +2643,10 @@ impl Game<'_> {
             _ => None,
         };
         let credited = guest.is_some_and(|conn| {
-            self.as_guest(conn, |g| g.award_dragon_kill(id, &view, blow, nbt.clone(), direct.clone()))
-                .is_some()
+            self.as_guest(conn, |g| {
+                g.award_dragon_kill(id, &view, blow, nbt.clone(), direct.clone())
+            })
+            .is_some()
         });
         if !credited {
             self.award_dragon_kill(id, &view, blow, nbt, direct);

@@ -8,8 +8,7 @@ use std::sync::Arc;
 use crate::{ClientHost, ItemKey, ItemStack, ModelPart};
 
 /// The equipment asset's material list used for this piece.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[derive(horizon_mod_api_macros::Wire)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, horizon_mod_api_macros::Wire)]
 #[non_exhaustive]
 pub enum EquipmentLayerType {
     /// Adult head, chest and feet.
@@ -23,8 +22,7 @@ pub enum EquipmentLayerType {
 /// A model baked from a registered [`ModelPart`] tree on this resource load.
 /// Stale references select the vanilla model without disabling the provider.
 // exhaustive: its fields are private, so mods cannot build or destructure it
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[derive(horizon_mod_api_macros::Wire)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, horizon_mod_api_macros::Wire)]
 pub struct ArmorModelRef {
     generation: u64,
     index: u32,
@@ -55,8 +53,7 @@ impl ArmorModelRef {
 /// An atlas sprite bound during this resource load, or [`Self::DEFAULT`] for
 /// the original texture. Stale references select the default.
 // exhaustive: its fields are private, so mods cannot build or destructure it
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[derive(horizon_mod_api_macros::Wire)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, horizon_mod_api_macros::Wire)]
 pub struct ArmorTextureRef {
     generation: u64,
     index: u32,
@@ -250,7 +247,10 @@ impl ClientItemExtensionRegistry {
         if generation != self.generation || index == 0 {
             return None;
         }
-        self.models.get(index as usize - 1).and_then(Option::as_ref).map(|(_, model)| model)
+        self.models
+            .get(index as usize - 1)
+            .and_then(Option::as_ref)
+            .map(|(_, model)| model)
     }
 
     /// The sprite name a reference names, or None for default and stale refs.
@@ -259,7 +259,9 @@ impl ClientItemExtensionRegistry {
         if generation != self.generation || index == 0 {
             return None;
         }
-        self.textures.get(index as usize - 1).and_then(Option::as_deref)
+        self.textures
+            .get(index as usize - 1)
+            .and_then(Option::as_deref)
     }
 
     /// Snapshot sizes before one listener runs, for panic discard.
@@ -298,9 +300,24 @@ fn validate_model(name: &str, model: &ModelPart) -> Result<(), String> {
         let pose = part.store_pose();
         let initial = part.initial_pose();
         finite([
-            pose.x, pose.y, pose.z, pose.x_rot, pose.y_rot, pose.z_rot, pose.x_scale,
-            pose.y_scale, pose.z_scale, initial.x, initial.y, initial.z, initial.x_rot,
-            initial.y_rot, initial.z_rot, initial.x_scale, initial.y_scale, initial.z_scale,
+            pose.x,
+            pose.y,
+            pose.z,
+            pose.x_rot,
+            pose.y_rot,
+            pose.z_rot,
+            pose.x_scale,
+            pose.y_scale,
+            pose.z_scale,
+            initial.x,
+            initial.y,
+            initial.z,
+            initial.x_rot,
+            initial.y_rot,
+            initial.z_rot,
+            initial.x_scale,
+            initial.y_scale,
+            initial.z_scale,
         ]) && part.polygons.iter().all(|polygon| {
             finite(polygon.normal)
                 && polygon
@@ -329,7 +346,12 @@ impl ClientItemExtensionsRegistrar for ClientItemExtensionRegistry {
                 "client item extension model {name:?} is not namespace-qualified"
             ));
         }
-        if self.models.iter().flatten().any(|(existing, _)| existing == name) {
+        if self
+            .models
+            .iter()
+            .flatten()
+            .any(|(existing, _)| existing == name)
+        {
             return Err(format!(
                 "client item extension model {name:?} is already registered on this load"
             ));
@@ -348,7 +370,11 @@ impl ClientItemExtensionsRegistrar for ClientItemExtensionRegistry {
                 "client item extension texture {name:?} is not bound in this load's atlas"
             ));
         }
-        if let Some(index) = self.textures.iter().position(|existing| existing.as_deref() == Some(name)) {
+        if let Some(index) = self
+            .textures
+            .iter()
+            .position(|existing| existing.as_deref() == Some(name))
+        {
             return Ok(ArmorTextureRef::__new(self.generation, index as u32 + 1));
         }
         self.textures.push(Some(name.to_owned()));
@@ -492,7 +518,9 @@ mod tests {
         let mut registry = registry();
         let mut model = ModelPart::new(Vec::new(), Vec::new(), PartPose::ZERO);
         model.x = f32::NAN;
-        let refused = registry.register_model("example:chest", &model).unwrap_err();
+        let refused = registry
+            .register_model("example:chest", &model)
+            .unwrap_err();
         assert!(refused.contains("example:chest"), "{refused}");
     }
 }

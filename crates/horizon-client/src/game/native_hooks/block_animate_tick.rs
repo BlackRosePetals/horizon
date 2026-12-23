@@ -42,7 +42,11 @@ mod tests {
     struct Ambient(Log);
     #[mod_api::__subscriptions]
     impl Hooks for Ambient {
-        fn block_animate_tick(&self, _: &mut dyn ClientHost, event: &mut BlockAnimateTickEvent<'_>) {
+        fn block_animate_tick(
+            &self,
+            _: &mut dyn ClientHost,
+            event: &mut BlockAnimateTickEvent<'_>,
+        ) {
             let draw = event.random.next_long();
             self.0.lock().unwrap().push((event.pos, draw));
         }
@@ -54,7 +58,8 @@ mod tests {
     #[ignore = "daily"]
     fn block_animate_picks_reach_a_listening_mod_in_order() {
         let log: Log = Arc::default();
-        let mods: mod_api::Mods = vec![ModEntry::new("ambient", Box::new(Ambient(log.clone())))].into();
+        let mods: mod_api::Mods =
+            vec![ModEntry::new("ambient", Box::new(Ambient(log.clone())))].into();
         with_mods(mods, || {
             crate::game::native_entity_refs::tests::with_game(|game| {
                 game.options.execution_role = ExecutionRole::Client;

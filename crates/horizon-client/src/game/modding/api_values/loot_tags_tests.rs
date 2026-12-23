@@ -267,7 +267,10 @@ fn loot_callbacks_read_bound_damage_type_tags() {
     assert!(!loot_data.in_tag("entity_type", "demo:undead", "demo:absent"));
     assert!(!loot_data.in_tag("block_entity_type", "demo:machines", "demo:absent"));
     assert_eq!(listed(view.entity_type_tags("demo:absent")), Some(vec![]));
-    assert_eq!(listed(view.block_entity_type_tags("demo:absent")), Some(vec![]));
+    assert_eq!(
+        listed(view.block_entity_type_tags("demo:absent")),
+        Some(vec![])
+    );
     use horizon_world::loot::{LootTags, PackOverlay};
     assert_eq!(
         loot_data.damage_type_in_tag("demo:shock", "demo:mixed"),

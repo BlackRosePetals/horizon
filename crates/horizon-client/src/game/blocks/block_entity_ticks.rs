@@ -376,7 +376,8 @@ impl Game<'_> {
         {
             return;
         }
-        self.geyser_early_launches.push((slot, self.world.game_time));
+        self.geyser_early_launches
+            .push((slot, self.world.game_time));
         self.launch_potent_sulfur(pos);
         if self.options.execution_role.is_client() {
             self.launch_local_player_ticker(pos);

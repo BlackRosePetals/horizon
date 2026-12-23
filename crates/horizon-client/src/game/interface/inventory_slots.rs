@@ -474,7 +474,10 @@ impl Game<'_> {
         for i in self.slots() {
             let (sx, sy) = self.slot_position(i);
             if focusable {
-                horizon_client::widgets::target_as([ox + sx, oy + sy, 16.0, 16.0], horizon_client::widgets::Kind::Slot);
+                horizon_client::widgets::target_as(
+                    [ox + sx, oy + sy, 16.0, 16.0],
+                    horizon_client::widgets::Kind::Slot,
+                );
             }
             if i == 564 && self.offhand.is_none() {
                 batch.sprite(

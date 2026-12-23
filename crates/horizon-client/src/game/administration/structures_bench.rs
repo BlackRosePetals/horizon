@@ -105,11 +105,7 @@ fn fixture() -> (Chunk, Vec<((i32, i32), Vec<Arc<StructureStart>>)>) {
         .map(|i| {
             piece(
                 &template,
-                [
-                    -64 + (i % 8) * 16,
-                    32 + (i / 8 % 4) * 16,
-                    (i / 32) * 16,
-                ],
+                [-64 + (i % 8) * 16, 32 + (i / 8 % 4) * 16, (i / 32) * 16],
                 "minecraft:fortress",
             )
         })
@@ -159,7 +155,10 @@ fn fixture() -> (Chunk, Vec<((i32, i32), Vec<Arc<StructureStart>>)>) {
         (Arc::from("minecraft:fortress"), (0, 0)),
         (Arc::from("minecraft:bastion_remnant"), (0, 0)),
         (Arc::from("minecraft:mineshaft"), (5, 5)),
-        (Arc::from("minecraft:shipwreck"), (shipwreck_home.x, shipwreck_home.z)),
+        (
+            Arc::from("minecraft:shipwreck"),
+            (shipwreck_home.x, shipwreck_home.z),
+        ),
     ];
     let starts = vec![
         ((0, 0), vec![fortress, bastion]),
@@ -228,8 +227,14 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         let mut hits: u64 = 0;
         for &pos in &probe {
-            let found =
-                reaching(&chunk, pos, &horizon_core::chunk_alias::LevelAlias::NONE, &wanted, &starts_at).expect("fixture starts resolve");
+            let found = reaching(
+                &chunk,
+                pos,
+                &horizon_core::chunk_alias::LevelAlias::NONE,
+                &wanted,
+                &starts_at,
+            )
+            .expect("fixture starts resolve");
             hits += found.len() as u64;
             for reach in &found {
                 mix(&mut hash, reach.name.len() as u64);
@@ -243,9 +248,7 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
             None => expected = Some(hash),
             Some(want) if want == hash => {}
             Some(want) => {
-                return Err(format!(
-                    "repeats diverged: hash {hash:016x} != {want:016x}"
-                ));
+                return Err(format!("repeats diverged: hash {hash:016x} != {want:016x}"));
             }
         }
         best_ns = Some(best_ns.map_or(ns, |best: u128| best.min(ns)));

@@ -130,7 +130,10 @@ fn start_then_stop_reports_the_run_and_saves_the_zip() {
     let (name, entries) = take_report(&game);
     // `findAvailableName` sanitizes first: the version's dot is an
     // underscore, and no other dot than the extension's survives.
-    assert!(name.contains("-26_3.zip") && !name.contains("26.3"), "{name}");
+    assert!(
+        name.contains("-26_3.zip") && !name.contains("26.3"),
+        "{name}"
+    );
     assert_eq!(name.matches('.').count(), 1, "{name}");
     assert_eq!(entries, ["system.txt", "metrics.json"]);
 }
@@ -243,8 +246,8 @@ fn the_report_name_takes_vanillas_counter_suffix() {
         for ahead in 0..4 {
             // `filename_date_time`'s `HH.mm.ss`, sanitized by
             // `findAvailableName` to underscores like every other dot.
-            let stamp = (chrono::Utc::now() + chrono::Duration::seconds(ahead))
-                .format("%Y-%m-%d_%H_%M_%S");
+            let stamp =
+                (chrono::Utc::now() + chrono::Duration::seconds(ahead)).format("%Y-%m-%d_%H_%M_%S");
             let path = dir.join(format!("{stamp}-{}-26_3.zip", game.level.name));
             std::fs::write(&path, b"").unwrap();
             taken.push(path);
@@ -313,8 +316,7 @@ fn a_player_starts_tick_end_lines_reach_the_player() {
     let mut resources = None;
     let mut game = dedicated_game(&mut resources);
     game.player = Some(
-        horizon_client::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5))
-            .unwrap(),
+        horizon_client::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)).unwrap(),
     );
     game.chat_capture = Some(Vec::new());
     assert_eq!(run_dedicated(&mut game, "perf start", 4).unwrap(), 0);
@@ -456,7 +458,9 @@ fn a_guests_tick_end_lines_arrive_on_their_connection() {
     game.tick_command_extras();
     let chats = guest_chats(&rx);
     assert!(
-        chats.iter().any(|l| l["translate"] == "commands.perf.stopped"),
+        chats
+            .iter()
+            .any(|l| l["translate"] == "commands.perf.stopped"),
         "{chats:?}"
     );
     let saved = chats

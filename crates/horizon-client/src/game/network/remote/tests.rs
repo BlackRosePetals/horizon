@@ -1126,7 +1126,10 @@ fn split_chat_contracts_edit_and_cancel_by_surface() {
         );
         game.titles.overlay = None;
         game.handle_packet(system("hide this", true)).unwrap();
-        assert!(game.titles.overlay.is_none(), "cancelled overlay never shows");
+        assert!(
+            game.titles.overlay.is_none(),
+            "cancelled overlay never shows"
+        );
         assert_eq!(lines(game), ["[game] hello"], "overlay stays out of chat");
     });
 }
@@ -3707,7 +3710,9 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
 #[test]
 #[ignore = "daily"]
 fn the_camera_entitys_name_tag_shows_only_once_the_view_detaches() {
-    use super::super::{native_entity_refs::tests::with_client_game, native_lifecycle::NativeLifecycle};
+    use super::super::{
+        native_entity_refs::tests::with_client_game, native_lifecycle::NativeLifecycle,
+    };
     use horizon_client::{entities::ArmorStand, level_loading::Reason, text::Text};
     use horizon_core::geometry::Vec3;
     use horizon_protocol::{connection::Pipe, packets::play::SpawnInfo};
@@ -4638,8 +4643,11 @@ fn replay_playback_keeps_columns_until_their_slot_is_reused() {
 
         // The proxy switch's transient old centre, and back: nothing is lost.
         for x in [22, 0] {
-            game.handle_packet(C::SetChunkCacheCenter(play::SetChunkCacheCenter { x, z: 0 }))
-                .unwrap();
+            game.handle_packet(C::SetChunkCacheCenter(play::SetChunkCacheCenter {
+                x,
+                z: 0,
+            }))
+            .unwrap();
         }
         assert!(game.world.chunks.contains_key(&(0, 0)));
 
@@ -8170,8 +8178,11 @@ fn world_snapshot_keeps_retained_columns_and_the_view_radius() {
         // (0, 0) is where the player is; (40, 0) is left behind. The centre then sits on
         // (20, 0), as it briefly does on an old place during a proxy switch.
         for x in [40, 20] {
-            game.handle_packet(C::SetChunkCacheCenter(play::SetChunkCacheCenter { x, z: 0 }))
-                .unwrap();
+            game.handle_packet(C::SetChunkCacheCenter(play::SetChunkCacheCenter {
+                x,
+                z: 0,
+            }))
+            .unwrap();
             game.handle_packet(chunk_pkt(x, 0)).unwrap();
         }
         for x in [0, 40] {
@@ -8199,7 +8210,11 @@ fn world_snapshot_keeps_retained_columns_and_the_view_radius() {
     // The column in view goes first, then the retained ones.
     assert_eq!(recorded_chunks, vec![(20, 0), (0, 0), (40, 0)]);
     assert_eq!(radius, Some(2));
-    assert_eq!(center, Some((20, 0)), "the cache's centre, not the player's");
+    assert_eq!(
+        center,
+        Some((20, 0)),
+        "the cache's centre, not the player's"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

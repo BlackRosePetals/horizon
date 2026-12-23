@@ -60,7 +60,9 @@ impl<'a, R, H: ResourceHandler<R> + ?Sized> StorageView<'a, R, H> {
     /// extracts what is there, not what an earlier read saw.
     pub fn extract(&self, host: &mut dyn ServerHost, tx: &Transaction, amount: u32) -> u32 {
         match self.handler.resource(host, self.index) {
-            Some(resource) => self.handler.extract(host, tx, self.index, &resource, amount),
+            Some(resource) => self
+                .handler
+                .extract(host, tx, self.index, &resource, amount),
             None => 0,
         }
     }
@@ -145,8 +147,8 @@ pub fn non_empty_views<'a, R, H: ResourceHandler<R> + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::FakeHost;
     use crate::HostTransaction;
+    use crate::testing::FakeHost;
     use std::cell::RefCell;
 
     /// Slots of `(resource, amount)`, capacity 10 in range, as a handler a mod might expose.
@@ -167,7 +169,12 @@ mod tests {
             self.slots.borrow().len()
         }
         fn resource(&self, _host: &mut dyn ServerHost, index: usize) -> Option<u32> {
-            self.slots.borrow().get(index).copied().flatten().map(|(r, _)| r)
+            self.slots
+                .borrow()
+                .get(index)
+                .copied()
+                .flatten()
+                .map(|(r, _)| r)
         }
         fn amount(&self, _host: &mut dyn ServerHost, index: usize) -> u32 {
             self.slots

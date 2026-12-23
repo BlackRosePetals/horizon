@@ -1,6 +1,6 @@
 //! Admit a complete candidate before changing the live functions, tables or pack selection.
-use super::{registry_graph, DataStore, Game, PackStack};
-use horizon_client::crafting::{mod_kinds, Ingredient};
+use super::{DataStore, Game, PackStack, registry_graph};
+use horizon_client::crafting::{Ingredient, mod_kinds};
 use horizon_world::{conditions::LoadConditions, loot::PackOverlay};
 use mod_api::__private::reload::ReloadStageError;
 

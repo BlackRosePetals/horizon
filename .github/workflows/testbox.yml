@@ -102,8 +102,12 @@ jobs:
           rustflags = ["-C", "linker-features=-lld", "-C", "link-arg=-fuse-ld=mold", "-Zthreads=8"]
 
           [env]
+          # The home config's -Zthreads also reaches Cargo runs outside the checkout (the Python tests' scratch crates).
+          RUSTC_BOOTSTRAP = "1"
           HORIZON_NO_AUDIO = "1"
           HORIZON_TELEMETRY_URL = "off"
+          # As ci.yml's test job: no GPU, so GPU tests skip instead of failing on whatever GL adapter the box offers.
+          WGPU_BACKEND = "dx12"
           EOF
       # The CLI copies the session's changed and untracked files with their laptop dates (rsync -a). A file edited
       # before main last built its crate would then look older than main's build, and Cargo would keep main's build of

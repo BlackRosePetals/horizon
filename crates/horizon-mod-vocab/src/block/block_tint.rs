@@ -6,9 +6,7 @@
 //! its own blocks. A mod's source is its own [`BlockTintSource`], held by the game and asked on the
 //! meshing workers: like a structure type on the worldgen workers, it gets no `Host` and keeps no
 //! mutable state, since two workers can mesh neighbouring sections at once.
-use crate::{
-    BiomeColors, BlockMetadata, BlockState, Compound, Direction, FluidState, LightLayer,
-};
+use crate::{BiomeColors, BlockMetadata, BlockState, Compound, Direction, FluidState, LightLayer};
 use std::sync::Arc;
 
 /// The colour calculations block tints blend over the biomes around a block (vanilla's

@@ -701,10 +701,7 @@ mod tests {
         game.acting_abilities = Some(abilities);
         game.link_prompt = Some("https://example.invalid/".into());
         let _ = game.tick();
-        assert!(
-            game.screen == Screen::Inventory,
-            "no swap under a prompt"
-        );
+        assert!(game.screen == Screen::Inventory, "no swap under a prompt");
         game.link_prompt = None;
         let _ = game.tick();
         assert!(

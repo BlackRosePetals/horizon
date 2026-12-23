@@ -1614,11 +1614,7 @@ mod game_event_tests {
         let mut resources = None;
         let mut game = server_game(&mut resources);
         game.item_frames.clear();
-        let mut f = frame(
-            1,
-            [0, 64, 1],
-            Some(ItemStack::new("minecraft:stick", 1)),
-        );
+        let mut f = frame(1, [0, 64, 1], Some(ItemStack::new("minecraft:stick", 1)));
         f.fixed = true;
         game.item_frames.extend([f]);
         game.persist

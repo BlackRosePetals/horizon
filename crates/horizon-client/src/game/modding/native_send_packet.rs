@@ -126,12 +126,12 @@ fn decode_batch(
         decoded.push(C::BundleDelimiter(horizon_protocol::packets::Empty));
     }
     for (index, packet) in packets.into_iter().enumerate() {
-        decoded.push(decode_presentational(packet).map_err(|error| {
-            SendPacketsError::Packet {
+        decoded.push(
+            decode_presentational(packet).map_err(|error| SendPacketsError::Packet {
                 index: index as u64,
                 error,
-            }
-        })?);
+            })?,
+        );
     }
     if bundle && decoded.len() >= 3 {
         decoded.push(C::BundleDelimiter(horizon_protocol::packets::Empty));
@@ -273,7 +273,12 @@ mod tests {
         assert!(matches!(bundled[3], C::BundleDelimiter(_)));
         assert!(decode_batch(Vec::new(), true).unwrap().is_empty());
         assert_eq!(decode_batch(vec![set_time(5)], true).unwrap().len(), 1);
-        assert_eq!(decode_batch(vec![set_time(5), set_time(6)], false).unwrap().len(), 2);
+        assert_eq!(
+            decode_batch(vec![set_time(5), set_time(6)], false)
+                .unwrap()
+                .len(),
+            2
+        );
 
         // A connection transition at index 1 refuses the whole list.
         assert_eq!(
@@ -291,7 +296,10 @@ mod tests {
         );
         // An unmodeled packet the decoder would pass through opaque is refused.
         assert!(matches!(
-            decode_batch(vec![packet("minecraft:command_suggestions", Vec::new())], false),
+            decode_batch(
+                vec![packet("minecraft:command_suggestions", Vec::new())],
+                false
+            ),
             Err(SendPacketsError::Packet {
                 index: 0,
                 error: SendPacketError::UnknownPacket { .. }
@@ -299,11 +307,7 @@ mod tests {
         ));
         // The cap is checked before the bad packet inside the list.
         assert_eq!(
-            decode_batch(
-                vec![packet("minecraft:disconnect", Vec::new()); 4097],
-                true
-            )
-            .err(),
+            decode_batch(vec![packet("minecraft:disconnect", Vec::new()); 4097], true).err(),
             Some(SendPacketsError::BundleTooLong {
                 size: 4097,
                 limit: 4096

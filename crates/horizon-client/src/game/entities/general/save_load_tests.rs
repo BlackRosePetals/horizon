@@ -253,9 +253,11 @@ fn general_vehicle_ride_command_saves_mob_passenger_and_root_walks_mixed_tree() 
         // `/ride` must use `start_riding_target` for mobs boarding a general vehicle,
         // and refuse unsupported non-mob/non-general/non-player riders rather than
         // creating an unpersisted `passenger_slots` link.
-        assert!(game.run_command(
-            "ride @e[type=minecraft:pig,limit=1] mount @e[type=mymod:robot,limit=1]"
-        ));
+        assert!(
+            game.run_command(
+                "ride @e[type=minecraft:pig,limit=1] mount @e[type=mymod:robot,limit=1]"
+            )
+        );
         assert_eq!(
             game.mobs
                 .iter()
@@ -1405,7 +1407,9 @@ fn general_entity_custom_name_too_deep_to_reload_is_refused() {
             record_tag("mymod:robot", [1, 2, 3, 4], b"n", Vec::new()),
         )
         .unwrap();
-        let named = game.entity(game.resident_entities.general.rows[0].id).unwrap();
+        let named = game
+            .entity(game.resident_entities.general.rows[0].id)
+            .unwrap();
 
         // Control: a shallow name sets.
         let shallow = Text::colored("Clank", 0xFFAA00);

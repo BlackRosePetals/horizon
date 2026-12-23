@@ -73,11 +73,9 @@ pub(super) fn fit(
 impl Game<'_> {
     pub(super) fn native_conn(&self, uuid: u128) -> Option<u32> {
         let host = self.lan.as_ref()?;
-        let g = host
-            .hub
-            .guests
-            .iter()
-            .find(|g| g.placed && !g.disconnect_pending && g.receives_packets() && g.uuid == uuid)?;
+        let g = host.hub.guests.iter().find(|g| {
+            g.placed && !g.disconnect_pending && g.receives_packets() && g.uuid == uuid
+        })?;
         Some(g.conn)
     }
     /// Opens a chest menu of `rows` rows (1 to 6) titled `title` for the

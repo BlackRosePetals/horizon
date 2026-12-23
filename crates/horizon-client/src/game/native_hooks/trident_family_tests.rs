@@ -347,8 +347,10 @@ fn unlistened_projectile_factory_keeps_family_without_copying_weapon() {
                         ProjectileKind::Trident { critical: false },
                         ProjectileKind::Snowball,
                     ] {
-                        let is_arrow =
-                            matches!(kind, ProjectileKind::Arrow { .. } | ProjectileKind::Trident { .. });
+                        let is_arrow = matches!(
+                            kind,
+                            ProjectileKind::Arrow { .. } | ProjectileKind::Trident { .. }
+                        );
                         let mut shot = Projectile::new(kind, Vec3::ZERO, None);
                         shot.id = 71;
                         if let Some(arrow) = shot.arrow.as_mut() {

@@ -350,6 +350,9 @@ fn dedicated_tick_samples_reach_subscribers_only_on_a_dedicated_server() {
         );
         let sent = samples(&rx);
         assert_eq!(sent.len(), 1, "one sample packet: {sent:?}");
-        assert_eq!(sent[0].0[0], 50_000_000, "full tick since the unsubscribed tick");
+        assert_eq!(
+            sent[0].0[0], 50_000_000,
+            "full tick since the unsubscribed tick"
+        );
     });
 }

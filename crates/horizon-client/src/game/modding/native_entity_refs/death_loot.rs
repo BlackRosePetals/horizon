@@ -768,8 +768,7 @@ mod tests {
         // 5. Client refusal. The client fixture tracks no entity, but the
         // refusal precedes target resolution, so a current-epoch handle suffices.
         with_client_game(|client_game| {
-            let client_pig =
-                EntityRef::new(client_game.native_lifecycle.epoch().unwrap(), 4242);
+            let client_pig = EntityRef::new(client_game.native_lifecycle.epoch().unwrap(), 4242);
             assert_eq!(
                 client_pig.roll_death_loot(
                     client_game,

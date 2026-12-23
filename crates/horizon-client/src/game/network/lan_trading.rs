@@ -657,7 +657,11 @@ impl Game<'_> {
         // `retained_inputs`, a held cursor restored below. Only what remains
         // in the slots and on the cursor drops.
         let dead = self.lan.as_mut().and_then(|host| {
-            let gi = host.hub.guests.iter().position(|g| g.conn == conn && g.dead)?;
+            let gi = host
+                .hub
+                .guests
+                .iter()
+                .position(|g| g.conn == conn && g.dead)?;
             let gm = host
                 .play
                 .get_mut(&conn)?
@@ -1562,10 +1566,14 @@ mod tests {
                 count: wheat.count,
                 actor: Actor::Server,
                 source: MintSource::Command,
-                at: Location::PlayerSlot { player: 12, slot: 0 },
+                at: Location::PlayerSlot {
+                    player: 12,
+                    slot: 0,
+                },
             });
             assert!(
-                sink.query_as(0, &Query::Quarantine(wheat.stack_id), 1, Actor::Server).lines[0]
+                sink.query_as(0, &Query::Quarantine(wheat.stack_id), 1, Actor::Server)
+                    .lines[0]
                     .ends_with("held.")
             );
             let wheat_id = wheat.stack_id.raw();

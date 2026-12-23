@@ -482,7 +482,10 @@ impl Game<'_> {
         }
         // `Player.stabAttack`: `!target.is(CANNOT_BE_DISMOUNTED_BY_ITEM_USAGE)`.
         let dismounted = dismounts
-            && !self.mobs[index].kind.flags.cannot_be_dismounted_by_item_usage
+            && !self.mobs[index]
+                .kind
+                .flags
+                .cannot_be_dismounted_by_item_usage
             && self.mobs[index].extra.mount.is_some();
         if dismounted {
             self.dismount_mob(id);

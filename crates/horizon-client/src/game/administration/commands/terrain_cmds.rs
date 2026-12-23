@@ -464,8 +464,7 @@ impl Game<'_> {
                     // LootCommand.dropBlockLoot: the block's name
                     // (Block.getName()), not its registry id.
                     let block_name =
-                        Text::translate(&format!("block.{}", name.replace(':', ".")), &[])
-                            .plain();
+                        Text::translate(&format!("block.{}", name.replace(':', ".")), &[]).plain();
                     return Err(err("commands.drop.no_loot_table.block", &[&block_name]));
                 };
                 let mut pending = crate::game::spill::Pending::default();

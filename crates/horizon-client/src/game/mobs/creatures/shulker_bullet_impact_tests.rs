@@ -372,7 +372,9 @@ fn a_burning_bullet_burns_up_before_it_moves() {
         );
         let heard = game.audio.capture.take().unwrap_or_default();
         assert!(
-            heard.iter().any(|s| s.event.contains("shulker_bullet.hurt")),
+            heard
+                .iter()
+                .any(|s| s.event.contains("shulker_bullet.hurt")),
             "{heard:?}"
         );
     });

@@ -120,7 +120,8 @@ impl Game<'_> {
             if default <= 0.0
                 && m.extra.armor_attributes.is_none()
                 && m.extra.live.built().is_none()
-                && !m.extra
+                && !m
+                    .extra
                     .live
                     .unbuilt_names("minecraft:waypoint_transmit_range")
             {

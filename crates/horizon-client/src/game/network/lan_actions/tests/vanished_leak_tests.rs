@@ -15,7 +15,13 @@ fn vanish(game: &mut Game<'_>, uuid: u128) {
         "staff-tools.vanish.see",
         mod_api::PermissionValueType::Boolean,
     );
-    assert!(game.lan.as_mut().unwrap().hub.set_node_hidden(uuid, Some(node)));
+    assert!(
+        game.lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .set_node_hidden(uuid, Some(node))
+    );
 }
 
 fn packets(received: &[(u32, Receiver<Out>)], conn: u32) -> usize {
@@ -96,8 +102,7 @@ fn a_sound_bound_to_a_vanished_guest_reaches_no_one() {
 fn a_vanished_guests_riptide_spin_hits_no_mob() {
     for vanished in [false, true] {
         let mut resources = None;
-        let (mut game, received) =
-            game_of(&mut resources, &[(2, "Staff", 8.5), (3, "Guest", 9.5)]);
+        let (mut game, received) = game_of(&mut resources, &[(2, "Staff", 8.5), (3, "Guest", 9.5)]);
         game.tick_guests();
         let zombie = game
             .spawn_mob("minecraft:zombie", [8.5, 100.0, 8.5], true, SpawnSite::Raw)

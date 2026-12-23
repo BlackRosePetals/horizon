@@ -124,10 +124,7 @@ fn append_sibling(root: &mut serde_json::Value, sibling: serde_json::Value) {
         if let Some(serde_json::Value::Array(extra)) = fields.get_mut("extra") {
             extra.push(sibling);
         } else {
-            fields.insert(
-                "extra".into(),
-                serde_json::Value::Array(vec![sibling]),
-            );
+            fields.insert("extra".into(), serde_json::Value::Array(vec![sibling]));
         }
     }
 }
@@ -677,21 +674,24 @@ impl Game<'_> {
                             .unwrap_or_default()
                             .to_owned();
                         (
-                            Some(
-                                self.resolve_selector_json(
-                                    &raw,
-                                    o.get("separator").cloned(),
-                                    target,
-                                    depth,
-                                )?,
-                            ),
+                            Some(self.resolve_selector_json(
+                                &raw,
+                                o.get("separator").cloned(),
+                                target,
+                                depth,
+                            )?),
                             &["selector", "separator"],
                         )
                     }
                     "nbt" => (
                         Some(self.resolve_nbt_json(&o, target, depth)?),
                         &[
-                            "nbt", "entity", "block", "storage", "interpret", "plain",
+                            "nbt",
+                            "entity",
+                            "block",
+                            "storage",
+                            "interpret",
+                            "plain",
                             "separator",
                         ],
                     ),
@@ -747,8 +747,7 @@ impl Game<'_> {
                                 // behind it instead of replacing it.
                                 if key == "extra"
                                     && let Value::Array(ref original) = value
-                                    && let Some(Value::Array(existing)) =
-                                        fields.get_mut("extra")
+                                    && let Some(Value::Array(existing)) = fields.get_mut("extra")
                                 {
                                     existing.extend(original.iter().cloned());
                                     continue;

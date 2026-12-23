@@ -16,9 +16,5 @@ pub trait Hooks {
         fabric = ["ClientSendMessageEvents.ALLOW_CHAT", "ClientSendMessageEvents.MODIFY_CHAT"],
         cancellable = true
     )]
-    fn client_chat_send(
-        original_message: &str,
-        message: &mut String,
-        cancel: &mut bool,
-    );
+    fn client_chat_send(original_message: &str, message: &mut String, cancel: &mut bool);
 }

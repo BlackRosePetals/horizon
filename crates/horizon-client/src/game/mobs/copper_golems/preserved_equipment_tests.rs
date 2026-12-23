@@ -133,10 +133,8 @@ fn a_later_preserved_slot_is_not_overwritten_by_the_held_stack() {
         let mut head_stack = ItemStack::new("minecraft:diamond", 1);
         head_stack.stack_id = head_id;
         head_stack.damage = 7;
-        m.extra.set_slot_stack(
-            horizon_items::equipment::HEAD,
-            Some(head_stack),
-        );
+        m.extra
+            .set_slot_stack(horizon_items::equipment::HEAD, Some(head_stack));
         // `finish_death` dropped the preserved main hand and cleared its
         // slot; the transport copy it does not clear is still held here.
         m.extra.set_main_hand_stack(None);

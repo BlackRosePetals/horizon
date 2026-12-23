@@ -140,8 +140,7 @@ fn a_fast_item_crosses_an_end_gateway_with_no_other_portal_loaded() {
         .get_or_insert_with((40, 64, 8), || {
             horizon_client::containers::BlockEntity::EndGateway(Default::default())
         });
-    game.dropped
-        .push(item(1, Vec3::new(38.5, 64.2, 8.5)));
+    game.dropped.push(item(1, Vec3::new(38.5, 64.2, 8.5)));
     game.update_chunk_tickets();
     assert!(
         game.entity_ticking_area()(40, 8),

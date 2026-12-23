@@ -612,9 +612,7 @@ impl Game<'_> {
                 let removed_block_entities = std::mem::take(&mut level.removed_block_entities);
                 let unjournaled_blocks = std::mem::take(&mut level.unjournaled_blocks);
                 let surviving_chunks = std::mem::take(&mut level.surviving_chunks);
-                self.transactions[outer_idx]
-                    .actions
-                    .merge(level.actions);
+                self.transactions[outer_idx].actions.merge(level.actions);
                 for (chunk, randoms) in level.composter_randoms {
                     let kept = self.transactions[outer_idx]
                         .composter_randoms
@@ -1868,8 +1866,10 @@ mod staged_tests {
             HashSet::from([pos]),
             HashSet::new(),
         );
-        assert!(committed.is_some_and(|(kept, removed)| kept.contains_key(&pos)
-            && removed.contains(&pos)));
+        assert!(
+            committed
+                .is_some_and(|(kept, removed)| kept.contains_key(&pos) && removed.contains(&pos))
+        );
         assert!(stack[0].removed_block_entities.is_empty());
         assert!(stack[0].block_entities.is_empty());
 
@@ -3004,8 +3004,8 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn nested_nether_block_entity_removal_keeps_overworld_block_entity_untouched() {
-        use super::After;
         use super::super::Dim;
+        use super::After;
         super::super::native_entity_refs::tests::with_game(|game| {
             let scratch = tempfile::tempdir().unwrap();
             game.world_root = scratch.path().to_owned();
@@ -3209,16 +3209,23 @@ mod tests {
                 None
             );
             game.transaction_close(&inner, true);
-            assert!(game.transactions.last().unwrap().after.iter().all(|after| {
-                !matches!(after, After::Changed(p) if *p == pos)
-            }));
+            assert!(
+                game.transactions
+                    .last()
+                    .unwrap()
+                    .after
+                    .iter()
+                    .all(|after| { !matches!(after, After::Changed(p) if *p == pos) })
+            );
             game.enter_level(Dim::Overworld).unwrap();
             game.transaction_close(&outer, false);
             assert_eq!(first_slot(game), Some(("minecraft:diamond".into(), 3)));
             game.enter_level(Dim::Nether).unwrap();
             match game.world.block_entities.get(&pos) {
                 Some(BlockEntity::Chest(slots)) => assert_eq!(
-                    slots[1].as_ref().map(|stack| (stack.item.to_string(), stack.count)),
+                    slots[1]
+                        .as_ref()
+                        .map(|stack| (stack.item.to_string(), stack.count)),
                     Some(("minecraft:stick".into(), 4))
                 ),
                 other => panic!("nether chest missing: {other:?}"),

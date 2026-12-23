@@ -1243,10 +1243,7 @@ mod tests {
             game.player.as_mut().unwrap().invulnerable = true;
             let view = game.player_view().unwrap();
             assert!(view.invulnerable, "the ability-inclusive view");
-            assert!(
-                !view.entity_invulnerable,
-                "no permanent flag and no window"
-            );
+            assert!(!view.entity_invulnerable, "no permanent flag and no window");
             game.player.as_mut().unwrap().invulnerable = false;
         });
     }

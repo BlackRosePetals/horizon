@@ -19,9 +19,15 @@ pub(crate) fn mirror(
         Mirror::LeftRight => StructureMirror::LeftRight,
         Mirror::FrontBack => StructureMirror::FrontBack,
     };
-    native_rotate::ask(HookId::Mirror, "mirror", state, table, |host, asked, out| {
-        mod_api::world::rotation::native_mirror(host, asked, pos, mirror, out);
-    })
+    native_rotate::ask(
+        HookId::Mirror,
+        "mirror",
+        state,
+        table,
+        |host, asked, out| {
+            mod_api::world::rotation::native_mirror(host, asked, pos, mirror, out);
+        },
+    )
 }
 
 #[cfg(test)]

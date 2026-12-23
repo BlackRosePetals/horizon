@@ -264,22 +264,14 @@ fn a_ride_mount_goggles_only_for_the_first_on_and_last_off() {
     };
     scene(&mut game);
     let id = ghast(&mut game);
-    assert!(game.run_command(
-        "summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"
-    ));
-    assert!(game.run_command(
-        "summon minecraft:pig 12.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,9]}"
-    ));
+    assert!(game.run_command("summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"));
+    assert!(game.run_command("summon minecraft:pig 12.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,9]}"));
     let pig1 = "0000ca3e-0000-0000-0000-000000000008";
     let pig2 = "0000ca3e-0000-0000-0000-000000000009";
     let heard = |count: &Game, what: &str| {
-        count
-            .audio
-            .capture
-            .as_ref()
-            .map_or(0, |sounds| {
-                sounds.iter().filter(|s| s.event.ends_with(what)).count()
-            })
+        count.audio.capture.as_ref().map_or(0, |sounds| {
+            sounds.iter().filter(|s| s.event.ends_with(what)).count()
+        })
     };
     let clear = |game: &mut Game| {
         if let Some(c) = game.audio.capture.as_mut() {
@@ -289,7 +281,11 @@ fn a_ride_mount_goggles_only_for_the_first_on_and_last_off() {
     game.audio.capture = Some(Vec::new());
     // The first mob aboard: the goggles go down.
     assert!(game.run_command(&format!("ride {pig1} mount {GHAST}")));
-    assert_eq!(heard(&game, "harness_goggles_down"), 1, "goggles down for the first rider");
+    assert_eq!(
+        heard(&game, "harness_goggles_down"),
+        1,
+        "goggles down for the first rider"
+    );
     assert_eq!(heard(&game, "harness_goggles_up"), 0);
     // Give the ghast a home: only the last rider leaving forgets it.
     let home = ([8, 64, 8], 8);
@@ -302,13 +298,26 @@ fn a_ride_mount_goggles_only_for_the_first_on_and_last_off() {
     // A second mob aboard: no sound.
     clear(&mut game);
     assert!(game.run_command(&format!("ride {pig2} mount {GHAST}")));
-    assert_eq!(heard(&game, "harness_goggles_down"), 0, "no goggles down for a later rider");
+    assert_eq!(
+        heard(&game, "harness_goggles_down"),
+        0,
+        "no goggles down for a later rider"
+    );
     // The first of the two gets off: no sound, home kept.
     clear(&mut game);
     assert!(game.run_command(&format!("ride {pig1} dismount")));
-    assert_eq!(heard(&game, "harness_goggles_up"), 0, "no goggles up while a rider stays");
     assert_eq!(
-        game.mobs.iter().find(|m| m.id == id).expect("the ghast").ai.home,
+        heard(&game, "harness_goggles_up"),
+        0,
+        "no goggles up while a rider stays"
+    );
+    assert_eq!(
+        game.mobs
+            .iter()
+            .find(|m| m.id == id)
+            .expect("the ghast")
+            .ai
+            .home,
         Some(home),
         "the home survives a dismount while a rider stays aboard"
     );
@@ -316,10 +325,20 @@ fn a_ride_mount_goggles_only_for_the_first_on_and_last_off() {
     // ghast is held still for ten ticks.
     clear(&mut game);
     assert!(game.run_command(&format!("ride {pig2} dismount")));
-    assert_eq!(heard(&game, "harness_goggles_up"), 1, "goggles up when the last rider leaves");
+    assert_eq!(
+        heard(&game, "harness_goggles_up"),
+        1,
+        "goggles up when the last rider leaves"
+    );
     let ghast = game.mobs.iter().find(|m| m.id == id).expect("the ghast");
-    assert_eq!(ghast.ai.home, None, "the home is forgotten when the last rider leaves");
-    assert_eq!(ghast.extra.counter, 10, "removePassenger holds the ghast still");
+    assert_eq!(
+        ghast.ai.home, None,
+        "the home is forgotten when the last rider leaves"
+    );
+    assert_eq!(
+        ghast.extra.counter, 10,
+        "removePassenger holds the ghast still"
+    );
 }
 
 /// The goggles gates count everyone aboard (`isVehicle`), the host
@@ -336,18 +355,12 @@ fn a_mob_boarding_a_ghast_the_host_rides_goggles_neither_way() {
     };
     scene(&mut game);
     let id = ghast(&mut game);
-    assert!(game.run_command(
-        "summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"
-    ));
+    assert!(game.run_command("summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"));
     let pig = "0000ca3e-0000-0000-0000-000000000008";
     let heard = |count: &Game, what: &str| {
-        count
-            .audio
-            .capture
-            .as_ref()
-            .map_or(0, |sounds| {
-                sounds.iter().filter(|s| s.event.ends_with(what)).count()
-            })
+        count.audio.capture.as_ref().map_or(0, |sounds| {
+            sounds.iter().filter(|s| s.event.ends_with(what)).count()
+        })
     };
     let clear = |game: &mut Game| {
         if let Some(c) = game.audio.capture.as_mut() {
@@ -378,22 +391,44 @@ fn a_mob_boarding_a_ghast_the_host_rides_goggles_neither_way() {
         Some(id),
         "the pig is aboard beside the host"
     );
-    assert_eq!(heard(&game, "harness_goggles_down"), 0, "no goggles down beside the host");
+    assert_eq!(
+        heard(&game, "harness_goggles_down"),
+        0,
+        "no goggles down beside the host"
+    );
     // The mob gets off while the host stays: no goggles-up, home kept.
     clear(&mut game);
     assert!(game.run_command(&format!("ride {pig} dismount")));
-    assert_eq!(heard(&game, "harness_goggles_up"), 0, "no goggles up while the host stays");
     assert_eq!(
-        game.mobs.iter().find(|m| m.id == id).expect("the ghast").ai.home,
+        heard(&game, "harness_goggles_up"),
+        0,
+        "no goggles up while the host stays"
+    );
+    assert_eq!(
+        game.mobs
+            .iter()
+            .find(|m| m.id == id)
+            .expect("the ghast")
+            .ai
+            .home,
         Some(home),
         "the home survives while the host stays aboard"
     );
     // The host gets off last: the goggles go up and the home is forgotten.
     clear(&mut game);
     assert!(game.run_command("ride @s dismount"));
-    assert_eq!(heard(&game, "harness_goggles_up"), 1, "goggles up when the last rider leaves");
     assert_eq!(
-        game.mobs.iter().find(|m| m.id == id).expect("the ghast").ai.home,
+        heard(&game, "harness_goggles_up"),
+        1,
+        "goggles up when the last rider leaves"
+    );
+    assert_eq!(
+        game.mobs
+            .iter()
+            .find(|m| m.id == id)
+            .expect("the ghast")
+            .ai
+            .home,
         None,
         "the home is forgotten when the last rider leaves"
     );
@@ -412,9 +447,7 @@ fn a_general_row_aboard_a_ghast_blocks_both_goggles_edges() {
     };
     scene(&mut game);
     let id = ghast(&mut game);
-    assert!(game.run_command(
-        "summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"
-    ));
+    assert!(game.run_command("summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"));
     let pig = "0000ca3e-0000-0000-0000-000000000008";
     game.resident_entities.general.rows.push(GeneralRow {
         id: 90_000,
@@ -442,13 +475,9 @@ fn a_general_row_aboard_a_ghast_blocks_both_goggles_edges() {
         base: Default::default(),
     });
     let heard = |count: &Game, what: &str| {
-        count
-            .audio
-            .capture
-            .as_ref()
-            .map_or(0, |sounds| {
-                sounds.iter().filter(|s| s.event.ends_with(what)).count()
-            })
+        count.audio.capture.as_ref().map_or(0, |sounds| {
+            sounds.iter().filter(|s| s.event.ends_with(what)).count()
+        })
     };
     let clear = |game: &mut Game| {
         if let Some(c) = game.audio.capture.as_mut() {
@@ -474,12 +503,25 @@ fn a_general_row_aboard_a_ghast_blocks_both_goggles_edges() {
         Some(id),
         "the pig is aboard beside the row"
     );
-    assert_eq!(heard(&game, "harness_goggles_down"), 0, "no goggles down beside the row");
+    assert_eq!(
+        heard(&game, "harness_goggles_down"),
+        0,
+        "no goggles down beside the row"
+    );
     clear(&mut game);
     assert!(game.run_command(&format!("ride {pig} dismount")));
-    assert_eq!(heard(&game, "harness_goggles_up"), 0, "no goggles up while the row stays");
     assert_eq!(
-        game.mobs.iter().find(|m| m.id == id).expect("the ghast").ai.home,
+        heard(&game, "harness_goggles_up"),
+        0,
+        "no goggles up while the row stays"
+    );
+    assert_eq!(
+        game.mobs
+            .iter()
+            .find(|m| m.id == id)
+            .expect("the ghast")
+            .ai
+            .home,
         Some(home),
         "the home survives while the row stays aboard"
     );

@@ -36,7 +36,10 @@ fn worn(stand: &horizon_client::entities::ArmorStand) -> (String, (String, Strin
         .and_then(|data| data.trim.as_ref())
         .expect("a trim");
     let (material, pattern) = named(trim).expect("named trim holders");
-    (stack.item.to_string(), (material.to_owned(), pattern.to_owned()))
+    (
+        stack.item.to_string(),
+        (material.to_owned(), pattern.to_owned()),
+    )
 }
 
 /// `SpawnArmorTrimsCommand.VANILLA_TRIM_MATERIALS`, in vanilla's order.
@@ -93,14 +96,23 @@ fn one_pattern_spawns_the_material_grid() {
             .unwrap_or_else(|| panic!("stand at {x} {y} {z}"))
     };
     let quartz = at(100.5, 64.5, 105.5);
-    assert_eq!(worn(quartz).1, ("minecraft:quartz".into(), "minecraft:coast".into()));
+    assert_eq!(
+        worn(quartz).1,
+        ("minecraft:quartz".into(), "minecraft:coast".into())
+    );
     assert!(quartz.name_visible);
     let gold = at(100.5, 64.5 + 5.0 * 3.0, 105.5);
-    assert_eq!(worn(gold).1, ("minecraft:gold".into(), "minecraft:coast".into()));
+    assert_eq!(
+        worn(gold).1,
+        ("minecraft:gold".into(), "minecraft:coast".into())
+    );
     // The gold name wears the gold material's colour (#DEB12D in
     // data/minecraft/trim_material/gold.json) over " & ".
     let name = gold.custom_name.as_ref().unwrap();
-    assert_eq!(name.spans.first().map(|s| s.style.color), Some(Some(0xDE_B12D)));
+    assert_eq!(
+        name.spans.first().map(|s| s.style.color),
+        Some(Some(0xDE_B12D))
+    );
     let text: String = name.spans.iter().map(|s| s.text.as_str()).collect();
     assert!(text.contains(" & "), "custom name {text:?}");
     let next_item = at(100.5 - 3.0, 64.5, 105.5);
@@ -185,8 +197,7 @@ fn a_nested_pattern_id_spawns() {
 fn a_release_tree_has_no_spawn_armor_trims() {
     let mut resources = None;
     let mut game = server_game(&mut resources);
-    game.ui.dispatcher.0 =
-        Arc::new(horizon_client::command::vanilla::release_dispatcher().clone());
+    game.ui.dispatcher.0 = Arc::new(horizon_client::command::vanilla::release_dispatcher().clone());
     game.build_registries();
     game.set_allow_commands(true);
     assert!(!game.run_command("spawn_armor_trims minecraft:coast"));

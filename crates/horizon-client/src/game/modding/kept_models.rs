@@ -167,10 +167,7 @@ impl KeptModels {
         let handle = match old {
             Some(handle) => handle,
             None => {
-                self.last = self
-                    .last
-                    .checked_add(1)
-                    .ok_or(KeptModelError::OverBudget)?;
+                self.last = self.last.checked_add(1).ok_or(KeptModelError::OverBudget)?;
                 self.last
             }
         };

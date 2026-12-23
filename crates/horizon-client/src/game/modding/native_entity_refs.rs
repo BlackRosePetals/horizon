@@ -1431,9 +1431,7 @@ impl Game<'_> {
             // A part is an entity for as long as its parent is, and the walk
             // never finds it, so the fallback below would call a dead
             // dragon's parts alive.
-            Target::DragonPart(id) => self
-                .resident_dragon_part(id)
-                .map(|(d, _)| d.alive()),
+            Target::DragonPart(id) => self.resident_dragon_part(id).map(|(d, _)| d.alive()),
             _ => match self.native_walk_entity(entity.id()) {
                 Some(h) => Some(super::entity::with_entity!(self, h, e => e.is_alive())),
                 None => Some(true),
@@ -2269,8 +2267,16 @@ pub(super) mod tests {
             // needs a pickaxe (furnace 3.5, cobblestone 2.0).
             for (state, progress, what) in [
                 (lit("true"), 1.0_f32, "lit furnace: the part's answer"),
-                (lit("false"), 1.0 / 3.5 / 100.0, "unlit furnace: unanswered, vanilla's"),
-                (registry.default_state("minecraft:stone").unwrap(), 0.0, "stone: negative is 0"),
+                (
+                    lit("false"),
+                    1.0 / 3.5 / 100.0,
+                    "unlit furnace: unanswered, vanilla's",
+                ),
+                (
+                    registry.default_state("minecraft:stone").unwrap(),
+                    0.0,
+                    "stone: negative is 0",
+                ),
                 // Dirt by hand: 1 / 0.5 / 30 vanilla, halved by the part.
                 (
                     registry.default_state("minecraft:dirt").unwrap(),
@@ -2302,7 +2308,11 @@ pub(super) mod tests {
                 inside: false,
                 pos,
                 face: [0, 1, 0],
-                point: [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 1.0, f64::from(pos[2]) + 0.5],
+                point: [
+                    f64::from(pos[0]) + 0.5,
+                    f64::from(pos[1]) + 1.0,
+                    f64::from(pos[2]) + 0.5,
+                ],
             };
             game.left = true;
             let bedrock = registry.default_state("minecraft:bedrock").unwrap();
@@ -2601,7 +2611,10 @@ pub(super) mod tests {
             assert_ne!(game.world.block(0, 64, 0), wheat, "the crop grew");
             assert!(!game.level_bone_meal(level, [5, 64, 5]), "stone");
             assert!(!game.level_bone_meal_flower(level, [5, 64, 5]), "stone");
-            assert!(!game.level_bone_meal_flower(level, [100_000, 64, 0]), "unloaded");
+            assert!(
+                !game.level_bone_meal_flower(level, [100_000, 64, 0]),
+                "unloaded"
+            );
             assert!(!game.level_bone_meal(level, [100_000, 64, 0]), "unloaded");
 
             let current = usize::from(game.world.chunks[&(0, 0)].biome(0, 64, 0));
@@ -3094,7 +3107,9 @@ pub(super) mod tests {
                 // 1. Immediate same-tick block write: powering glass toggles the lamp at
                 //    `lamp_pos` synchronously inside `neighbor_changed`, with no scheduled tick.
                 game.world.set(6, 64, 4, glass).unwrap();
-                game.world.set(lamp_pos[0], lamp_pos[1], lamp_pos[2], unlit_lamp).unwrap();
+                game.world
+                    .set(lamp_pos[0], lamp_pos[1], lamp_pos[2], unlit_lamp)
+                    .unwrap();
                 assert!(game.native_set_block(&dimension, [6, 64, 5], redstone, 3));
                 assert_eq!(
                     game.world.block(lamp_pos[0], lamp_pos[1], lamp_pos[2]),
@@ -6625,12 +6640,8 @@ pub(super) mod tests {
         use horizon_client::entities::ArmorStand;
         use horizon_core::geometry::Vec3;
         with_game(|game| {
-            let mut boat = crate::game::boats::Boat::new(
-                21,
-                "oak".into(),
-                Vec3::new(0.5, 64.0, 0.5),
-                0.0,
-            );
+            let mut boat =
+                crate::game::boats::Boat::new(21, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
             boat.pitch = 30.0;
             boat.previous_pitch = 10.0;
             game.boats.push(boat);
@@ -6653,9 +6664,8 @@ pub(super) mod tests {
         use horizon_client::motion::PlayerMotion;
         use horizon_core::geometry::Vec3;
         with_game(|game| {
-            game.player = Some(
-                PlayerMotion::new(game.motion, Vec3::new(102.0, 64.0, 50.0)).unwrap(),
-            );
+            game.player =
+                Some(PlayerMotion::new(game.motion, Vec3::new(102.0, 64.0, 50.0)).unwrap());
             game.previous_position = Vec3::new(0.0, 64.0, 0.0);
             game.rope_rot_old = (11.0, 12.0);
             // Not `bind_local_player`: registering the LocalPlayer residency

@@ -403,7 +403,8 @@ impl Game<'_> {
                     if bypass_square_movement {
                         motion.controlled_simulation_tick_with_linear_stick(keys, sprint_window)?;
                     } else {
-                        motion.controlled_simulation_tick_with_sprint_window(keys, sprint_window)?;
+                        motion
+                            .controlled_simulation_tick_with_sprint_window(keys, sprint_window)?;
                     }
                     Ok(())
                 })

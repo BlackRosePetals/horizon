@@ -98,9 +98,7 @@ impl Game<'_> {
                     },
                 );
             }
-        } else if !cancel
-            && mod_api::__private::listened(mod_api::HookId::ClientChatReceiveGame)
-        {
+        } else if !cancel && mod_api::__private::listened(mod_api::HookId::ClientChatReceiveGame) {
             self.native_client_chat_receive_game(mod_api::__private::ClientChatReceiveGameCall {
                 system,
                 sender,

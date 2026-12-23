@@ -376,9 +376,7 @@ mod tests {
                             continue;
                         };
                         let translate = match chat.content.get("translate") {
-                            Some(horizon_core::nbt::Tag::String(value)) => {
-                                value.to_string_lossy()
-                            }
+                            Some(horizon_core::nbt::Tag::String(value)) => value.to_string_lossy(),
                             _ => String::new(),
                         };
                         chats.push((

@@ -145,7 +145,10 @@ fn an_invulnerable_painting_breaks_to_a_blast() {
         false,
     )
     .unwrap();
-    assert!(game.paintings.is_empty(), "the blast breaks it despite the flag");
+    assert!(
+        game.paintings.is_empty(),
+        "the blast breaks it despite the flag"
+    );
     assert_eq!(
         dropped_name(&game).as_deref(),
         Some("Mona"),

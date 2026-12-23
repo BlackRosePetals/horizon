@@ -523,10 +523,7 @@ fn heal_and_motion_hooks_receive_live_entity_view() {
             _: &dyn mod_api::LoopContext,
             event: &mut mod_api::LivingHealEvent<'_>,
         ) -> Flow {
-            self.0
-                .lock()
-                .unwrap()
-                .push(read_view("heal", event.living));
+            self.0.lock().unwrap().push(read_view("heal", event.living));
             if event.living.health().is_some_and(|h| h < 15.0) {
                 event.amount *= 2.0;
             }
@@ -645,9 +642,10 @@ fn heal_and_motion_hooks_receive_live_entity_view() {
 
         let entries = seen.lock().unwrap().clone();
         assert_eq!(entries.len(), 4);
-        for (entry, expected_hook) in entries
-            .iter()
-            .zip(["heal", "jump_power", "speed", "flying_speed"])
+        for (entry, expected_hook) in
+            entries
+                .iter()
+                .zip(["heal", "jump_power", "speed", "flying_speed"])
         {
             assert_eq!(entry.hook, expected_hook);
             assert_eq!(entry.id, 101);

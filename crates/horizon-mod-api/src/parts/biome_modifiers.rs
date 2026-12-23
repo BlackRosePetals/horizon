@@ -79,9 +79,8 @@ pub mod tests {
     #[test]
     fn a_selecting_modifier_reads_as_a_selector_file() {
         let mut registrar = super::PartRegistrar::new("ruby");
-        let selector = |exclude: &str| {
-            BiomeSelector::including(["#minecraft:is_forest"]).excluding([exclude])
-        };
+        let selector =
+            |exclude: &str| BiomeSelector::including(["#minecraft:is_forest"]).excluding([exclude]);
         registrar
             .declare_biome_modifier_selecting(
                 "no_zombies",

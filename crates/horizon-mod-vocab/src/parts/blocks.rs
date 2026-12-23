@@ -4,8 +4,8 @@ use super::*;
 pub fn block_key_listens(hook: HookId, key: crate::BlockKey) -> bool {
     crate::runtime::patched(hook)
         || parts(hook, "block routing")
-        .for_hook(hook)
-        .is_some_and(|table| !table.block_key(Some(key)).is_empty())
+            .for_hook(hook)
+            .is_some_and(|table| !table.block_key(Some(key)).is_empty())
 }
 
 /// Whether every part on this API block key that answers `explosion_resistance` declares the
@@ -25,8 +25,8 @@ pub fn explosion_resistance_key_pure(key: crate::BlockKey) -> bool {
 pub fn worldgen_block_key_listens(hook: HookId, key: crate::BlockKey) -> bool {
     crate::runtime::patched(hook)
         || worldgen_parts()
-        .for_hook(hook)
-        .is_some_and(|table| !table.block_key(Some(key)).is_empty())
+            .for_hook(hook)
+            .is_some_and(|table| !table.block_key(Some(key)).is_empty())
 }
 
 impl HookParts {

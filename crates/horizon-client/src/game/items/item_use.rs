@@ -934,9 +934,8 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_client_game(|game| {
                 let host: &dyn Host = game;
-                let stack = |id| {
-                    ItemStack::of(host.item_key(&Identifier::parse(id).unwrap()).unwrap())
-                };
+                let stack =
+                    |id| ItemStack::of(host.item_key(&Identifier::parse(id).unwrap()).unwrap());
                 assert_eq!(
                     stack("minecraft:stick").use_animation(host),
                     UseAnimation::Drink

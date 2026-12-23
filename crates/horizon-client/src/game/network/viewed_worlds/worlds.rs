@@ -243,7 +243,8 @@ impl ViewedWorld {
         let merged = match (kind_name, tag) {
             (Some(kind), horizon_core::nbt::Tag::Compound(fields))
                 if kind == declared
-                    && horizon_client::block_entity_types::valid(block_name, kind) == Some(true) =>
+                    && horizon_client::block_entity_types::valid(block_name, kind)
+                        == Some(true) =>
             {
                 Some(fields)
             }

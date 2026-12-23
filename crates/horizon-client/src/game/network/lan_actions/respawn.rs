@@ -574,9 +574,12 @@ impl Game<'_> {
                     return;
                 };
                 let hidden = host.hub.hidden.contains_key(&uuid);
-                host.hub.system_line_about(uuid, Some(horizon_client::lan::SystemLine::Death), message.clone(), |other| {
-                    horizon_client::scoreboard::death_message_reaches(board, &name, other)
-                });
+                host.hub.system_line_about(
+                    uuid,
+                    Some(horizon_client::lan::SystemLine::Death),
+                    message.clone(),
+                    |other| horizon_client::scoreboard::death_message_reaches(board, &name, other),
+                );
                 if self.is_dedicated_server() {
                     crate::game::dedicated::events::record(
                         "death",

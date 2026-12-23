@@ -307,8 +307,7 @@ impl PreparedSceneWorld {
                         chunk.sections[section].light.get(i)
                     }))
                 });
-                lights[horizon_client::chunk::index(x, y, z)] =
-                    packed_light(block.light);
+                lights[horizon_client::chunk::index(x, y, z)] = packed_light(block.light);
             }
             if let Some(seed) = block.entity
                 && seed.id.namespace() == "minecraft"

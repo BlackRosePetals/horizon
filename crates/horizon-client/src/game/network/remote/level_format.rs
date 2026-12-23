@@ -195,13 +195,7 @@ fn level_format_from(
                 let env = base
                     .map(|base| {
                         let layers: Vec<_> = ids.iter().map(|id| &files.timelines[id]).collect();
-                        base.with_level_timelines(
-                            &json,
-                            Some(&spawn.dimension),
-                            None,
-                            &layers,
-                            &[],
-                        )
+                        base.with_level_timelines(&json, Some(&spawn.dimension), None, &layers, &[])
                     })
                     .transpose()?;
                 Ok((env, ids))

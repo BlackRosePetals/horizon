@@ -211,7 +211,13 @@ fn move_alone(
         );
     }
     let mut bubble_surfaces = Vec::new();
-    let alive = tables.settle_item(item, no_physics, step, &mut |s| splashes.push(s), &mut bubble_surfaces);
+    let alive = tables.settle_item(
+        item,
+        no_physics,
+        step,
+        &mut |s| splashes.push(s),
+        &mut bubble_surfaces,
+    );
     (
         no_physics,
         alive,

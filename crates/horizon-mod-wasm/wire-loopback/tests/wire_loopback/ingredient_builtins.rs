@@ -68,13 +68,12 @@ fn fluid_ingredient_crosses_the_host_wire() {
     input.put(&r##""#minecraft:water""##.to_owned());
     let mut output = Writer::new();
     unsafe { boundary::serve(id, &mut cx, input.bytes(), &mut output) }.unwrap();
-    let decoded =
-        Reader::decode::<Result<Option<mod_api::FluidIngredient>, mod_api::RecipeJsonError>>(
-            output.bytes(),
-        )
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    let decoded = Reader::decode::<
+        Result<Option<mod_api::FluidIngredient>, mod_api::RecipeJsonError>,
+    >(output.bytes())
+    .unwrap()
+    .unwrap()
+    .unwrap();
     assert_eq!(
         decoded.fluids(),
         [mod_api::__private::fluid_key("minecraft:water").unwrap()]

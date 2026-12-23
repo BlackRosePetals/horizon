@@ -50,10 +50,7 @@ impl mod_api::Hooks for BoundBookMod {
                 mod_api::Screen {
                     width: 176.0,
                     height: 166.0,
-                    slots: vec![
-                        Some([8.0, 18.0]),
-                        Some([80.0, 18.0]),
-                    ],
+                    slots: vec![Some([8.0, 18.0]), Some([80.0, 18.0])],
                     recipe_book: Some(key.clone()),
                     recipe_book_toggle: Some([153.0, 60.0]),
                     ..Default::default()

@@ -536,7 +536,10 @@ mod tests {
             "hurt: Wolf.feed is SUCCESS"
         );
         let mut cat = mob("minecraft:cat").unwrap();
-        assert!(mob_swings(&cat, "minecraft:cod", 0.0, false), "taming: SUCCESS");
+        assert!(
+            mob_swings(&cat, "minecraft:cod", 0.0, false),
+            "taming: SUCCESS"
+        );
         cat.extra.tame = true;
         assert!(
             !mob_swings(&cat, "minecraft:cod", 0.0, false),
@@ -545,14 +548,20 @@ mod tests {
         assert!(mob_swings(&cat, "", 0.0, false), "a tame cat sits: SUCCESS");
         let mut parrot = mob("minecraft:parrot").unwrap();
         parrot.extra.tame = true;
-        assert!(mob_swings(&parrot, "", 0.0, false), "a tame parrot sits: SUCCESS");
+        assert!(
+            mob_swings(&parrot, "", 0.0, false),
+            "a tame parrot sits: SUCCESS"
+        );
         let horse = mob("minecraft:horse").unwrap();
         assert!(
             !mob_swings(&horse, "minecraft:apple", 0.0, false),
             "AbstractHorse.fedFood: SUCCESS_SERVER"
         );
         let cow = mob("minecraft:cow").unwrap();
-        assert!(!mob_swings(&cow, "minecraft:wheat", 0.0, false), "adult: CONSUME");
+        assert!(
+            !mob_swings(&cow, "minecraft:wheat", 0.0, false),
+            "adult: CONSUME"
+        );
         let sheep = mob("minecraft:sheep").unwrap();
         assert!(
             !mob_swings(&sheep, "minecraft:shears", 0.0, true),
@@ -569,7 +578,10 @@ mod tests {
         let Some(mut ocelot) = mob("minecraft:ocelot") else {
             return;
         };
-        assert!(mob_swings(&ocelot, "minecraft:cod", 4.0, false), "near: SUCCESS");
+        assert!(
+            mob_swings(&ocelot, "minecraft:cod", 4.0, false),
+            "near: SUCCESS"
+        );
         assert!(
             !mob_swings(&ocelot, "minecraft:cod", 9.0, false),
             "3 blocks away: Animal's CONSUME"

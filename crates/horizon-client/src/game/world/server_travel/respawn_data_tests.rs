@@ -158,8 +158,7 @@ fn an_overworld_bed_takes_precedence_over_a_nether_world_spawn() {
     game.options.dedicated = None;
     game.level.world_spawn_dimension = Some("minecraft:the_nether".into());
     game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.respawn_elsewhere =
-            Some(("minecraft:overworld".into(), [0, 64, 0], 0.0, 0.0, false));
+        g.respawn_elsewhere = Some(("minecraft:overworld".into(), [0, 64, 0], 0.0, 0.0, false));
     });
     game.guest_respawn(CONN);
     assert_eq!(guest(&game).dimension, "minecraft:overworld");
@@ -192,8 +191,7 @@ fn a_missing_bed_faces_the_world_spawn_angle() {
     game.level.world_spawn = Some([1000, 64, 1000]);
     game.level.world_spawn_angle = [180.0, 20.0];
     game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.respawn_elsewhere =
-            Some(("minecraft:overworld".into(), [0, 64, 0], 0.0, 0.0, false));
+        g.respawn_elsewhere = Some(("minecraft:overworld".into(), [0, 64, 0], 0.0, 0.0, false));
     });
     light(&mut game, 0);
     game.guest_respawn(CONN);
@@ -319,7 +317,9 @@ fn a_new_guest_starts_at_the_stored_spawn_outside_the_border() {
         for body in bodies {
             let mut reader = horizon_protocol::buf::Reader::new(&body);
             let id = reader.varint().unwrap();
-            if let Ok(Clientbound::SetDefaultSpawnPosition(p)) = Clientbound::decode(id, reader.rest()) {
+            if let Ok(Clientbound::SetDefaultSpawnPosition(p)) =
+                Clientbound::decode(id, reader.rest())
+            {
                 spawn_info.push((p.pos.pos[0], p.pos.pos[2]));
             }
         }

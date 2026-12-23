@@ -1192,5 +1192,20 @@ class PrReadyTests(unittest.TestCase):
                 self.assertEqual(pr_ready.collect_timings(step, {}), [])
 
 
+class GpuSkipRow(unittest.TestCase):
+    def test_a_testbox_without_a_gpu_says_its_gpu_tests_were_skipped(self):
+        step = pr_ready.Step("tests: horizon-client", "true")
+        step.status = "pass"
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CARGO_HOME": home}):
+            os.environ.pop("WGPU_BACKEND", None)
+            def block():
+                with mock.patch.object(pr_ready.sys, "platform", "linux"):
+                    return pr_ready.block(args(), "origin/main", "abcdef123", [], {}, [step], "skip-release", 0,
+                                          ("abc", "", ""))
+            self.assertNotIn("| GPU tests |", block())
+            Path(home, "config.toml").write_text('[env]\nWGPU_BACKEND = "dx12"\n', encoding="utf-8")
+            self.assertIn("| GPU tests | skipped", block())
+
+
 if __name__ == "__main__":
     unittest.main()

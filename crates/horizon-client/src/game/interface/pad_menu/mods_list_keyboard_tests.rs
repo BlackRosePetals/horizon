@@ -34,7 +34,12 @@ fn the_keyboard_selects_the_mods_row_it_lands_on() {
             .collect();
         assert!(rows.len() >= 2, "the built-in rows: {rows:?}");
         let shown = |game: &Game<'_>| {
-            let mods = game.ui.options.mods_screen.as_ref().expect("the Mods screen");
+            let mods = game
+                .ui
+                .options
+                .mods_screen
+                .as_ref()
+                .expect("the Mods screen");
             mods.shown_mod().map(str::to_owned)
         };
         assert_eq!(shown(game), None, "nothing selected yet");

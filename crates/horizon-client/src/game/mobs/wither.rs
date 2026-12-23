@@ -396,16 +396,11 @@ mod tests {
         crate::game::native_guest_turn_tests::with_guests(|game| {
             game.build_registries();
             game.ui.difficulty = 2;
-            game.world
-                .chunks
-                .insert((0, 0), std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)));
-            let state = |name: &str| {
-                game.pack
-                    .assets
-                    .registry
-                    .default_state(name)
-                    .unwrap()
-            };
+            game.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+            );
+            let state = |name: &str| game.pack.assets.registry.default_state(name).unwrap();
             // Stone at z=3 backs the wall-skull row at z=4; the soul sand T
             // below it is missing only the row's centre skull.
             for x in [2, 3, 4] {
@@ -414,7 +409,9 @@ mod tests {
                     .set(x, 65, 4, state("minecraft:soul_sand"))
                     .unwrap();
             }
-            game.world.set(3, 64, 4, state("minecraft:soul_sand")).unwrap();
+            game.world
+                .set(3, 64, 4, state("minecraft:soul_sand"))
+                .unwrap();
             for x in [2, 4] {
                 game.world
                     .set(x, 66, 4, state("minecraft:wither_skeleton_wall_skull"))
@@ -443,7 +440,10 @@ mod tests {
                 point: [3.5, 66.0, 3.5],
                 inside: false,
             };
-            assert!(game.guest_use_item_on(12, gi, hit, mod_api::Hand::Main).is_ok());
+            assert!(
+                game.guest_use_item_on(12, gi, hit, mod_api::Hand::Main)
+                    .is_ok()
+            );
             assert_eq!(
                 game.mobs
                     .iter()
