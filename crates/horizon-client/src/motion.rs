@@ -622,6 +622,9 @@ pub struct PlayerMotion {
     /// where no Game funnel respawns the parrots: the game drains this at
     /// its shoulder step the same tick, refused and zeroed hits included.
     pub shoulder_removal_pending: bool,
+    /// A hit reached `LivingEntity.stopSleeping` while this body slept: the
+    /// game takes it and gets the player up (`Game::wake_hurt_sleeper`).
+    pub wake_pending: bool,
     pub attributes: LiveAttributes<Box<dyn horizon_world::attributes::live::Identities>>,
     pub impulse: ImpulseContext,
     /// `ServerPlayer.spawnExtraParticlesOnFall`: a mace smash on a grounded

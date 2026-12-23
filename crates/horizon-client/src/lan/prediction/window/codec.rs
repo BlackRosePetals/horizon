@@ -460,6 +460,7 @@ pub fn put_body(w: &mut W, body: &PlayerMotion) {
         teleported_delta,
         events: _,
         shoulder_removal_pending: _,
+        wake_pending: _,
         attributes,
         impulse,
         spawn_extra_particles_on_fall,

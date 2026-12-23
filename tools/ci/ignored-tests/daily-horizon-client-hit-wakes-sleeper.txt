@@ -1,0 +1,3 @@
+# A hit gets a sleeping player out of bed (#11322): prepared resources.
+# PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::stats::player_stat_award_tests::a_hit_gets_a_sleeper_out_of_bed_unless_it_is_refused lib daily resources

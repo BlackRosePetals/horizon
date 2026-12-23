@@ -1317,6 +1317,7 @@ impl PlayerMotion {
             canceled: false,
             dealt: 0.0,
             shoulders_to_remove: false,
+            stopped_sleeping: false,
         };
         if self.client_side {
             return Ok(hit);
@@ -1540,6 +1541,7 @@ impl PlayerMotion {
             canceled: hit.canceled,
             dealt: hit.dealt,
             shoulders_to_remove: hit.shoulders_to_remove,
+            stopped_sleeping: false,
         };
         let result = run(
             &mut ServerPlayerCombat::new(
@@ -1564,6 +1566,11 @@ impl PlayerMotion {
         hit.canceled = environment.canceled;
         hit.dealt = environment.dealt;
         hit.shoulders_to_remove = environment.shoulders_to_remove;
+        // Standing up beside the bed is the game's: it has the level.
+        if environment.stopped_sleeping && self.sleeping {
+            hit.stopped_sleeping = true;
+            self.wake_pending = true;
+        }
         Ok(result)
     }
     /// Whether `set_health(value, false)` would change nothing: the health already holds exactly `value`
@@ -1679,6 +1686,8 @@ pub(crate) struct Environment<'a> {
     /// Set when the hit reaches `removeEntitiesOnShoulder`: the shoulder
     /// compounds live in the game, which respawns them at that step.
     pub(crate) shoulders_to_remove: bool,
+    /// The hit reached `LivingEntity.stopSleeping`, asleep or not.
+    pub(crate) stopped_sleeping: bool,
 }
 /// A hit on a player stopped at `hurtHelmet` ([`PlayerMotion::start_hurt`]): the hit's own
 /// state, which borrows nothing, so the game can run the helmet's wear on its real host.
@@ -1724,11 +1733,17 @@ pub struct PausedHurt {
     /// `Player.hurtServer` reached `removeEntitiesOnShoulder` (offset 48):
     /// the game takes the shoulder parrots off at that step.
     shoulders_to_remove: bool,
+    /// `LivingEntity.hurtServer` reached `stopSleeping` on a sleeper.
+    stopped_sleeping: bool,
 }
 impl PausedHurt {
     /// What `hurtHelmet` is given, if this hit wears the helmet.
     pub fn helmet_damage(&self) -> Option<f32> {
         self.pending.as_ref()?.helmet_damage()
+    }
+    /// Whether the hit got the player out of bed (`LivingEntity.stopSleeping`).
+    pub fn stopped_sleeping(&self) -> bool {
+        self.stopped_sleeping
     }
     /// Whether the hit reached `Player.removeEntitiesOnShoulder`.
     pub fn shoulders_to_remove(&self) -> bool {
@@ -2199,9 +2214,11 @@ impl HurtWorld for Environment<'_> {
         Ok(canceled)
     }
     fn sleeping(&mut self, _: &mut State) -> io::Result<bool> {
-        Ok(false)
+        // Only the body knows; it drops the answer for a player who is up.
+        Ok(true)
     }
     fn stop_sleeping(&mut self, _: &mut State) -> io::Result<()> {
+        self.stopped_sleeping = true;
         Ok(())
     }
     fn use_item(&mut self, _: &mut State) -> io::Result<()> {

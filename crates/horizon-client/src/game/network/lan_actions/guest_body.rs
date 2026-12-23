@@ -201,6 +201,7 @@ impl Game<'_> {
                 // The food tick above runs after this tick's shoulder poll:
                 // its starvation hurt recorded the removal for this drain.
                 game.remove_pending_shoulder_entities();
+                game.wake_hurt_sleeper();
                 game.record_combat(&events);
             });
             if loaded && let Some(host) = self.lan.as_mut() {
@@ -551,6 +552,7 @@ impl Game<'_> {
             // shoulder poll: a starvation or wall hurt recorded the removal
             // on the body for this drain, the same tick it landed in.
             game.remove_pending_shoulder_entities();
+            game.wake_hurt_sleeper();
             // LivingEntity.aiStep's pushEntities, after travel: the cramming damage (#20869).
             game.player_cramming();
             // Player.aiStep's entity contacts run with the player's body,

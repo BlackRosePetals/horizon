@@ -1467,6 +1467,7 @@ impl Game<'_> {
                 p.shoulder_removal_pending = false;
             }
         }
+        self.wake_hurt_sleeper();
     }
     /// The local player's effects (`tick_mob_effects`), then the potions
     /// in flight, which a server without a local player still has. A frozen

@@ -496,3 +496,55 @@ fn a_host_splash_stats_are_not_credited_to_the_guest_it_hits() {
         7
     );
 }
+
+/// `LivingEntity.hurtServer` gets a sleeper up before the damage: a hit through the game's own
+/// funnel at once, and one the player's own tick dealt when the game next looks at the sleeper.
+/// A hit the player is immune to never reaches that step.
+#[test]
+#[ignore = "daily"]
+fn a_hit_gets_a_sleeper_out_of_bed_unless_it_is_refused() {
+    let mut resources = None;
+    let mut game = server_game(&mut resources);
+    game.world.day_time = 18000;
+    let head = place_bed(&mut game, 2, "minecraft:red_bed");
+    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 3.5)).unwrap());
+
+    game.try_sleep(head);
+    assert_eq!(game.sleeping, Some(head), "the player lay down");
+    game.player.as_mut().unwrap().invulnerable = true;
+    game.hurt_player_by("minecraft:generic", 2.0);
+    assert_eq!(game.sleeping, Some(head), "a refused hit lets them sleep");
+
+    let player = game.player.as_mut().unwrap();
+    player.invulnerable = false;
+    let before = player.health.health();
+    game.hurt_player_by("minecraft:generic", 2.0);
+    let player = game.player.as_ref().unwrap();
+    assert!(player.health.health() < before, "the hit landed");
+    assert_eq!(game.sleeping, None, "and got the player up");
+
+    // The next night, starving in bed. The level's tick frees the bed first.
+    game.free_left_beds();
+    game.try_sleep(head);
+    assert_eq!(game.sleeping, Some(head), "back in bed");
+    let rules = game.world.health_rules;
+    let player = game.player.as_mut().unwrap();
+    // The first hit's cooldown would swallow a weaker one.
+    player.health.hurt.cooldown = 0;
+    player.health.food.food = 0;
+    player.health.food.saturation = 0.0;
+    player.health.food.exhaustion = 5.0;
+    player.health.food.timer = 79;
+    let before = player.health.health();
+    player
+        .food_tick(
+            &game.loop_context,
+            crate::game::entity::damage_level_of!(game),
+            &game.health_resources,
+            rules,
+        )
+        .unwrap();
+    assert!(player.health.health() < before, "starvation hurt");
+    game.tick_sleep();
+    assert_eq!(game.sleeping, None, "starvation got the player up");
+}

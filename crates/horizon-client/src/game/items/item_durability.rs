@@ -105,6 +105,10 @@ impl Game<'_> {
         if hit.shoulders_to_remove() {
             self.remove_entities_on_shoulder();
         }
+        // `LivingEntity.hurtServer`: `stopSleeping`, before the damage.
+        if hit.stopped_sleeping() {
+            self.wake_hurt_sleeper();
+        }
         if let Some(damage) = hit.helmet_damage() {
             let hit_source = hit.source(attack);
             self.hurt_helmet(&hit_source, damage);

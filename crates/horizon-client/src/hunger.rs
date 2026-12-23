@@ -181,12 +181,15 @@ impl PlayerMotion {
             status: &self.status,
             random: &mut self.random,
             shoulders_to_remove: false,
+            stopped_sleeping: false,
         };
         let result = h.food.tick(&mut world);
         // `FoodData.tick`'s starvation `hurtServer` reached offset 48:
         // record it on the body for the game's shoulder step this tick
         // (the food tick runs after that tick's shoulder poll).
         let shoulders = world.shoulders_to_remove;
+        // The same hit gets a starving sleeper up.
+        self.wake_pending |= world.stopped_sleeping && self.sleeping;
         result?;
         if shoulders {
             self.shoulder_removal_pending = true;
@@ -230,6 +233,8 @@ struct TickWorld<'a> {
     random: &'a mut horizon_core::random::EntityRandom,
     /// A starvation hurt reached `removeEntitiesOnShoulder` (offset 48).
     shoulders_to_remove: bool,
+    /// A starvation hurt reached `LivingEntity.stopSleeping`.
+    stopped_sleeping: bool,
 }
 impl TickWorld<'_> {
     /// The hurt entity's read-only snapshot for a starvation hurt's incoming hook
@@ -388,6 +393,7 @@ impl FoodWorld for TickWorld<'_> {
             canceled: false,
             dealt: 0.0,
             shoulders_to_remove: false,
+            stopped_sleeping: false,
         };
         let hurt =
             ServerPlayerCombat::new(self.attributes, self.data, food, self.ids, &mut environment)?
@@ -398,6 +404,7 @@ impl FoodWorld for TickWorld<'_> {
         if shoulders {
             self.shoulders_to_remove = true;
         }
+        self.stopped_sleeping |= environment.stopped_sleeping;
         if hurt {
             environment
                 .events

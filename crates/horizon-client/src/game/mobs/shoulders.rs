@@ -100,6 +100,7 @@ impl Game<'_> {
     /// which a refused or zeroed hit leaves at zero.
     pub(super) fn handle_shoulder_entities(&mut self) {
         self.remove_pending_shoulder_entities();
+        self.wake_hurt_sleeper();
         for key in KEYS {
             self.play_shoulder_entity_ambient_sound(key);
         }
