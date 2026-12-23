@@ -524,7 +524,7 @@ fn rgb_of(rgba: u32) -> u32 {
 /// `openMenu`: `AbstractFurnaceBlock.openContainer` and
 /// `BrewingStandBlock.useWithoutItem` award it even when `createMenu` refused
 /// a lock, so the refused open calls this too.
-pub(super) fn station_open_stat(name: &str) -> Option<&'static str> {
+pub(super) fn station_open_stat(name: &str, is_anvil: bool) -> Option<&'static str> {
     Some(match name {
         "minecraft:crafting_table" => "interact_with_crafting_table",
         "minecraft:furnace" => "interact_with_furnace",
@@ -537,7 +537,7 @@ pub(super) fn station_open_stat(name: &str) -> Option<&'static str> {
         "minecraft:stonecutter" => "interact_with_stonecutter",
         "minecraft:loom" => "interact_with_loom",
         "minecraft:cartography_table" => "interact_with_cartography_table",
-        n if n.ends_with("anvil") => "interact_with_anvil",
+        _ if is_anvil => "interact_with_anvil",
         _ => return None,
     })
 }
@@ -569,7 +569,14 @@ impl Game<'_> {
         self.station_changed();
         self.beacon_opened();
         // The block's interaction statistic.
-        if award_stat && let Some(stat) = station_open_stat(name) {
+        if award_stat
+            && let Some(stat) = station_open_stat(
+                name,
+                self.res
+                    .behaviours()
+                    .is_anvil(self.world.block(pos[0], pos[1], pos[2])),
+            )
+        {
             self.award_custom_stat(stat, 1);
         }
         true

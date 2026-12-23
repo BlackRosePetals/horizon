@@ -201,7 +201,9 @@ impl Game<'_> {
     /// before block effects and portal handling can transfer the entity.
     pub(super) fn falling_block_impact(&mut self, block: &mut FallingBlock, distance: f64) {
         let name = self.res.facts().get(block.state).name.clone();
-        let anvil = name.ends_with("anvil");
+        // `FallingBlockEntity.causeFallDamage` asks the block's class
+        // (`AnvilBlock`), never its name.
+        let anvil = self.res.behaviours().is_anvil(block.state);
         let stalactite = matches!(
             &*name,
             "minecraft:pointed_dripstone" | "minecraft:sulfur_spike"
@@ -271,8 +273,9 @@ impl Game<'_> {
                 }
             }
             // `this.random.nextFloat()`: the falling block's own (unseeded)
-            // random, not the level's.
-            if anvil
+            // random, not the level's. The wear asks `BlockTags.ANVIL`
+            // (`FallingBlockEntity.java:274`), the damage source the class.
+            if self.res.behaviours().is_anvil_tag(block.state)
                 && impact.wear_chance > 0.0
                 && horizon_client::random_source::entity().next_float() < impact.wear_chance
                 && let Some(mut state) = self.pack.assets.registry.state(block.state).cloned()
@@ -295,10 +298,10 @@ impl Game<'_> {
     /// entity and the carried `TileEntityData` applied through loadWithComponents.
     pub(super) fn finish_falling_block(&mut self, block: FallingBlock, pos: [i32; 3]) {
         let name = self.res.facts().get(block.state).name.clone();
-        let anvil = name.ends_with("anvil");
         // Fallable.onBrokenAfterFall: the anvil's, the pointed dripstone's and
         // the sulfur spike's level event (AnvilBlock and SpeleothemBlock send
-        // none from a silent entity).
+        // none from a silent entity). The anvil is its class, not its name.
+        let anvil = self.res.behaviours().is_anvil(block.state);
         let sound_event = match &*name {
             "minecraft:pointed_dripstone" => Some(1045),
             "minecraft:sulfur_spike" => Some(1052),
@@ -318,10 +321,9 @@ impl Game<'_> {
                 }
             } else if self
                 .res
-                .facts()
-                .get(block.state)
-                .name
-                .starts_with("minecraft:suspicious_")
+                .behaviours()
+                .data(block.state)
+                .is(horizon_world::level::classes::Class::Brushable)
             {
                 // BrushableBlock.onBrokenAfterFall.
                 let at = BlockPos::new(pos[0], pos[1], pos[2]);

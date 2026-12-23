@@ -4424,8 +4424,10 @@ impl Game<'_> {
                     state,
                     hurt_per_distance,
                 } => {
+                    let data = self.res.behaviours().data(state);
                     let mut damage = horizon_client::falling_block::Damage::falling(
-                        &self.res.facts().get(state).name,
+                        data.is(horizon_world::level::classes::Class::Anvil),
+                        data.is(horizon_world::level::classes::Class::Brushable),
                     );
                     if let Some(per_distance) = hurt_per_distance {
                         damage.hurt_entities = true;
@@ -4687,9 +4689,14 @@ impl Game<'_> {
             None => {}
             Some(storage::ContainerRefusal::CarrierFence) => return,
             Some(storage::ContainerRefusal::Locked) => {
-                if let Some(stat) =
-                    storage::open_stat(&name).or_else(|| stations::station_open_stat(&name))
-                {
+                if let Some(stat) = storage::open_stat(&name).or_else(|| {
+                    stations::station_open_stat(
+                        &name,
+                        self.res
+                            .behaviours()
+                            .is_anvil(self.world.block(key.0, key.1, key.2)),
+                    )
+                }) {
                     self.award_custom_stat(stat, 1);
                 }
                 if self.guarded_by_piglins(&name) {

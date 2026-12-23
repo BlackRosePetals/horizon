@@ -66,8 +66,11 @@ impl Game<'_> {
         if !self.world.chunks.contains_key(&(cell.x >> 4, cell.z >> 4)) {
             return false;
         }
-        let mut damage =
-            horizon_client::falling_block::Damage::falling(&self.res.facts().get(state).name);
+        let data = self.res.behaviours().data(state);
+        let mut damage = horizon_client::falling_block::Damage::falling(
+            data.is(horizon_world::level::classes::Class::Anvil),
+            data.is(horizon_world::level::classes::Class::Brushable),
+        );
         if falling.hurts {
             damage.hurt_entities = true;
             damage.per_distance = 2.0;

@@ -1499,6 +1499,41 @@ fn snowy_grass_and_chests_pair() {
     assert_eq!(w.prop(BlockPos::new(3, 1, 0), "type"), "single");
 }
 
+/// `FallingBlock.tick` runs the block's own `falling` hook: `AnvilBlock.falling`
+/// is `setHurtsEntities(2.0F, 40)`, so a falling anvil carries the distance
+/// damage and a falling sand block does not. Vanilla asks the class, not the
+/// name.
+#[test]
+#[ignore = "daily"]
+fn a_falling_anvil_carries_its_distance_damage_and_sand_does_not() {
+    let mut w = world!();
+    let anvil = w.id("anvil", &[("facing", "north")]);
+    let sand = w.id("sand", &[]);
+    // `set` is the path the game takes: it runs the neighbour update that
+    // schedules `FallingBlock.tick` (`Class::FallingBlock`, two ticks later).
+    // `put` only writes the state, and nothing ever falls.
+    w.set(BlockPos::new(0, 5, 0), anvil);
+    w.set(BlockPos::new(2, 5, 0), sand);
+    let hurt = |w: &World, state| {
+        w.level.events.iter().find_map(|e| match e {
+            LevelEvent::FallingBlock {
+                state: s,
+                hurt_per_distance,
+                ..
+            } if *s == state => Some(*hurt_per_distance),
+            _ => None,
+        })
+    };
+    for _ in 0..4 {
+        if hurt(&w, anvil).is_some() && hurt(&w, sand).is_some() {
+            break;
+        }
+        w.tick();
+    }
+    assert_eq!(hurt(&w, anvil), Some(Some(2.0)));
+    assert_eq!(hurt(&w, sand), Some(None));
+}
+
 #[test]
 #[ignore = "daily"]
 fn sand_falls_and_concrete_solidifies() {

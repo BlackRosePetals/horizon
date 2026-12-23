@@ -35,6 +35,7 @@ horizon-world level::tests::a_client_wire_keeps_the_servers_power_when_a_neighbo
 horizon-world level::tests::a_client_wire_removed_leaves_its_neighbours_alone lib daily resources
 horizon-world level::tests::a_dried_ghast_reports_the_hydration_it_left lib daily resources
 horizon-world level::tests::a_dripstone_tip_grows_only_under_a_water_source lib daily resources
+horizon-world level::tests::a_falling_anvil_carries_its_distance_damage_and_sand_does_not lib daily resources
 horizon-world level::tests::a_fence_gate_plays_the_open_and_close_sound_of_its_data lib daily resources
 horizon-world level::tests::a_handled_block_event_reaches_the_clients lib daily resources
 horizon-world level::tests::a_hatching_turtle_egg_reports_its_states lib daily resources
