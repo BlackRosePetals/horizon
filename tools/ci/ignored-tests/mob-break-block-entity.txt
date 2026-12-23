@@ -1,0 +1,2 @@
+# Blocks with a block entity broken by a mob need prepared resources.
+horizon-client game::creatures::mob_break_tests::a_block_a_wither_breaks_drops_what_its_block_entity_holds lib daily resources

@@ -4085,11 +4085,38 @@ impl Game<'_> {
                     self.level_event_at(2001, pos, old.0 as i32);
                     if drop {
                         let entity = by.or(breaker);
-                        let mut drops = self.roll_block_loot(pos, old, entity, Default::default());
+                        // `Level.destroyBlock` hands `dropResources` the block
+                        // entity: its drop copies from it (a shulker box's
+                        // contents, a name, a banner's layers, a pot's sherds).
+                        let key = (pos[0], pos[1], pos[2]);
+                        // `ShulkerBoxBlock.getDrops` unpacks a loot-table box;
+                        // other containers unpack as they spill.
+                        if self.res.behaviours().is_shulker_box(old) {
+                            self.unpack_loot(
+                                crate::game::container_loot::LootTarget::Block(key),
+                                None,
+                            );
+                        }
+                        if let Some(block_entity) = self.world.block_entities.get(&key).cloned() {
+                            let name = self.res.facts().get(old).name.clone();
+                            self.pending
+                                .record_from(&self.world, pos, &block_entity, &name);
+                        } else if let Some(tag) =
+                            crate::game::spill::saved_entity(&self.world, pos)
+                        {
+                            self.pending.record_saved(pos, &tag);
+                        }
+                        let dynamic = self.pending.dynamic(pos, &self.items().component_defaults);
+                        let roll = horizon_client::items::BlockLootRoll {
+                            dynamic: &dynamic,
+                            ..Default::default()
+                        };
+                        let mut drops = self.roll_block_loot(pos, old, entity, roll);
                         self.native_block_loot(pos, old, None, None, None, &mut drops);
                         let dropped = self.entity_block_dropped(pos, old, entity, drops);
                         let canceled = dropped.canceled;
                         self.spawn_block_drops(pos, dropped);
+                        self.pending.clear(pos);
                         // InfestedBlock.spawnAfterBreak runs after the drops,
                         // unless BlockDropsEvent canceled it.
                         if !canceled
@@ -12374,6 +12401,9 @@ mod cat_gift_loot_tests {
 
 #[cfg(test)]
 mod armor_destroy_tests;
+
+#[cfg(test)]
+mod mob_break_tests;
 
 #[cfg(test)]
 mod conversion_tag_tests {
