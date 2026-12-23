@@ -1484,6 +1484,26 @@ impl Game<'_> {
                 t.previous.y + (t.position.y - t.previous.y) * alpha,
                 t.previous.z + (t.position.z - t.previous.z) * alpha,
             ];
+            // Frame generation and temporal upscaling follow its own flight and spin.
+            self.mark_entity(out.len(), "minecraft:trident");
+            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(t.id));
+            if !self.mod_entity_pre(camera, out, || {
+                super::native_thing_draw::Thing::new(
+                    t.id,
+                    "minecraft:trident",
+                    alpha as f32,
+                    super::entity_culling::at(t.previous),
+                    super::entity_culling::at(t.position),
+                )
+                .turned(None, [t.yaw, t.pitch])
+                .aged(t.age as f32)
+                .lit(horizon_client::block_entity_render::vertex_light(
+                    self.trident_light(t),
+                ))
+                .seen(sight.camera)
+            }) {
+                return;
+            }
             draw(t, at, sight.camera, out);
         }
     }
@@ -1504,9 +1524,19 @@ impl Game<'_> {
         });
         let draw = self.draw_tridents(camera);
         for (trident, at, seen) in taken {
+            self.mark_entity(out.len(), "minecraft:trident");
+            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(trident.id));
             draw(trident, at, seen, out);
         }
         self.mark_motion(out.len(), 0);
+    }
+
+    fn trident_light(&self, t: &ThrownTrident) -> u8 {
+        self.world.light(
+            t.position.x.floor() as i32,
+            t.position.y.floor() as i32,
+            t.position.z.floor() as i32,
+        )
     }
 
     fn draw_tridents(
@@ -1533,18 +1563,11 @@ impl Game<'_> {
             let (Some(model), Some(uv)) = (&self.trident_model, uv) else {
                 return;
             };
-            // Frame generation and temporal upscaling follow its own flight and spin.
-            self.mark_entity(out.len(), "minecraft:trident");
-            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(t.id));
             let p = glam::DVec3::from_array(at) - camera;
             let base = glam::Mat4::from_translation(p.as_vec3())
                 * glam::Mat4::from_rotation_y((t.yaw - 90.0).to_radians())
                 * glam::Mat4::from_rotation_z((t.pitch + 90.0).to_radians());
-            let l = self.world.light(
-                t.position.x.floor() as i32,
-                t.position.y.floor() as i32,
-                t.position.z.floor() as i32,
-            );
+            let l = self.trident_light(t);
             if t.fire_ticks > 0 && seen {
                 // The flames face the camera, turned round in the front view.
                 let fire_yaw =

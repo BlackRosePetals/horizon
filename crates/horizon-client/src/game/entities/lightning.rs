@@ -53,6 +53,12 @@ pub(super) struct Bolt {
     /// the host, `Some(Some(conn))` for a guest.
     pub cause: Option<Option<u32>>,
 }
+fn bolt_instance(b: &Bolt) -> horizon_client::gfx::lightning::Bolt {
+    horizon_client::gfx::lightning::Bolt {
+        at: b.at,
+        seed: b.seed,
+    }
+}
 /// The box `LightningBolt.tick` collects the `LightningStrikeTrigger` bystanders from: 15 blocks
 /// around the bolt, 15 down and `6 + 15` up.
 fn in_viewer_box(bolt: [f64; 3], p: [f64; 3]) -> bool {
@@ -925,18 +931,50 @@ impl Game<'_> {
         &self,
         camera: glam::DVec3,
     ) -> Vec<horizon_client::gfx::lightning::Bolt> {
+        self.bolts_in_range(camera).map(bolt_instance).collect()
+    }
+
+    /// The bolts this frame draws: [`Self::bolt_instances`] but for those a mod hid.
+    pub(super) fn drawn_bolts(
+        &self,
+        camera: glam::DVec3,
+    ) -> Vec<horizon_client::gfx::lightning::Bolt> {
+        self.bolts_in_range(camera)
+            .filter(|b| !self.render_canceled(b.id))
+            .map(bolt_instance)
+            .collect()
+    }
+
+    fn bolts_in_range(&self, camera: glam::DVec3) -> impl Iterator<Item = &Bolt> {
         let range = 64.0 * self.view_scale();
         self.bolts
             .iter()
-            .filter(|b| {
-                let at = glam::DVec3::new(b.at[0], b.at[1], b.at[2]);
-                at.distance_squared(camera) < range * range
-            })
-            .map(|b| horizon_client::gfx::lightning::Bolt {
-                at: b.at,
-                seed: b.seed,
-            })
-            .collect()
+            .filter(move |b| glam::DVec3::from(b.at).distance_squared(camera) < range * range)
+    }
+
+    /// The mods' render hooks of each bolt. Bolts have a pass of their own, so this runs with the
+    /// frame's other entities, whose geometry what a mod draws joins.
+    pub(super) fn bolt_render_hooks(
+        &self,
+        camera: glam::DVec3,
+        partial: f32,
+        out: &mut Vec<horizon_client::mesher::Vertex>,
+    ) {
+        for b in self.bolts_in_range(camera) {
+            if self.mod_entity_pre(camera, out, || {
+                let at = b.at.into();
+                super::native_thing_draw::Thing::new(
+                    b.id,
+                    "minecraft:lightning_bolt",
+                    partial,
+                    at,
+                    at,
+                )
+                .lit(horizon_client::block_entity_render::vertex_light(0xFF))
+            }) {
+                self.mod_entity_post(camera, out);
+            }
+        }
     }
 }
 

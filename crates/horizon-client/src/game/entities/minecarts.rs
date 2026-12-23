@@ -2556,9 +2556,31 @@ impl Game<'_> {
             if culling.hides_entity() {
                 return;
             }
+            let l = self.world.light(
+                c.position.x.floor() as i32,
+                (c.position.y + 0.35).floor() as i32,
+                c.position.z.floor() as i32,
+            );
+            let packed = (u32::from(l >> 4) * 16) | ((u32::from(l & 15) * 16) << 8);
+            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(c.id));
+            if !self.mod_entity_pre(camera, out, || {
+                super::native_thing_draw::Thing::new(
+                    c.id,
+                    c.kind.id(),
+                    a,
+                    super::entity_culling::at(c.previous),
+                    super::entity_culling::at(c.position),
+                )
+                .drawn_at(glam::DVec3::new(x, y, z) + offset)
+                .turned(None, [yaw, pitch])
+                .aged(c.tick_count as f32)
+                .lit(packed)
+                .culled(culling)
+            }) {
+                return;
+            }
             let entity_start = out.len();
             self.mark_entity(out.len(), c.kind.id());
-            self.mark_motion(entity_start, Self::MOTION_OBJECT | u64::from(c.id));
             // The per-entity jitter (offsetSeed) that keeps stacked carts from z-fighting.
             let seed = i64::from(c.id).wrapping_mul(493_286_711);
             let seed = seed
@@ -2587,12 +2609,6 @@ impl Game<'_> {
                     (hurt.sin() * hurt * damage / 10.0 * c.hurt_dir as f32).to_radians(),
                 );
             }
-            let l = self.world.light(
-                c.position.x.floor() as i32,
-                (c.position.y + 0.35).floor() as i32,
-                c.position.z.floor() as i32,
-            );
-            let packed = (u32::from(l >> 4) * 16) | ((u32::from(l & 15) * 16) << 8);
             if let Some(state) = shown.unwrap_or_else(|| self.display_state(c)) {
                 let display = base
                     * glam::Mat4::from_scale(glam::Vec3::splat(0.75))

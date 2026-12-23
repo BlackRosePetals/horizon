@@ -1711,6 +1711,24 @@ impl Game<'_> {
                 };
                 p
             };
+            if !self.mod_entity_pre(camera, out, || {
+                let (id, previous, position) = match hook {
+                    Some(h) => (h.id, h.previous, h.position),
+                    None => self.hook.as_ref().map_or((0, Vec3::ZERO, Vec3::ZERO), |h| {
+                        (h.id, h.previous, h.position)
+                    }),
+                };
+                super::native_thing_draw::Thing::new(
+                    id,
+                    "minecraft:fishing_bobber",
+                    alpha as f32,
+                    super::entity_culling::at(previous),
+                    super::entity_culling::at(position),
+                )
+                .in_run()
+            }) {
+                return;
+            }
             let uv = [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]];
             let light =
                 self.world
@@ -1742,6 +1760,11 @@ impl Game<'_> {
     pub(super) fn fishing_line(&self, alpha: f64, size: [u32; 2]) -> Vec<Line> {
         let own = self
             .hook_position(alpha)
+            .filter(|_| {
+                self.hook
+                    .as_ref()
+                    .is_some_and(|h| !self.render_canceled(h.id))
+            })
             .zip(self.rod_hand_position(alpha, size));
         let width = horizon_client::gfx::outline_width(size[0]);
         let mut lines = Vec::new();
@@ -2680,7 +2703,9 @@ impl Game<'_> {
                 a.z + (b.z - a.z) * alpha,
             )
         };
-        self.remote_hooks.iter().filter_map(move |h| {
+        let hooks = self.remote_hooks.iter();
+        let hooks = hooks.filter(|h| !self.render_canceled(h.id));
+        hooks.filter_map(move |h| {
             let owner = self.mobs.iter().find(|m| m.id == h.owner)?;
             let feet = lerp(owner.previous, owner.position);
             let body = mod_api::client::camera::lerp(

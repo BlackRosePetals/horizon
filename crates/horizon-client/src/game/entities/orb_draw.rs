@@ -25,7 +25,8 @@ impl Game<'_> {
         orb_view: Option<&horizon_client::gfx::JoinedFrusta>,
         out: &mut Vec<Vertex>,
     ) {
-        let draw = self.orb_drawer(camera, orb_view);
+        // Picked-up orbs on their way to the player: particles, not entities.
+        let draw = self.orb_drawer(camera, orb_view, false);
         for frame in orbs {
             draw(frame, out);
         }
@@ -35,6 +36,7 @@ impl Game<'_> {
         &'a self,
         camera: glam::DVec3,
         orb_view: Option<&'a horizon_client::gfx::JoinedFrusta>,
+        entities: bool,
     ) -> impl Fn(OrbFrame<'_>, &mut Vec<Vertex>) + 'a {
         let mod_renderer = super::native_entity_renderers::experience_orb_renderer();
         let sprite = self
@@ -78,6 +80,22 @@ impl Game<'_> {
             ];
             let light = self.world.light(block[0], block[1], block[2]);
             let packed = o.render_light(i32::from(light));
+            if entities
+                && !self.mod_entity_pre(camera, out, || {
+                    super::native_thing_draw::Thing::new(
+                        o.id,
+                        "minecraft:experience_orb",
+                        partial,
+                        previous.into(),
+                        position.into(),
+                    )
+                    .turned(None, o.rotation)
+                    .aged(o.ticks as f32)
+                    .lit(packed)
+                })
+            {
+                return;
+            }
             if let Some(resolved) = mod_renderer.as_ref() {
                 let start = out.len();
                 let mut entity: mod_api::EntityRenderState =

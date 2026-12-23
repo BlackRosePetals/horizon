@@ -960,6 +960,71 @@ impl Game<'_> {
         }
     }
 
+    /// The flames on burning dropped items. While a mod may hide one, each one's id and vertices
+    /// (`hide_canceled_flames`).
+    pub(in crate::game) fn dropped_item_flames(
+        &self,
+        camera: glam::DVec3,
+        alpha: f64,
+        view: Option<&horizon_client::gfx::JoinedFrusta>,
+        out: &mut Vec<Vertex>,
+    ) -> Vec<(u32, std::ops::Range<usize>)> {
+        let mut drawn = Vec::new();
+        for item in &self.dropped {
+            if item.fire_ticks > 0
+                && self
+                    .stack_can_be_hurt_by(&item.stack, "minecraft:in_fire")
+                    .unwrap_or(true)
+            {
+                let at = item.previous.lerp(item.position, alpha);
+                let light = self.world.light(
+                    at.x.floor() as i32,
+                    at.y.floor() as i32,
+                    at.z.floor() as i32,
+                );
+                let at = [at.x, at.y, at.z];
+                if view.is_some_and(|view| {
+                    !horizon_client::fire_render::in_view(view, camera, at, 0.25, 0.25)
+                }) {
+                    continue;
+                }
+                let start = out.len();
+                horizon_client::fire_render::flames(
+                    at,
+                    0.25,
+                    0.25,
+                    camera,
+                    self.fire_yaw(),
+                    &self.gui.atlas.sprites,
+                    light,
+                    out,
+                );
+                if super::native_thing_draw::pre_listened() {
+                    drawn.push((item.id, start..out.len()));
+                }
+            }
+        }
+        drawn
+    }
+
+    /// Takes the flames of the items a mod hid out of the picture. They are drawn before the
+    /// items, when that isn't known yet, and what is drawn since keeps its place: each quad
+    /// shrinks to a point.
+    pub(in crate::game) fn hide_canceled_flames(
+        &self,
+        flames: Vec<(u32, std::ops::Range<usize>)>,
+        out: &mut [Vertex],
+    ) {
+        for (id, run) in flames {
+            if self.render_canceled(id) {
+                for quad in out[run].as_chunks_mut::<4>().0 {
+                    let [first, rest @ ..] = quad;
+                    rest.iter_mut().for_each(|v| v.pos = first.pos);
+                }
+            }
+        }
+    }
+
     pub(super) fn pickup_item_geometry(
         &self,
         camera: glam::DVec3,
@@ -1043,6 +1108,35 @@ impl Game<'_> {
                     return;
                 }
             }
+            if entity
+                && !self.mod_entity_pre(camera, out, || {
+                    // Lit as both routes below light it: from its eye, at 15 while it burns.
+                    let [x, y, z] = [
+                        at[0],
+                        at[1] + horizon_client::entities::ItemEntity::EYE_HEIGHT,
+                        at[2],
+                    ]
+                    .map(|c| c.floor() as i32);
+                    super::native_thing_draw::Thing::new(
+                        item.id,
+                        "minecraft:item",
+                        partial,
+                        super::entity_culling::at(item.previous),
+                        super::entity_culling::at(item.position),
+                    )
+                    .turned(None, item.rotation)
+                    .aged(item.age as f32)
+                    .lit(item.render_light(self.world.light(x, y, z)))
+                    // Whether the item itself is hidden is only known once its model is resolved.
+                    .culled(EntityCullDecision::CheckVertices)
+                    .outlined(self.thing_outline(item.id, "minecraft:item"))
+                    .item(item_render_state(item, partial))
+                })
+            {
+                return;
+            }
+            // Past what a mod drew before it, which is culled and outlined on its own.
+            let entity_start = out.len();
             if entity && let Some(resolved) = renderer.as_ref().filter(|r| !r.is_failed()) {
                 // The box decision, as a frame's route takes before its renderer: no model
                 // is resolved for an item a mod draws, so its bounds are the fallback
@@ -1076,14 +1170,7 @@ impl Game<'_> {
                         yaw: item.rotation[0],
                         pitch: item.rotation[1],
                         living: None,
-                        item: Some(
-                            mod_api::__private::built::ItemRenderState {
-                                stack: item.stack.try_into_api().ok(),
-                                bob_offset: item.bob_offset,
-                                despawn_in: item_despawn_in(item.age, partial),
-                            }
-                            .into(),
-                        ),
+                        item: Some(item_render_state(item, partial)),
                         values: Default::default(),
                     }
                     .into();
@@ -1272,6 +1359,18 @@ impl Game<'_> {
             }
         }
     }
+}
+/// A dropped item's own part of its render state.
+fn item_render_state(
+    item: &horizon_client::entities::ItemEntity,
+    partial: f32,
+) -> mod_api::ItemRenderState {
+    mod_api::__private::built::ItemRenderState {
+        stack: item.stack.try_into_api().ok(),
+        bob_offset: item.bob_offset,
+        despawn_in: item_despawn_in(item.age, partial),
+    }
+    .into()
 }
 /// Ticks until an item entity of `age` is discarded at age 6000, the partial tick included,
 /// clamped at 0; none at age -32768, which never increments and never despawns.

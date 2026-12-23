@@ -1082,14 +1082,6 @@ impl Game<'_> {
             if culling.hides_entity() {
                 return;
             }
-            let entity_start = out.len();
-            self.mark_motion(entity_start, Self::MOTION_OBJECT | u64::from(f.id));
-            let facing_idx = usize::from(f.facing.min(5));
-            let origin = glam::DVec3::new(
-                f64::from(f.pos[0]) + 0.5,
-                f64::from(f.pos[1]) + 0.5,
-                f64::from(f.pos[2]) + 0.5,
-            ) - camera;
             let light = self.world.light(f.pos[0], f.pos[1], f.pos[2]);
             // ItemFrameRenderer.getBlockLightLevel: a glow frame's model is at least 5 bright.
             let frame_light = if f.glow {
@@ -1099,6 +1091,32 @@ impl Game<'_> {
             };
             let frame_packed =
                 (u32::from(frame_light >> 4) * 16) | ((u32::from(frame_light & 15) * 16) << 8);
+            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(f.id));
+            if !self.mod_entity_pre(camera, out, || {
+                let at = center(f).into();
+                super::native_thing_draw::Thing::new(
+                    f.id,
+                    f.kind(),
+                    self.frame_partial_ticks().0,
+                    at,
+                    at,
+                )
+                .turned(
+                    None,
+                    [visual_rotation_y_degrees(f), -90.0 * f.step()[1] as f32],
+                )
+                .lit(frame_packed)
+                .culled(culling)
+            }) {
+                return;
+            }
+            let entity_start = out.len();
+            let facing_idx = usize::from(f.facing.min(5));
+            let origin = glam::DVec3::new(
+                f64::from(f.pos[0]) + 0.5,
+                f64::from(f.pos[1]) + 0.5,
+                f64::from(f.pos[2]) + 0.5,
+            ) - camera;
             if let Some(resolved) = super::native_entity_renderers::item_frame_renderer(f.glow) {
                 let c = center(f);
                 let partial = self.frame_partial_ticks().0;

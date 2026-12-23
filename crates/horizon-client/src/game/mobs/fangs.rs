@@ -375,10 +375,12 @@ impl Game<'_> {
         }
     }
     /// `EvokerFangsRenderer`: the jaws snapping up and closing.
+    /// The mods' render hooks are asked about each with `entities` (a frame's draw, not a count).
     pub(super) fn fangs_geometry(
         &self,
         camera: glam::DVec3,
         alpha: f64,
+        entities: bool,
     ) -> impl FnMut(&Fangs, &mut Vec<horizon_client_render::render_geometry::Vertex>) + '_ {
         let sprite = self
             .gui
@@ -403,6 +405,22 @@ impl Game<'_> {
                 1.0 - (i as f32 - partial) / 20.0
             };
             if bite == 0.0 {
+                return;
+            }
+            if entities
+                && !self.mod_entity_pre(camera, out, || {
+                    let at = glam::DVec3::from_array(f.pos);
+                    super::native_thing_draw::Thing::new(
+                        f.id,
+                        "minecraft:evoker_fangs",
+                        partial,
+                        at,
+                        at,
+                    )
+                    .turned(None, [f.yaw, 0.0])
+                    .in_run()
+                })
+            {
                 return;
             }
             poses.reset(model);

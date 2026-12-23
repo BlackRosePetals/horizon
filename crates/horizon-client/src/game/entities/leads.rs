@@ -247,6 +247,14 @@ fn leash_ends(
     }
     for b in boats {
         if let Some(holder) = b.leash {
+            if canceled(b.id) {
+                if let Holder::Knot(p) = holder
+                    && knot_set.insert(p)
+                {
+                    knots.push(p);
+                }
+                continue;
+            }
             ropes.push(Rope {
                 holder,
                 here: lerp3(b.previous, b.position),
@@ -1253,7 +1261,6 @@ impl Game<'_> {
             return;
         };
         // The knots are entities' models; the ropes above are flat-coloured strips, Horizon's.
-        let start = out.len();
         let poses = horizon_client::mobs::anim::Poses::new(model);
         for p in knots {
             let state = leash::knot_state(p);
@@ -1262,6 +1269,20 @@ impl Game<'_> {
             let base = glam::Mat4::from_translation(at.as_vec3())
                 * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
             let light = pack_light(self.world.light(p[0], p[1], p[2]));
+            if !self.mod_entity_pre(camera, out, || {
+                let at = super::entity_culling::at(state.position);
+                super::native_thing_draw::Thing::new(
+                    self.knot_id(p),
+                    "minecraft:leash_knot",
+                    alpha as f32,
+                    at,
+                    at,
+                )
+                .lit(light)
+            }) {
+                continue;
+            }
+            let start = out.len();
             horizon_client::mobs::render::draw(
                 model,
                 base,
@@ -1272,8 +1293,17 @@ impl Game<'_> {
                 0,
                 out,
             );
+            self.lit_entity(start..out.len());
+            self.mod_entity_post(camera, out);
         }
-        self.lit_entity(start..out.len());
+    }
+    /// The entity id of the knot on `fence`, or 0.
+    fn knot_id(&self, fence: [i32; 3]) -> u32 {
+        let own = self.knot_ids.get(&fence);
+        let mut remote = self.remote_knots.iter();
+        own.or_else(|| remote.find(|(_, at)| **at == fence).map(|(id, _)| id))
+            .copied()
+            .unwrap_or(0)
     }
     /// `Player.getRopeHoldPosition` (and `LocalPlayer`'s in first person).
     fn player_rope_hold(

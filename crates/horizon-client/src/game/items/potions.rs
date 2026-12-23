@@ -2839,22 +2839,29 @@ impl Game<'_> {
                 return;
             }
             let p = previous.lerp(position, alpha);
+            let light = vertex_light(self.world.light(
+                p.x.floor() as i32,
+                (p.y + 0.2125).floor() as i32,
+                p.z.floor() as i32,
+            ));
+            self.mark_object_motion(out.len(), t.id);
+            if !self.mod_entity_pre(camera, out, || {
+                super::native_thing_draw::Thing::new(t.id, t.kind, alpha as f32, previous, position)
+                    .aged(t.age as f32)
+                    .lit(light)
+            }) {
+                return;
+            }
             let owner = owner_at(p.to_array(), 0.0, t.kind);
             let state = self.resolve_item(&t.stack, DisplayContext::Ground, Some(&owner), 0);
             if state.is_empty() {
                 return;
             }
             let pose = glam::Mat4::from_translation((p - camera).as_vec3()) * orientation;
-            let light = self.world.light(
-                p.x.floor() as i32,
-                (p.y + 0.2125).floor() as i32,
-                p.z.floor() as i32,
-            );
             // Frame generation and temporal upscaling follow its own flight; one not yet
             // given an id (0) can't be told apart from another, so it keeps the camera's.
             self.mark_entity(out.len(), t.kind);
-            self.mark_object_motion(out.len(), t.id);
-            self.submit_item_world(&state, pose, vertex_light(light), out);
+            self.submit_item_world(&state, pose, light, out);
         }
     }
     /// `HealOrHarmMobEffect.applyInstantaneousEffect` with a source (a

@@ -1,0 +1,3 @@
+ids = ["hook:render_non_living_pre", "hook:render_non_living_post", "type:RenderNonLivingPreEvent", "type:RenderNonLivingPostEvent"]
+why = "Adds a pair of client hooks around the drawing of each entity that isn't living (dropped items, boats, minecarts, projectiles, item frames, displays and the rest). Only mobs and players had such a pair, so a mod could not hide one of these or draw beside it."
+migrate = "Additive. In render_non_living_pre, return early on the kinds you don't handle, draw what you add, and cancel to hide the entity; render_non_living_post is asked after one that was drawn. With no listener nothing changes."

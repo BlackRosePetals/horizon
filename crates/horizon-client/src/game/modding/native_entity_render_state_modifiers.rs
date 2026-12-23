@@ -81,6 +81,11 @@ pub(super) fn apply(
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }
+    // The entity's render hooks and its registered renderer read the same values.
+    if let Some(values) = super::native_thing_draw::values_of(entity.id()) {
+        state.values = values;
+        return;
+    }
     let Some(modifiers) = modifiers(kind) else {
         return;
     };

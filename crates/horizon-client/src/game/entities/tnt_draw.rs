@@ -92,6 +92,22 @@ impl Game<'_> {
                 t.previous.y + (t.position.y - t.previous.y) * alpha,
                 t.previous.z + (t.position.z - t.previous.z) * alpha,
             ) - camera;
+            if !self.mod_entity_pre(camera, out, || {
+                super::native_thing_draw::Thing::new(
+                    t.id,
+                    "minecraft:tnt",
+                    alpha as f32,
+                    super::entity_culling::at(t.previous),
+                    super::entity_culling::at(t.position),
+                )
+                .turned(None, t.rotation)
+                .aged(t.ticks as f32)
+                .lit(packed)
+                .seen(sight.camera)
+                .in_run()
+            }) {
+                return;
+            }
             if let Some(resolved) = mod_renderer.as_ref() {
                 let partial = alpha as f32;
                 let mut entity: mod_api::EntityRenderState =

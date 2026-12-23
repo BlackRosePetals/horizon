@@ -817,12 +817,6 @@ impl Game<'_> {
             if culling.hides_entity() {
                 return;
             }
-            let entity_start = out.len();
-            let p = glam::DVec3::new(c.position.x, c.position.y, c.position.z) - camera;
-            let base = glam::Mat4::from_translation(p.as_vec3())
-                * glam::Mat4::from_rotation_y((180.0 - snap_yaw(c.yaw)).to_radians())
-                * glam::Mat4::from_rotation_x(std::f32::consts::PI)
-                * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.25, 0.0));
             // `EntityRenderer.getPackedLightCoords` probes at the eye height.
             let l = self.world.light(
                 c.position.x.floor() as i32,
@@ -830,6 +824,28 @@ impl Game<'_> {
                 c.position.z.floor() as i32,
             );
             let packed = (u32::from(l >> 4) * 16) | ((u32::from(l & 15) * 16) << 8);
+            if !self.mod_entity_pre(camera, out, || {
+                let at = super::entity_culling::at(c.position);
+                super::native_thing_draw::Thing::new(
+                    c.id,
+                    "minecraft:cushion",
+                    self.frame_partial_ticks().0,
+                    at,
+                    at,
+                )
+                .turned(None, [c.yaw, 0.0])
+                .lit(packed)
+                .culled(culling)
+                .in_run()
+            }) {
+                return;
+            }
+            let entity_start = out.len();
+            let p = glam::DVec3::new(c.position.x, c.position.y, c.position.z) - camera;
+            let base = glam::Mat4::from_translation(p.as_vec3())
+                * glam::Mat4::from_rotation_y((180.0 - snap_yaw(c.yaw)).to_radians())
+                * glam::Mat4::from_rotation_x(std::f32::consts::PI)
+                * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.25, 0.0));
             horizon_client::mobs::render::draw(
                 model,
                 base,

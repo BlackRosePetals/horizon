@@ -693,6 +693,26 @@ impl Game<'_> {
             if culling.hides_entity() {
                 return;
             }
+            let light = self.world.light(p.pos[0], p.pos[1], p.pos[2]);
+            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(p.id));
+            if !self.mod_entity_pre(camera, out, || {
+                let at = (lo + hi) / 2.0;
+                let yaw = (-p.step()[0] as f32).atan2(p.step()[2] as f32).to_degrees();
+                super::native_thing_draw::Thing::new(
+                    p.id,
+                    "minecraft:painting",
+                    self.frame_partial_ticks().0,
+                    at,
+                    at,
+                )
+                .turned(None, [yaw, 0.0])
+                .lit(packed)
+                .culled(culling)
+                .in_run()
+            }) {
+                return;
+            }
             let Some(v) = self.painting_variants().get(&p.variant) else {
                 return;
             };
@@ -719,9 +739,6 @@ impl Game<'_> {
                 1.0 / 32.0,
             );
             let entity_start = out.len();
-            self.mark_motion(entity_start, Self::MOTION_OBJECT | u64::from(p.id));
-            let light = self.world.light(p.pos[0], p.pos[1], p.pos[2]);
-            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let mut quad =
                 |corners: [glam::DVec3; 4], normal: glam::DVec3, uv: [[f32; 2]; 4], shade: f32| {
                     // Back faces are culled, as the entity pipeline culls them: inside the

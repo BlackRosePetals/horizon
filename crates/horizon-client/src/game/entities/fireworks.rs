@@ -868,6 +868,27 @@ impl Game<'_> {
                 r.previous.y + (r.position.y - r.previous.y) * alpha,
                 r.previous.z + (r.position.z - r.previous.z) * alpha,
             );
+            // getLightProbePosition: the eye, 0.85 of its 0.25 height.
+            let light = vertex_light(self.world.light(
+                p.x.floor() as i32,
+                (p.y + 0.2125).floor() as i32,
+                p.z.floor() as i32,
+            ));
+            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(r.id));
+            if !self.mod_entity_pre(camera, out, || {
+                super::native_thing_draw::Thing::new(
+                    r.id,
+                    "minecraft:firework_rocket",
+                    alpha as f32,
+                    super::entity_culling::at(r.previous),
+                    super::entity_culling::at(r.position),
+                )
+                .turned(None, r.rotation)
+                .aged(r.life as f32)
+                .lit(light)
+            }) {
+                return;
+            }
             // `updateForNonLiving`: GROUND, owned by the rocket.
             let owner = owner_at(p.to_array(), 0.0, "minecraft:firework_rocket");
             let state = self.resolve_item(&r.item, DisplayContext::Ground, Some(&owner), 0);
@@ -880,16 +901,9 @@ impl Game<'_> {
                     * glam::Mat4::from_rotation_y(std::f32::consts::PI)
                     * glam::Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
             }
-            // getLightProbePosition: the eye, 0.85 of its 0.25 height.
-            let light = self.world.light(
-                p.x.floor() as i32,
-                (p.y + 0.2125).floor() as i32,
-                p.z.floor() as i32,
-            );
             // Frame generation and temporal upscaling follow its own flight.
             self.mark_entity(out.len(), "minecraft:firework_rocket");
-            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(r.id));
-            self.submit_item_world(&state, pose, vertex_light(light), out);
+            self.submit_item_world(&state, pose, light, out);
         }
     }
 }

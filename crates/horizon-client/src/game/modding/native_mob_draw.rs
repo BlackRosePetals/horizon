@@ -73,6 +73,7 @@ pub(in crate::game) fn begin_entity_frame() {
         player_pre: mod_api::__private::listened(HookId::RenderPlayerPre),
         player_post: mod_api::__private::listened(HookId::RenderPlayerPost),
     };
+    super::native_thing_draw::begin_entity_frame();
     let equipment = mod_api::__private::listened(HookId::RenderWornEquipment);
     let model_posed = mod_api::__private::listened(HookId::LivingModelPosed);
     FRAME.with_borrow_mut(|frame| {
@@ -215,13 +216,18 @@ impl Game<'_> {
     /// Whether a mod's pre hook canceled the drawing of entity `id` this frame: the model, name
     /// tag, and leash passes leave it out too, while flames and entity shadows are still submitted
     /// (matching vanilla/NeoForge where `EntityRenderDispatcher` submits them outside
-    /// `RenderLivingEvent.Pre`).
+    /// `RenderLivingEvent.Pre`). An entity that isn't living is left out by those passes too
+    /// (`native_thing_draw`).
     pub(in crate::game) fn render_canceled(&self, id: u32) -> bool {
         FRAME.with_borrow(|frame| !frame.canceled.is_empty() && frame.canceled.contains(&id))
     }
     /// Whether this window's own player was canceled this frame.
     pub(in crate::game) fn own_render_canceled(&self) -> bool {
         self.render_canceled(super::wire_entity_id_to_u32(self.own_entity_id()))
+    }
+    /// Leaves entity `id` out of the rest of this frame ([`Game::render_canceled`]).
+    pub(super) fn cancel_render(&self, id: u32) {
+        FRAME.with_borrow_mut(|frame| frame.canceled.insert(id));
     }
     /// The mobs of the level a pre hook didn't cancel this frame.
     pub(in crate::game) fn drawn_mobs(&self) -> impl Iterator<Item = &Mob> {
@@ -274,7 +280,7 @@ impl Game<'_> {
             return Some(hidden);
         }
         let id = render_id(mob.id, local, self.own_entity_id());
-        FRAME.with_borrow_mut(|frame| frame.canceled.insert(id));
+        self.cancel_render(id);
         None
     }
     /// What the mods' `render_worn_equipment` left of what `mob` wears and holds, asked after

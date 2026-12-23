@@ -586,7 +586,7 @@ impl Game<'_> {
             };
             for index in frames {
                 let frame = &self.item_frames[index];
-                if self.hides_as_camera(frame.id) {
+                if self.hides_as_camera(frame.id) || self.render_canceled(frame.id) {
                     continue;
                 }
                 let name = frame.item.as_ref().and_then(|item| item.custom_name());

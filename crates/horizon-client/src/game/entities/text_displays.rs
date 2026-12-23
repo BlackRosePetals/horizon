@@ -366,6 +366,28 @@ impl Game<'_> {
                     continue;
                 }
                 let light = Self::display_light(&self.world, &d, position);
+                // The outline color comes from the latest metadata, outside the interpolated pose.
+                let outline = || {
+                    seen.camera
+                        .then(|| self.display_outline(*id as u32, kind, display.data.glow_color))
+                        .flatten()
+                };
+                if !self.mod_entity_pre(camera, out, || {
+                    super::native_thing_draw::Thing::new(
+                        *id as u32,
+                        kind,
+                        partial as f32,
+                        display.previous,
+                        display.position,
+                    )
+                    .turned(Some(display.old_rotation), display.rotation)
+                    .aged(display.age as f32)
+                    .lit(light)
+                    .seen(seen.camera)
+                    .outlined(outline())
+                }) {
+                    continue;
+                }
                 let start = out.len();
                 if let Some(state) = display.block {
                     // BlockModelResolver.update: model seed 42.
@@ -413,14 +435,12 @@ impl Game<'_> {
                     self.submit_item_world(&state, pose, light, out);
                     self.lit_item(item_start..out.len(), self.posed_vertices());
                 }
-                // The outline color comes from the latest metadata, outside the interpolated pose.
-                if seen.camera
-                    && start != out.len()
-                    && let Some(rgb) =
-                        self.display_outline(*id as u32, kind, display.data.glow_color)
+                if start != out.len()
+                    && let Some(rgb) = outline()
                 {
                     self.mark_outline(&out[start..], rgb);
                 }
+                self.mod_entity_post(camera, out);
             }
         }
         self.mark_entity(out.len(), "");
@@ -440,7 +460,7 @@ impl Game<'_> {
         let scale = self.view_scale();
         let background = self.settings.text_background(0.25);
         let mut displays = std::mem::take(&mut self.text_displays);
-        for (_, display) in in_spawn_order(&mut displays, |d| d.shows == Shows::Text) {
+        for (id, display) in in_spawn_order(&mut displays, |d| d.shows == Shows::Text) {
             display.last_progress = display.progress(partial as f32);
             let d = display.shown.blend(&display.from, display.last_progress);
             let position = display.previous.lerp(display.position, partial);
@@ -494,6 +514,20 @@ impl Game<'_> {
             }
             let batch = &cached.batch;
             let light = Self::display_light(&self.world, &d, position);
+            if !self.mod_entity_pre(camera, normal, || {
+                super::native_thing_draw::Thing::new(
+                    *id as u32,
+                    "minecraft:text_display",
+                    partial as f32,
+                    display.previous,
+                    display.position,
+                )
+                .turned(Some(display.old_rotation), display.rotation)
+                .aged(display.age as f32)
+                .lit(light)
+            }) {
+                continue;
+            }
             // Font.DisplayMode: SEE_THROUGH over everything, else POLYGON_OFFSET.
             let through = d.flags & 2 != 0;
             let (out, layer) = if through {
@@ -510,6 +544,7 @@ impl Game<'_> {
                 }
             }
             self.text_display_vertices += batch.vertices.len() / 6 * 4;
+            self.mod_entity_post(camera, normal);
         }
         self.text_displays = displays;
     }

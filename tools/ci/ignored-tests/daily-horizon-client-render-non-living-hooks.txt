@@ -1,0 +1,6 @@
+# The render_non_living_pre and render_non_living_post tests boot a client Game with prepared resources.
+horizon-client game::native_thing_draw::tests::a_hidden_item_leaves_no_flames_shadow_or_outline lib daily resources
+horizon-client game::native_thing_draw::tests::a_mod_hides_lightning_a_knot_and_a_boats_lead lib daily resources
+horizon-client game::native_thing_draw::tests::a_mod_hides_one_type_of_boat lib daily resources
+horizon-client game::native_thing_draw::tests::every_type_that_is_not_living_is_asked_about lib daily resources
+horizon-client game::native_thing_draw::tests::what_a_mod_draws_with_an_entity_out_of_view_is_the_ray_scenes_alone lib daily resources
