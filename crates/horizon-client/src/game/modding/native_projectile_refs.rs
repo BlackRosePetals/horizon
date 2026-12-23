@@ -143,7 +143,8 @@ impl Game<'_> {
                 if who != Some(Who::Player) {
                     return false;
                 }
-                self.tridents[i].guest = guest;
+                let t = &mut self.tridents[i];
+                (t.guest, t.owner_uuid) = (guest, uuid);
             }
             Backing::Rocket(i) => {
                 self.rockets[i].set_owner(who, uuid, guest);
@@ -234,7 +235,7 @@ impl Game<'_> {
                     t.velocity = velocity;
                     t.yaw += rotation;
                 }
-                t.guest = owner.2;
+                (t.guest, t.owner_uuid) = (owner.2, owner.1);
                 true
             }
             Backing::Rocket(i) => {

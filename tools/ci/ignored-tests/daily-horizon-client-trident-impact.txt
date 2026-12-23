@@ -1,1 +1,2 @@
 horizon-client game::trident::tests::a_mod_can_cancel_or_discard_a_trident_in_its_impact lib daily resources
+horizon-client game::trident::tests::a_mod_can_give_a_trident_another_owner_in_its_impact lib daily resources

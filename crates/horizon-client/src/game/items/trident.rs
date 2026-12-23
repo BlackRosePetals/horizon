@@ -692,6 +692,20 @@ impl Game<'_> {
             );
         }
     }
+    /// The player who owns `t`, if they are in this level, and its owner as an attacker.
+    fn trident_owner<'c>(
+        &self,
+        t: &ThrownTrident,
+        catchers: &'c [Catcher],
+    ) -> (Option<&'c Catcher>, Option<Who>) {
+        let owner = catchers
+            .iter()
+            .find(|c| t.owner_uuid.is_some() && c.uuid == t.owner_uuid);
+        let who = owner
+            .map(|c| c.guest.map_or(Who::Player, |_| Who::Mob(c.id as u32)))
+            .or_else(|| t.owner_uuid.and_then(|uuid| self.who_by_uuid(uuid)));
+        (owner, who)
+    }
     pub(super) fn tick_tridents(&mut self) {
         if self.tridents.is_empty() {
             return;
@@ -747,13 +761,8 @@ impl Game<'_> {
                 t.dealt_damage = true;
             }
             // ThrownTrident.tick: Loyalty needs its owner, who is in this level.
-            let owner = catchers
-                .iter()
-                .find(|c| t.owner_uuid.is_some() && c.uuid == t.owner_uuid);
+            let (mut owner, mut owner_who) = self.trident_owner(&t, &catchers);
             let owner_eye = owner.map(|c| c.eye);
-            let owner_who = owner
-                .map(|c| c.guest.map_or(Who::Player, |_| Who::Mob(c.id as u32)))
-                .or_else(|| t.owner_uuid.and_then(|uuid| self.who_by_uuid(uuid)));
             if let Some(owner) = owner {
                 t.guest = owner.guest;
             }
@@ -995,6 +1004,8 @@ impl Game<'_> {
                         continue;
                     };
                     t = back;
+                    // The mod may have given it another owner.
+                    (owner, owner_who) = self.trident_owner(&t, &catchers);
                     canceled
                 } else {
                     false
@@ -1316,6 +1327,7 @@ impl Game<'_> {
                             continue;
                         };
                         t = back;
+                        (owner, owner_who) = self.trident_owner(&t, &catchers);
                         canceled
                     } else {
                         false
@@ -2217,6 +2229,64 @@ mod tests {
                 });
             }
         }
+    }
+
+    /// A mod that gives a trident another owner in its impact: the hit and the ticks after it
+    /// are the new owner's.
+    #[test]
+    #[ignore = "daily"]
+    fn a_mod_can_give_a_trident_another_owner_in_its_impact() {
+        use horizon_client::lan::playerdata::uuid_ints;
+        use horizon_core::geometry::Vec3;
+        struct GiveTo13;
+        #[mod_api::__subscriptions]
+        impl mod_api::Hooks for GiveTo13 {
+            fn hears_projectile_impacts(
+                &self,
+                _: &dyn mod_api::Host,
+                event: &mut mod_api::HearsProjectileImpactsEvent,
+            ) {
+                event.hears = true;
+            }
+            fn projectile_impact(
+                &self,
+                host: &mut dyn mod_api::ServerHost,
+                event: &mut mod_api::ProjectileImpactEvent<'_>,
+            ) -> mod_api::Flow {
+                let owner = host.entity(13);
+                let trident = host.entity(event.projectile).unwrap();
+                let trident = host.projectile(trident).unwrap();
+                assert!(trident.set_owner(host, owner));
+                mod_api::Flow::Continue
+            }
+        }
+        let mods = vec![mod_api::ModEntry::new("give-to-13", Box::new(GiveTo13))];
+        mod_platform::testing::with_mods(mods.into(), || {
+            crate::game::native_guest_turn_tests::with_guests(|game| {
+                game.options.dedicated = Some(Vec::new());
+                game.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+                );
+                game.block_ticks
+                    .add_empty_chunk(horizon_core::position::ChunkPos::new(0, 0))
+                    .unwrap();
+                game.build_registries();
+                game.set_allow_commands(true);
+                assert!(game.run_command("forceload add 0 0"));
+                assert!(game.run_command("setblock 8 64 8 stone"));
+                let mut t = super::ThrownTrident::remote(102, Vec3::new(8.5, 64.5, 11.5), 0.0, 0.0);
+                t.velocity = Vec3::new(0.0, 0.0, -4.0);
+                (t.guest, t.owner_uuid) = (Some(12), Some(uuid_ints(12)));
+                game.tridents.push(t);
+                for _ in 0..2 {
+                    game.tick_tridents();
+                    let t = &game.tridents[0];
+                    assert!(t.in_ground);
+                    assert_eq!((t.guest, t.owner_uuid), (Some(13), Some(uuid_ints(13))));
+                }
+            });
+        });
     }
 
     /// A guest's trident hits with that guest's abilities, whatever the
