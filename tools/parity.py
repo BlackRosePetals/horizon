@@ -895,6 +895,51 @@ def fast_test_selection(selection):
 PREBUILD_LIMIT = {"main": 240 * 60}
 
 
+# What nearly every harness builds, as recorded artifacts and test selections: on 2026-12-23 all but 8 of the 244
+# recorded on parity-main's runner. Prebuilt in a long run for its harnesses with no record (recorded_builds).
+COMMON_ARTIFACTS = [
+    ["example", "world_probe", "fast", ["-p", "horizon-world"], True],
+    ["example", "client_probe", "dev", ["-p", "horizon-client-lib"], True],
+    ["example", "client_probe", "fast", ["-p", "horizon-client-lib"], True],
+    *(["bin", program, "fast", [part for package in fast_bins.PACKAGES for part in ("-p", package)], False]
+      for program in ("horizon-client", "horizon-ctl")),
+]
+COMMON_TESTS = [["-p", "horizon-client", "--lib"], ["-p", "horizon-client-lib", "--lib"]]
+COMMON_FROM = 20  # harnesses in the run: a shorter one doesn't pay for builds it may not need
+
+
+def recorded_builds(selected, records):
+    """What to prebuild for the selected harnesses: (artifacts, {harness: its artifacts}, test selections).
+
+    Those are the probes they built last time, here or (for those that never ran here) in another worktree. A harness
+    with no record builds its own: building every probe for it would be ~275 binaries. In a long run the common
+    builds are added for such harnesses. Otherwise they compile the client and the game inside their own time limits
+    while the others wait at Cargo's lock: 27 harnesses of nine hosted full runs timed out that way (2026-12-22 and
+    23), all in shards whose saved state had been evicted or was another shard's."""
+    artifacts, built_by, tests, unrecorded = [], {}, [], []
+    for name in selected:
+        record = records.get(name) or {}
+        # Else it never ran here, was killed before its trace was written, or failed before its first build.
+        traced = bool(record.get("dependencies")) and "artifacts" in record and bool(
+            record["artifacts"] or record.get("tests") or record.get("status", "pass") == "pass")
+        if not traced or "tests" not in record:
+            # A record from before `tests` was recorded takes another worktree's test selections meanwhile.
+            template = SHARED / "dependencies" / f"{name}.json"
+            shared = json.loads(template.read_text(encoding="utf-8")) if template.exists() else {}
+            record = {**shared, **record} if traced else shared
+        if not record.get("dependencies"):  # no list in the shared folder either
+            unrecorded.append(name)
+        built_by[name] = recorded_artifacts(record)
+        artifacts += [artifact for artifact in built_by[name] if artifact not in artifacts]
+        tests += [selection for selection in record.get("tests", []) if selection not in tests]
+    if unrecorded and len(built_by) >= COMMON_FROM:
+        print(f"No recorded builds for {len(unrecorded)} of {len(built_by)} harnesses: the common ones are prebuilt "
+              "for them.", flush=True)
+        artifacts += [artifact for artifact in COMMON_ARTIFACTS if artifact not in artifacts]
+        tests += [selection for selection in COMMON_TESTS if selection not in tests]
+    return artifacts, built_by, tests
+
+
 def prebuild_lanes(commands):
     """The prebuild's Cargo runs as [(number, command)] lists that may run side by side, one per profile folder. Cargo
     locks each profile folder of a target folder by itself, so runs in different ones never wait for each other. Runs
@@ -2657,21 +2702,7 @@ def main():
             finished_run([])
         return 0
 
-    # The probes the selected harnesses built last time, here or (for those that never ran here) in another
-    # worktree. A harness with no record builds its own: building every probe for it would be ~275 binaries.
-    artifacts, built_by, tests = [], {}, []
-    for name in selected:
-        record = records.get(name) or {}
-        if "artifacts" not in record or "tests" not in record:
-            # A record from before `tests` was recorded takes another worktree's test selections meanwhile.
-            template = SHARED / "dependencies" / f"{name}.json"
-            shared = json.loads(template.read_text(encoding="utf-8")) if template.exists() else {}
-            record = {**shared, **record} if "artifacts" in record else shared
-        built_by[name] = recorded_artifacts(record)
-        for artifact in built_by[name]:
-            if artifact not in artifacts:
-                artifacts.append(artifact)
-        tests += [selection for selection in record.get("tests", []) if selection not in tests]
+    artifacts, built_by, tests = recorded_builds(selected, records)
     config = host_config()
     hosts = [host for host in (config.get("default", []) if args.hosts is None else args.hosts.split(","))
              if host and host != HOST]

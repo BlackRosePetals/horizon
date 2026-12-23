@@ -111,6 +111,48 @@ class ParityRunnerTests(unittest.TestCase):
         self.assertEqual(record["tests"], [["-p", "horizon-client", "--lib"]])
         self.assertEqual(record["artifacts"], [])
 
+    def test_a_long_run_prebuilds_the_common_builds_for_harnesses_with_no_record(self):
+        own = ["example", "own_probe", "dev", ["-p", "horizon-items"], True]
+        records = {f"known{index}": {"dependencies": ["tools/x.py"], "artifacts": [own], "tests": []}
+                   for index in range(25)}
+        killed = {"dependencies": [], "artifacts": [], "tests": []}  # it ended before writing its trace
+        early = {"status": "fail", "dependencies": ["tools/x.py"], "artifacts": [], "tests": []}  # before its first build
+        # Named here as Cargo gets them, so the list can't lose the build the harnesses then wait for.
+        common = {"--profile fast -p horizon-world --example world_probe",
+                  "--profile dev -p horizon-client-lib --example client_probe",
+                  "--profile fast -p horizon-client-lib --example client_probe",
+                  "--no-run -p horizon-client --lib", "--no-run -p horizon-client-lib --lib"}
+
+        def commands(selected, records):
+            with contextlib.redirect_stdout(io.StringIO()):
+                artifacts, built_by, tests = parity.recorded_builds(selected, records)
+            self.assertEqual(set(built_by), set(selected))
+            return {" ".join(command).removeprefix("cargo build --locked ").removeprefix("cargo test --locked ")
+                    for command in parity.prebuild_commands(artifacts, None, tests)}
+
+        with tempfile.TemporaryDirectory() as shared, mock.patch.object(parity, "SHARED", Path(shared)):
+            only_own = {"--profile dev -p horizon-items --example own_probe"}
+            self.assertEqual(commands(records, records), only_own)
+            for selected, known in (([*records, "new"], records),
+                                    (records, {**records, "known3": killed}),
+                                    (records, {**records, "known3": early})):
+                built = commands(selected, known)
+                self.assertLessEqual(common | only_own, built)
+                game = built - common - only_own
+                self.assertEqual(game, {" ".join(fast_bins.command("horizon-client", "horizon-ctl"))
+                                        .removeprefix("cargo build --locked ")})
+            self.assertEqual(commands(["known1", "new"], records), only_own, "a short run builds only what is recorded")
+            # One that builds only tests keeps its selection when it failed after that build.
+            tested = {**early, "tests": [["-p", "horizon-world", "--lib"]]}
+            self.assertEqual(commands(["known3"], {"known3": tested}), {"--no-run -p horizon-world --lib"})
+            # A harness killed here takes the list another worktree traced for it.
+            probe = ["example", "traced_probe", "dev", ["-p", "horizon-items"], True]
+            traced = {**records["known3"], "artifacts": [probe]}
+            (Path(shared) / "dependencies").mkdir()
+            (Path(shared) / "dependencies/known3.json").write_text(json.dumps(traced))
+            self.assertEqual(commands(["known3"], {"known3": killed}),
+                             {"--profile dev -p horizon-items --example traced_probe"})
+
     def test_prebuild_follows_a_moved_target_without_losing_features(self):
         selection = ["-p", "horizon-client", "--no-default-features", "--features", "horizon-client/rng-trace"]
         artifacts = [["example", "client_probe", "fast", selection, True],
