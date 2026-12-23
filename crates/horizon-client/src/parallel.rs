@@ -623,6 +623,15 @@ pub fn worker_lanes() -> usize {
     }
 }
 
+/// [`worker_lanes`] for work outside the tick, which must not stop the game when the helpers can't
+/// start: 1 then, so [`par_map_on`] stays on the calling thread.
+pub fn helper_lanes() -> usize {
+    match worker_lanes() {
+        lanes if lanes > 1 && try_pool().is_some() => lanes,
+        _ => 1,
+    }
+}
+
 /// [`par_chunks_mut`] on `lanes` threads of the persistent `tick-helper` pool.
 pub fn par_chunks_mut_on<T: Send>(
     items: &mut [T],

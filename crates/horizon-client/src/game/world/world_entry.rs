@@ -716,7 +716,7 @@ impl Game<'_> {
             files,
             conditions,
             hidden: filters,
-        } = build_pack_overlay(&self.mods, stack, root, contributed)?;
+        } = horizon_client::spans::startup::time("wt.overlay", || build_pack_overlay(&self.mods, stack, root, contributed))?;
         let overlay = horizon_world::loot::PackOverlay {
             conditions: &conditions,
             files: &files,
@@ -729,7 +729,7 @@ impl Game<'_> {
         } else {
             &self.res.motion().health
         };
-        let health = base.with_packs(root, &overlay, reload)?;
+        let health = horizon_client::spans::startup::time("wt.health", || base.with_packs(root, &overlay, reload))?;
         let shared = self.res.rest.get().filter(|rest| {
             let inputs = &rest.table_inputs;
             !reload
@@ -776,7 +776,9 @@ impl Game<'_> {
         })?;
         let bound = match self.world_tables.as_ref().filter(|_| reload) {
             Some(tables) => tables.bound.clone(),
-            None => Arc::new(self.bind_world_registries(root, &overlay, &items, &health.damage)?),
+            None => Arc::new(horizon_client::spans::startup::time("wt.bind_registries", || {
+                self.bind_world_registries(root, &overlay, &items, &health.damage)
+            })?),
         };
         let (recipes, stations, reload_sources) = if let Some(rest) = shared
             && bindings_match
@@ -824,6 +826,7 @@ impl Game<'_> {
         // the registries they list.
         // Resolve membership against the very generation that will be published.
         // In particular, generation exhaustion refuses preparation before any state changes.
+        let registries_step = horizon_client::spans::startup::step("wt.datapack_registries");
         let mut datapack_candidate = self.datapack_candidate(stack, &conditions)?;
         if let Some(candidate) = &mut datapack_candidate {
             native_registry_entries::bind_datapack_tags(root, &overlay, candidate)?;
@@ -841,6 +844,8 @@ impl Game<'_> {
                 },
             )
             .transpose()?;
+        drop(registries_step);
+        let _rest_step = horizon_client::spans::startup::step("wt.tail");
         let received = horizon_client::datapack_net::received();
         let datapack_set = if self.is_logical_server() {
             datapack_registries.as_ref()

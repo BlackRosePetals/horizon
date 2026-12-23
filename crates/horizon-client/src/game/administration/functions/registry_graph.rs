@@ -220,64 +220,62 @@ pub(super) fn check(
                 )
             });
         }
+        let mut files = Vec::new();
         for registry in Registry::ALL {
-            let directory = registry.directory();
-            for path in pack.list_folder(directory) {
-                let Some(id) = file_id(&path, directory) else {
-                    continue;
-                };
-                let key = Key::element(registry, id);
-                let result = pack
-                    .source()
-                    .read(&path)
-                    .map_err(|error| error.to_string())
-                    .and_then(|bytes| {
-                        serde_json::from_slice(&bytes).map_err(|error| error.to_string())
-                    });
-                match result {
-                    Ok(value) => {
-                        graph.errors.remove(&key);
-                        graph.values.insert(key, value);
-                    }
-                    Err(error) => {
-                        graph.values.remove(&key);
-                        graph.errors.insert(
-                            key,
-                            format!(
-                                "Couldn't parse data file {path} from pack {}: {error}",
-                                pack.id
-                            ),
-                        );
+            let elements = registry.directory().to_owned();
+            let tags = format!("tags/{elements}");
+            for (directory, tag) in [(elements, false), (tags, true)] {
+                for path in pack.list_folder(&directory) {
+                    if let Some(id) = file_id(&path, &directory) {
+                        files.push((Key { registry, id, tag }, path));
                     }
                 }
             }
-            let directory = format!("tags/{directory}");
-            for path in pack.list_folder(&directory) {
-                let Some(id) = file_id(&path, &directory) else {
-                    continue;
-                };
-                let Some(value) = pack
-                    .read(&path)
-                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                else {
+        }
+        // Thousands of files: read and parsed on the helpers, then taken here in the listing's
+        // order.
+        let lanes = horizon_client::parallel::helper_lanes().min(8);
+        let parsed = horizon_client::parallel::par_map_on(&files, 64, lanes, |part, out| {
+            out.extend(part.iter().map(|(_, path)| {
+                pack.source()
+                    .read(path)
+                    .map_err(|error| error.to_string())
+                    .and_then(|bytes| {
+                        serde_json::from_slice::<Value>(&bytes).map_err(|error| error.to_string())
+                    })
+            }));
+        });
+        for ((key, path), result) in files.into_iter().zip(parsed) {
+            if key.tag {
+                let Ok(value) = result else {
                     continue;
                 };
                 // TagFile's codec rejects the whole file if one entry is malformed.
                 let Some(additions) = tag_entries(&value) else {
                     continue;
                 };
-                let entries = graph
-                    .tags
-                    .entry(Key {
-                        registry,
-                        id,
-                        tag: true,
-                    })
-                    .or_default();
+                let entries = graph.tags.entry(key).or_default();
                 if value["replace"].as_bool() == Some(true) {
                     entries.clear();
                 }
                 entries.extend(additions);
+                continue;
+            }
+            match result {
+                Ok(value) => {
+                    graph.errors.remove(&key);
+                    graph.values.insert(key, value);
+                }
+                Err(error) => {
+                    graph.values.remove(&key);
+                    graph.errors.insert(
+                        key,
+                        format!(
+                            "Couldn't parse data file {path} from pack {}: {error}",
+                            pack.id
+                        ),
+                    );
+                }
             }
         }
     }

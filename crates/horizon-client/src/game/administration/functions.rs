@@ -546,7 +546,7 @@ impl Game<'_> {
     ) -> Result<PackStack, ReloadStageError> {
         // Function admission parses commands immediately, including block arguments.
         // Populate static registries on first open; admission synchronizes pack IDs.
-        self.build_registries();
+        horizon_client::spans::startup::time("dp.registries", || self.build_registries());
         self.load_datapacks(enabled_features, PackLoad::OpenWorld)
             .inspect_err(|error| {
                 if let ReloadStageError::DataSource(reason) = error {
@@ -578,6 +578,7 @@ impl Game<'_> {
         enabled_features: &[String],
         mode: PackLoad,
     ) -> Result<PackStack, ReloadStageError> {
+        let jars_step = horizon_client::spans::startup::step("dp.check_jars");
         horizon_client::mod_content::check_jars(
             &self.options.resources,
             &horizon_client::logging::game_home().join("jars"),
@@ -588,6 +589,8 @@ impl Game<'_> {
                 crate::game::api_values::TryIntoApi::try_into_api(&error).unwrap(),
             )
         })?;
+        drop(jars_step);
+        let inventory_step = horizon_client::spans::startup::step("dp.inventory");
         let next_root = self
             .stage_condition_inventory(enabled_features)
             .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
@@ -606,6 +609,8 @@ impl Game<'_> {
         // A `/reload` keeps the built-in pack as the server has it; a world open takes it
         // from the world's selection.
         let reload = mode == PackLoad::Reload && self.fns.loaded;
+        drop(inventory_step);
+        let stack_step = horizon_client::spans::startup::step("dp.pack_stack");
         let mut stack = pack_stack_with(
             &self.world_root,
             &resources,
@@ -632,10 +637,13 @@ impl Game<'_> {
         // `ReloadableServerRegistries.reload`: the candidate's registry references bind and
         // validate before anything is published, so a refusal keeps the live library, tables
         // and timer queue.
-        let prepared = self.begin_condition_reload(&stack, &resources)?;
+        drop(stack_step);
+        let prepared = horizon_client::spans::startup::time("dp.conditions", || self.begin_condition_reload(&stack, &resources))?;
+        let context_step = horizon_client::spans::startup::step("dp.loop_context");
         let context = self
             .prepare_loop_context(&resources)
             .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
+        drop(context_step);
         let prepared = self.apply_server_reload_callbacks(prepared);
         let world = if mode == PackLoad::Reload && self.remote.is_none() {
             Some(
@@ -677,7 +685,7 @@ impl Game<'_> {
         // Explicit reloads and fresh world opens both bind the content tables
         // before admission. A library-only load keeps the caller's world tables.
         if mode == PackLoad::OpenWorld {
-            self.open_world_tables(&stack, &resources)
+            horizon_client::spans::startup::time("dp.world_tables", || self.open_world_tables(&stack, &resources))
                 .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
         }
         self.fns.loaded = true;
@@ -689,9 +697,9 @@ impl Game<'_> {
                 self.refresh_creative_catalog();
             }
         }
-        self.build_native_commands(enabled_features);
-        self.apply_server_reload(prepared, &stack);
-        self.run_native_advancement_grants();
+        horizon_client::spans::startup::time("dp.native_commands", || self.build_native_commands(enabled_features));
+        horizon_client::spans::startup::time("dp.apply_reload", || self.apply_server_reload(prepared, &stack));
+        horizon_client::spans::startup::time("dp.advancement_grants", || self.run_native_advancement_grants());
         // The schedule is the world's live `TimerQueue` `SavedData`, not pack
         // content: firing an event (`TimerQueue.tick`) and `/schedule clear`
         // (`TimerQueue.remove`) drop it from the queue, and a reload only
@@ -699,7 +707,7 @@ impl Game<'_> {
         // data loads, then keep the queue as it is.
         if !self.fns.schedule_loaded {
             self.fns.schedule_loaded = true;
-            self.load_schedule();
+            horizon_client::spans::startup::time("dp.schedule", || self.load_schedule());
         }
         Ok(stack)
     }
