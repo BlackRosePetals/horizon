@@ -2632,6 +2632,7 @@ impl Game<'_> {
             return Err(super::region_saves::RegionAbandoned.into());
         }
         self.spawn_loaded_entities();
+        self.sweep_removals_before_save();
         self.unique_entity_uuids();
         let held_keys: HashSet<(i32, i32)> = self.world.chunks.keys().copied().collect();
         if !self.regions_active() {
@@ -2926,6 +2927,7 @@ impl Game<'_> {
             return;
         }
         self.spawn_loaded_entities();
+        self.sweep_removals_before_save();
         let keys: HashSet<(i32, i32)> = unloaded.iter().map(|c| (c.x, c.z)).collect();
         let census = self.collect_entity_provenance(&keys);
         let chunks = self.entity_chunks(&keys, true);

@@ -46,6 +46,8 @@ struct Heard {
     spawned_in_tick: Arc<Mutex<Option<Option<EntityRef>>>>,
     /// Armed by a test: every join of a hull is kept out.
     refuse_joins: Arc<AtomicBool>,
+    /// Armed by a test: the next join of an item or a pig discards this entity.
+    doomed: Arc<Mutex<Option<EntityRef>>>,
 }
 
 /// The hull's behaviour: counts its ticks and, when armed, spawns another hull from its own tick
@@ -100,9 +102,14 @@ impl Hooks for Declare {
     }
     fn entity_join_level(
         &self,
-        _: &mut dyn ServerHost,
+        host: &mut dyn ServerHost,
         event: &mut EntityJoinLevelEvent<'_>,
     ) -> Flow {
+        if matches!(event.kind, "minecraft:item" | "minecraft:pig")
+            && let Some(entity) = self.0.doomed.lock().unwrap().take()
+        {
+            assert!(entity.discard(host));
+        }
         self.0.joins.lock().unwrap().push((
             event.entity,
             event.kind.into(),
@@ -273,6 +280,53 @@ fn a_spawned_general_entity_saves_and_loads_by_its_save_policy() {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].uuid, uuid);
         assert_ne!(rows[0].id, hull.id(), "a reload is a new incarnation");
+    });
+}
+
+/// What a mod discards while a save prepares is not written either: from the join of an item a
+/// removed cart spills, and from the join of an entity that was still waiting to be loaded.
+#[test]
+#[ignore = "daily"]
+fn a_save_leaves_out_what_a_mod_discards_while_it_prepares() {
+    use crate::game::minecarts::{CartKind, Minecart};
+    with_hulls(|game, level, heard| {
+        let root = tempfile::tempdir().unwrap();
+        let shape = game.save.shape;
+        game.save = Arc::new(horizon_client::save::SaveDir::new(
+            root.path().into(),
+            shape,
+        ));
+        let doom_a_hull = |game: &mut Game<'_>| {
+            let hull = game.level_spawn_entity(level, "mymod:hull", [0.5, 64.0, 0.5], &general());
+            *heard.doomed.lock().unwrap() = Some(hull.unwrap());
+        };
+        let saved = |game: &mut Game<'_>, case: &str| {
+            game.save_entities(true).unwrap();
+            assert!(heard.doomed.lock().unwrap().is_none(), "{case}");
+            let tags = game.save.load_entities(0, 0);
+            let mut kinds: Vec<_> = (tags.iter())
+                .map(|tag| match tag.get("id") {
+                    Some(Tag::String(id)) => id.to_string_lossy().to_string(),
+                    _ => panic!("an entity without an id"),
+                })
+                .collect();
+            kinds.sort();
+            kinds
+        };
+        let mut cart = Minecart::new(600, CartKind::Chest, Vec3::new(4.0, 70.0, 4.0));
+        cart.items[0] = Some(horizon_client::items::ItemStack::new("minecraft:stone", 1));
+        game.carts.push(cart);
+        doom_a_hull(game);
+        assert!(game.entity(600).unwrap().discard(game));
+        assert_eq!(saved(game, "a spilled item joined"), ["minecraft:item"]);
+
+        doom_a_hull(game);
+        let mut pig = horizon_core::nbt::Compound::new();
+        pig.insert("id".into(), Tag::String("minecraft:pig".into()));
+        let at = [4.5, 70.0, 5.5].map(|v: f64| Tag::Double(v.to_bits()));
+        pig.insert("Pos".into(), Tag::List(at.to_vec()));
+        (game.world).queue_entity_nbt((0, 0), vec![Tag::Compound(pig)]);
+        assert_eq!(saved(game, "a loaded pig joined"), ["minecraft:item", "minecraft:pig"]);
     });
 }
 

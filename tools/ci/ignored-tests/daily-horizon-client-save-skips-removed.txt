@@ -1,0 +1,2 @@
+horizon-client game::native_entity_remove::tests::a_save_before_the_sweep_leaves_removed_entities_out lib daily resources
+horizon-client game::general::spawn_tests::a_save_leaves_out_what_a_mod_discards_while_it_prepares lib daily resources

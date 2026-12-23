@@ -486,6 +486,7 @@ impl Game<'_> {
                     Ok(false)
                 }
                 Stage::Entities(keys) => {
+                    self.sweep_removals_before_save();
                     let started = Instant::now();
                     for _ in 0..SNAPSHOTS_PER_FRAME {
                         let Some(&key) = keys.front() else { break };

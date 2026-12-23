@@ -218,6 +218,19 @@ impl Game<'_> {
         self.with_level(|_, level, _| level.drop_lost_contents(at, items));
         self.flush_spill();
     }
+    /// Sweeps before a save or an unload, which must not write an entity a mod removed. A mod may
+    /// remove more while it hears the sweep. A general row can stay queued, still in the level:
+    /// its rider may not be let off, or the rows are being walked.
+    pub(in crate::game) fn sweep_removals_before_save(&mut self) {
+        // Mods that always remove one more don't hold up the save.
+        for _ in 0..16 {
+            let before = self.persist.removals.clone();
+            self.native_removals_flush();
+            if self.persist.removals.is_empty() || self.persist.removals == before {
+                break;
+            }
+        }
+    }
     /// Takes out the entities mods removed since the last sweep.
     pub(super) fn native_removals_flush(&mut self) {
         if self.persist.removals.is_empty() {
@@ -485,6 +498,78 @@ mod tests {
                     .is_empty()
             );
             std::fs::remove_dir_all(root).unwrap();
+        });
+    }
+
+    /// A save between a mod's removal and the sweep writes none of the removed entities, of
+    /// any kind, and keeps what a removed vehicle held.
+    #[test]
+    #[ignore = "daily"]
+    fn a_save_before_the_sweep_leaves_removed_entities_out() {
+        use super::super::native_entity_refs::tests::with_game;
+        use horizon_client::{chunk::Chunk, save::SaveDir};
+        use horizon_core::nbt::Tag;
+        use std::sync::Arc;
+
+        with_game(|game| {
+            let root = tempfile::tempdir().unwrap();
+            let shape = game.save.shape;
+            game.save = Arc::new(SaveDir::new(root.path().into(), shape));
+            game.world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            game.options.dedicated = Some(Vec::new());
+            game.build_registries();
+            game.set_allow_commands(true);
+            let summons = [
+                "trident",
+                "arrow",
+                "firework_rocket",
+                "item ~ ~ ~ {Item:{id:\"minecraft:stick\"}}",
+                "experience_orb",
+                "armor_stand",
+                "oak_boat",
+                "chest_minecart ~ ~ ~ {Items:[{Slot:0b,id:\"minecraft:diamond\",count:5}]}",
+                "tnt",
+                "falling_block",
+                "item_frame",
+                "painting",
+                "end_crystal",
+                "evoker_fangs",
+                "marker",
+                "pig",
+            ];
+            for summon in summons {
+                let run = format!("execute positioned 8 70 8 run summon {summon}");
+                assert!(game.run_command(&run), "{summon}");
+            }
+            let saved = |game: &mut super::Game<'_>| {
+                game.save_entities(true).unwrap();
+                SaveDir::new(root.path().into(), shape).load_entities(0, 0)
+            };
+            assert_eq!(saved(game).len(), summons.len());
+            for id in game.live_entity_ids() {
+                assert!(game.entity(id).unwrap().discard(game));
+            }
+            // Only the cart's diamonds are left, spilled once.
+            let diamonds = |tags: Vec<Tag>| {
+                let count = |tag: &Tag| match tag.get("Item").and_then(|i| i.get("count")) {
+                    Some(Tag::Int(n)) => *n,
+                    _ => panic!("a removed entity was saved: {tag:?}"),
+                };
+                tags.iter().map(count).sum::<i32>()
+            };
+            assert_eq!(diamonds(saved(game)), 5);
+            assert_eq!(diamonds(saved(game)), 5);
+
+            // The same as its chunk unloads.
+            let run = format!("execute positioned 8 70 8 run summon {}", summons[7]);
+            assert!(game.run_command(&run));
+            let cart = game.carts[0].id;
+            assert!(game.entity(cart).unwrap().discard(game));
+            let chunk = game.world.chunks.remove(&(0, 0)).unwrap();
+            game.unload_entities(&[chunk]);
+            assert_eq!(diamonds(game.save.load_entities(0, 0)), 10);
         });
     }
 
