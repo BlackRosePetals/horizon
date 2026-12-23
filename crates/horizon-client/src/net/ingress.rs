@@ -112,6 +112,16 @@ impl<T> Producer<T> {
     pub fn fits(&self, value: &T) -> bool {
         self.sender.fits((self.charge)(value))
     }
+    /// Waits until `bytes` of the budget are free, without keeping them: room
+    /// for what is staged outside the queue. [`Refusal::Pressure`] means they
+    /// exceed the whole budget. The same caller rules as [`Self::send_waiting`].
+    pub fn wait_for_bytes(&self, bytes: usize) -> Result<(), Refusal> {
+        match self.sender.reserve_waiting(bytes) {
+            Ok(_) => Ok(()),
+            Err(byte_channel::ReserveError::Full) => Err(Refusal::Pressure),
+            Err(byte_channel::ReserveError::Disconnected) => Err(Refusal::Closed),
+        }
+    }
     pub fn send(&self, value: T) -> Result<(), Refused<T>> {
         self.prepare(value)?.publish()
     }

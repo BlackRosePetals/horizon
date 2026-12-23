@@ -70,7 +70,7 @@ impl IdIndex {
     }
 }
 #[derive(Clone, Copy, PartialEq)]
-enum TrackedKind { Item, FallingBlock, Tnt, ExperienceOrb, Other }
+enum TrackedKind { Item, FallingBlock, Tnt, ExperienceOrb, Other, #[allow(dead_code)] Discarded }
 #[derive(Default)]
 struct Game {
     mobs: Vec<Entity>, mob_index: MobIndex, dropped: Vec<Entity>, falling: Vec<Entity>, tnts: Vec<Entity>, orbs: Vec<Entity>,

@@ -261,6 +261,7 @@ impl Game<'_> {
                 r.vehicle_step = None;
                 r.head_lerps.clear();
                 r.pending_items.clear();
+                r.discarded.clear();
                 // The entity ids are the old world's; the new dimension's
                 // player entities re-map to their profiles on AddEntity.
                 r.level_players.clear();

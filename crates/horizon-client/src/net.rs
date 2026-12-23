@@ -1967,7 +1967,11 @@ fn emit(send: &ingress::Producer<Event>, batch: &mut Option<Vec<Event>>, event: 
 }
 
 fn bundle_refusal(refused: ingress::Refused<Event>) -> Reason {
-    match refused.reason {
+    refusal_reason(refused.reason)
+}
+
+fn refusal_reason(refusal: ingress::Refusal) -> Reason {
+    match refusal {
         ingress::Refusal::Pressure => Reason::plain("bundle exceeds the incoming byte budget"),
         ingress::Refusal::Closed => Reason::plain("Disconnected"),
     }
@@ -2347,10 +2351,11 @@ fn receive_play(
                     ));
                 }
                 let entry = bundle_entry_bytes(payload.capacity(), &packet);
-                let retained = send.stats().reserved_bytes.saturating_add(bundle_bytes);
-                if retained.saturating_add(entry) > send.capacity() {
-                    return Err(Reason::plain("bundle exceeds the incoming byte budget"));
-                }
+                // The queue's backlog is the game's to drain, so wait for it
+                // as other packets do. Only a bundle that could never fit is
+                // refused.
+                send.wait_for_bytes(bundle_bytes.saturating_add(entry))
+                    .map_err(refusal_reason)?;
                 if bundle.len() >= 4096 {
                     return Err(Reason::exception(
                         "Too many packets in a bundle",
@@ -6054,6 +6059,55 @@ mod tests {
         assert!(reg.entries[2].data.is_none());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    /// A client behind a busy server has a full queue: a bundle arriving then
+    /// waits for the game to drain it, it does not end the connection.
+    #[test]
+    fn a_bundle_waits_for_room_in_a_full_queue() {
+        let (root, data) = empty_item_data("bundle-full-queue");
+        let (client, server) = horizon_protocol::connection::Pipe::pair();
+        let (mut reader, writer) = Connection::local(client).split();
+        let writer = Arc::new(Mutex::new(Some(QueuedWriter::new(writer).unwrap())));
+        let filler = Event::Packet(Box::new(play::Clientbound::Unknown(1, vec![0; 64 * 1024])));
+        let capacity = filler.ingress_charge()
+            + horizon_mod_runtime::byte_channel::message_overhead::<Event>();
+        let (send, events) = event_channel_with_capacity(capacity);
+        send.send(filler).unwrap();
+        let thread_writer = writer.clone();
+        let thread = std::thread::spawn(move || {
+            receive_play(
+                &mut reader,
+                &thread_writer,
+                &Arc::new(AtomicBool::new(false)),
+                &Arc::new(AtomicU64::new(0)),
+                &Language::new(),
+                &send,
+                &Cookies::default(),
+                &crate::lod_net::Inbox::default(),
+                &data,
+                &Arc::new(Mutex::new(None)),
+                &crate::raw_payloads::Transport::empty(),
+            )
+        });
+        let mut server = Connection::local(server);
+        let delimiter = play::Clientbound::BundleDelimiter(Empty).encode();
+        server.send(&delimiter).unwrap();
+        server
+            .send(&play::Clientbound::Ping(cfg::Ping { id: 7 }).encode())
+            .unwrap();
+        server.send(&delimiter).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!thread.is_finished(), "a full queue ended the connection");
+        drop(events.try_recv_owned().unwrap());
+        let (event, _credit) = events
+            .recv_timeout_owned(Duration::from_secs(5))
+            .unwrap()
+            .into_parts();
+        assert!(matches!(event, Event::Bundle(bundle) if bundle.len() == 1));
+        writer.lock().unwrap().take().unwrap().shutdown();
+        assert!(thread.join().unwrap().is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

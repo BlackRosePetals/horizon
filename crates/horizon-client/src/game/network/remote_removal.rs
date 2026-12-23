@@ -74,6 +74,7 @@ impl Game<'_> {
                 r.cart_lerps.remove(&id);
                 r.head_lerps.remove(&id);
                 r.pending_items.remove(&id);
+                r.discarded.remove(&id);
             }
         }
         let keep = |id: u32| {

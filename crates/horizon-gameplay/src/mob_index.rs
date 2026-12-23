@@ -88,14 +88,17 @@ impl MobIndex {
     }
 }
 
+/// How far back from its old slot [`IdIndex::find`] looks for a shifted entry.
+const SHIFT_WALK: usize = 64;
+
 /// A self-validating id → position cache for one entity list whose ids are
 /// unique (falling blocks, primed TNT, dropped items, experience orbs), as
 /// [`MobIndex`] is for mobs. A hit is checked against the list, so a stale
 /// slot left by a removal, a swap, a dimension change or a reused id can
 /// never answer wrongly: it misses, adds just the tail slot when the entry
-/// was appended last, and otherwise falls back to the linear search and
-/// rebuilds. The map stays bounded at `2 * items.len() + 32` slots (pruned by
-/// a rebuild if churn leaves stale entries behind), and [`Self::clear`]
+/// was appended last, walks a short way back from the slot for one that removals shifted,
+/// and otherwise falls back to the linear search and rebuilds. The map stays
+/// bounded at `2 * items.len() + 32` slots (pruned by a rebuild if churn leaves stale entries behind), and [`Self::clear`]
 /// empties it when the list itself is cleared. A server burst (thousands of
 /// falling blocks landing in one tick) stays O(1) per lookup instead of
 /// rescanning the list for every motion and move packet.
@@ -107,14 +110,24 @@ pub struct IdIndex {
 impl IdIndex {
     /// The position of the entry with this id, as
     /// `items.iter().position(|item| id_of(item) == id)`: the cache when its
-    /// slot still holds the id, otherwise the tail (a fresh spawn is appended
+    /// slot still holds the id or the entry has moved back from it, otherwise the tail (a fresh spawn is appended
     /// last, so its slot is added without a rebuild), otherwise the linear
     /// search (which rebuilds the cache when it finds the entry).
     pub fn find<T>(&mut self, items: &[T], id_of: impl Fn(&T) -> u32, id: u32) -> Option<usize> {
-        if let Some(&i) = self.slots.get(&id)
-            && items.get(i as usize).is_some_and(|item| id_of(item) == id)
-        {
-            return Some(i as usize);
+        if let Some(&i) = self.slots.get(&id) {
+            let i = i as usize;
+            if items.get(i).is_some_and(|item| id_of(item) == id) {
+                return Some(i);
+            }
+            // A removal keeps the order, so a shifted entry is a few places back. A rebuild
+            // for it would cost the whole list after every removal in a burst of them. After
+            // many removals at once the walk stops short, and one rebuild repairs them all.
+            let end = i.min(items.len());
+            let start = end.saturating_sub(SHIFT_WALK);
+            if let Some(at) = items[start..end].iter().rposition(|item| id_of(item) == id) {
+                self.slots.insert(id, (start + at) as u32);
+                return Some(start + at);
+            }
         }
         if let Some(last) = items.last()
             && id_of(last) == id

@@ -289,6 +289,9 @@ pub(super) enum TrackedKind {
     Tnt,
     ExperienceOrb,
     Other,
+    /// Primed TNT this client has already discarded, its fuse run out, that the server
+    /// still sends packets for: they are ignored, as `Level.getEntity` finds nothing.
+    Discarded,
 }
 
 /// `TrackedKind` for a tracked entity's type id.
@@ -744,6 +747,8 @@ pub(super) struct Remote {
     /// Bumped whenever `inventory_extra_slots` geometry (count, id, position) changes.
     pub(in crate::game) inventory_extra_geometry_rev: u64,
     pub(super) entities: HashMap<i32, Tracked>,
+    /// The ids behind [`TrackedKind::Discarded`], until the server removes or re-adds them.
+    pub(super) discarded: std::collections::HashSet<i32>,
     /// Per-tick remote entity scratch retained between frames.
     tick_fluids: Vec<Option<horizon_client::mobs::living::Fluids>>,
     tick_rain: Vec<bool>,
@@ -1311,9 +1316,14 @@ impl Game<'_> {
     /// Which list this tracked entity lives in, for its move and motion
     /// packets; `Other` when the client does not track it.
     pub(super) fn tracked_entity_kind(&self, id: i32) -> TrackedKind {
-        self.remote
-            .as_ref()
-            .and_then(|r| r.entities.get(&id))
+        let Some(r) = self.remote.as_ref() else {
+            return TrackedKind::Other;
+        };
+        if r.discarded.contains(&id) {
+            return TrackedKind::Discarded;
+        }
+        r.entities
+            .get(&id)
             .map_or(TrackedKind::Other, |t| tracked_kind(&t.kind))
     }
     pub(super) fn client_attachment_entity_exists(&self, holder: Holder) -> bool {

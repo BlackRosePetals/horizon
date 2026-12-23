@@ -120,6 +120,7 @@ impl Game<'_> {
                     return;
                 }
             }
+            TrackedKind::Discarded => return,
             TrackedKind::Other => {}
         }
         // `falling` and `tnts` are searched from the back: AddEntity calls this right after
