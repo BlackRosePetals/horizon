@@ -215,10 +215,9 @@ pub fn parse_jem(
                 .and_then(|m| jpm(path, m, read, &mut jpms, &mut bytes));
             match jpm {
                 Ok(jpm) => layers.0.push(jpm),
-                Err(e) => {
-                    out.warnings.push(e);
-                    continue;
-                }
+                // `EMFPartData.prepare`: a part model that cannot be read skips
+                // `copyFrom`, leaving the entry's own properties in place.
+                Err(e) => out.warnings.push(e),
             }
         }
         // `baseId`: the named entry's properties, under this one's and its `.jpm`'s.
@@ -1008,12 +1007,37 @@ mod tests {
         .unwrap();
         assert_eq!(asked, ["assets/minecraft/optifine/cem/missing.jpm"]);
         let names: Vec<&str> = model.parts.iter().map(|p| p.part.as_str()).collect();
-        assert_eq!(names, ["body", "tail"]);
-        assert_eq!(model.parts[0].bone.quads.len(), 6);
-        assert_eq!(model.parts[1].scale, 1.0);
+        assert_eq!(names, ["head", "head", "body", "tail"]);
+        assert_eq!(model.parts[0].bone.quads.len(), 0);
+        assert_eq!(model.parts[1].bone.quads.len(), 0);
+        assert_eq!(model.parts[2].bone.quads.len(), 6);
+        assert_eq!(model.parts[3].scale, 1.0);
         assert_eq!(model.warnings.len(), 3, "{:?}", model.warnings);
         assert!(model.warnings[1].contains("outside the pack"));
         assert!(parse_jem(JEM, "{", &mut |_| None).is_err());
+    }
+
+    #[test]
+    fn a_missing_part_file_keeps_the_entrys_own_properties() {
+        let model = parse_jem(
+            JEM,
+            r#"{"models": [{"part": "head", "model": "gone.jpm", "scale": 2,
+                "boxes": [{"coordinates": [0, 0, 0, 1, 1, 1], "textureOffset": [0, 0]}],
+                "animations": [{"this.tx": 1}]}]}"#,
+            &mut |_| None,
+        )
+        .unwrap();
+        assert_eq!(model.warnings.len(), 1, "{:?}", model.warnings);
+        assert!(
+            model.warnings[0].contains("missing"),
+            "{:?}",
+            model.warnings
+        );
+        assert_eq!(model.parts.len(), 1);
+        let head = &model.parts[0];
+        assert_eq!((head.part.as_str(), head.scale), ("head", 2.0));
+        assert_eq!(head.bone.quads.len(), 6);
+        assert_eq!(head.animations, [("this.tx".to_owned(), "1".to_owned())]);
     }
 
     #[test]
@@ -1170,8 +1194,8 @@ mod tests {
             &mut |_| Some(big.clone()),
         )
         .unwrap();
-        assert_eq!(model.parts.len(), 1);
-        assert_eq!(model.parts[0].part, "body");
+        assert_eq!(model.parts.len(), 2);
+        assert_eq!(model.parts[1].part, "body");
         assert_eq!(model.warnings.len(), 1);
         assert!(model.warnings[0].contains("larger"), "{:?}", model.warnings);
         // The files count together: two that fit alone don't fit both, and one read again from
@@ -1188,7 +1212,10 @@ mod tests {
         )
         .unwrap();
         let names: Vec<&str> = model.parts.iter().map(|p| p.part.as_str()).collect();
-        assert_eq!(names, ["head", "tail"]);
+        assert_eq!(names, ["head", "body", "tail"]);
+        assert_eq!(model.parts[0].bone.quads.len(), 6);
+        assert_eq!(model.parts[1].bone.quads.len(), 0);
+        assert_eq!(model.parts[2].bone.quads.len(), 6);
         assert_eq!(model.warnings.len(), 1);
         assert!(model.warnings[0].contains("larger"), "{:?}", model.warnings);
         // The `.jem`'s own bytes count with them.
@@ -1199,7 +1226,8 @@ mod tests {
             &mut |_| Some(most.clone()),
         )
         .unwrap();
-        assert!(model.parts.is_empty(), "{:?}", model.parts);
+        assert_eq!(model.parts.len(), 1, "{:?}", model.parts);
+        assert_eq!(model.parts[0].bone.quads.len(), 0);
         assert!(model.warnings[0].contains("larger"), "{:?}", model.warnings);
     }
 
@@ -1250,7 +1278,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(asked, 1);
-        assert!(model.parts.is_empty());
+        assert_eq!(model.parts.len(), 2);
+        assert!(model.parts.iter().all(|p| p.bone.quads.is_empty()));
         assert_eq!(model.warnings.len(), 2, "{:?}", model.warnings);
     }
 
