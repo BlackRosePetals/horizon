@@ -111,6 +111,44 @@ fn entering_inventory_requests_catalogue_for_preinstalled_bound_screen() {
         });
     });
 }
+/// The host sends a changed data slot once, so a menu under a mod's own screen takes it too.
+#[test]
+#[ignore = "daily"]
+fn a_covered_menu_keeps_the_data_sent_meanwhile() {
+    use horizon_protocol::menu_data::{Values, encode};
+    crate::game::native_entity_refs::tests::with_client_game(|game| {
+        let key = (i32::MIN, 0, 0);
+        game.container = Some(key);
+        game.mod_screen = Some(OpenNativeScreen {
+            layout_revision: 0,
+            key,
+            block_origin: None,
+            window: 4,
+            block: None,
+            equipment: None,
+            data: vec![1, 1],
+            extra: None,
+            screen: mod_api::Screen::default(),
+            slot_icons: Vec::new(),
+        });
+        game.screen = Screen::Mod;
+        assert!(!game.native_screen_shown());
+        game.receive_menu_data(&encode(&Values {
+            window: 4,
+            slots: vec![(0, 100_000)],
+        }));
+        assert!(game.native_screen_data(4, 0, 100_000_i32 as i16));
+        assert!(game.native_screen_data(4, 1, 7));
+        // Another window's values are not this menu's.
+        game.receive_menu_data(&encode(&Values {
+            window: 3,
+            slots: vec![(0, 5)],
+        }));
+        assert!(!game.native_screen_data(3, 1, 5));
+        game.screen = Screen::Inventory;
+        assert_eq!(game.shown_native_screen().unwrap().data, [100_000, 7]);
+    });
+}
 fn geometry(game: &Game<'_>) -> ((f32, f32), Vec<(usize, [f32; 4])>) {
     let batch = horizon_client::hud::HudBatch::new([1280, 720], game.settings.gui_scale_inputs());
     let layout = game.built_container(&batch).expect("cached container");

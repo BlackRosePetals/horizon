@@ -4092,11 +4092,9 @@ impl Game<'_> {
         mod_menu(c.menu.as_deref()?).map(|(menu, _)| menu)
     }
     /// A data slot of window `window`'s menu (`ContainerSetData`); false
-    /// when no mod screen is showing for that window.
+    /// when no mod screen is open for that window. One covered by another
+    /// screen takes it too: the host does not send the value again.
     pub(super) fn native_screen_data(&mut self, window: i32, id: i16, value: i16) -> bool {
-        if self.shown_native_screen().is_none() {
-            return false;
-        }
         self.mod_screen
             .as_mut()
             .is_some_and(|s| s.set_short(window, id, value))
@@ -4109,9 +4107,6 @@ impl Game<'_> {
             log::debug!("Horizon: a bad menu data payload");
             return;
         };
-        if self.shown_native_screen().is_none() {
-            return;
-        }
         let Some(screen) = self.mod_screen.as_mut() else {
             return;
         };

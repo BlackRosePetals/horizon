@@ -1,0 +1,3 @@
+# A menu covered by a mod's own screen keeps the data slots sent meanwhile: prepared resources.
+# PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::native_hooks::book_screen::lifecycle_tests::a_covered_menu_keeps_the_data_sent_meanwhile lib daily resources
