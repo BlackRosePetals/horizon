@@ -2531,6 +2531,108 @@ mod movement_model_tests {
         };
         assert!(entity(&p, &view, &super::Flat, [0.0; 3]));
     }
+
+    #[test]
+    fn distance_reads_float_diffs() {
+        // `DistancePredicate.matches`: `(float) (x0 - x1)`. 1.00000005 in
+        // f64 is past 1.0 but rounds to 1.0f32 (half the f32 spacing at 1
+        // is ~5.96e-8), so a max of 1.0 admits it; the f32 sums of squares
+        // carry the horizontal/absolute bounds the same way.
+        let a = [0.0; 3];
+        let b = [1.00000005, 0.0, 0.0];
+        for p in [
+            json!({"x": {"max": 1.0}}),
+            json!({"horizontal": {"max": 1.0}}),
+            json!({"absolute": {"max": 1.0}}),
+            json!({"y": {"max": 0.0}, "z": {"max": 0.0}}),
+        ] {
+            assert!(distance(&p, a, b), "{p}");
+        }
+        for p in [
+            json!({"x": {"max": 1.0}}),
+            json!({"horizontal": {"max": 1.0}}),
+            json!({"absolute": {"max": 1.0}}),
+        ] {
+            // Closer only by float rounding than the squared bound allows
+            // in the other direction: 1.5 stays past 1.0.
+            assert!(!distance(&p, a, [1.5, 0.0, 0.0]), "{p}");
+        }
+        assert!(!distance(&json!({"x": {"max": 0.9999999}}), a, b));
+        assert!(!distance(&json!({"horizontal": {"min": 1.5}}), a, b));
+        assert!(distance(
+            &json!({"x": {"max": 2.0}}),
+            a,
+            [2.0000001, 0.0, 0.0]
+        ));
+    }
+
+    #[test]
+    fn input_predicate_reads_every_held_input() {
+        // `InputPredicate.matches` against `getLastClientInput`: every
+        // listed field must equal the held one (`sneak` = `Input.shift`).
+        let view = EntityView {
+            kind: "minecraft:player".into(),
+            input: InputView {
+                forward: true,
+                left: true,
+                jump: true,
+                sprint: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let player = |input: Value| json!({"minecraft:type_specific/player": {"input": input}});
+        for input in [
+            json!({"forward": true}),
+            json!({"backward": false}),
+            json!({"left": true, "right": false}),
+            json!({"jump": true}),
+            json!({"sneak": false}),
+            json!({"sprint": true}),
+            json!({}),
+        ] {
+            assert!(
+                entity(&player(input.clone()), &view, &super::Flat, [0.0; 3]),
+                "{input}"
+            );
+        }
+        for input in [
+            json!({"forward": false}),
+            json!({"backward": true}),
+            json!({"left": false}),
+            json!({"right": true}),
+            json!({"jump": false}),
+            json!({"sneak": true}),
+            json!({"sprint": false}),
+        ] {
+            assert!(
+                !entity(&player(input.clone()), &view, &super::Flat, [0.0; 3]),
+                "{input}"
+            );
+        }
+
+        // `Input`'s flag bits (forward 1, backward 2, left 4, right 8,
+        // jump 16, shift 32, sprint 64) land on the matching fields.
+        assert_eq!(
+            InputView::from_flags(1 | 4 | 16 | 32),
+            InputView {
+                forward: true,
+                left: true,
+                jump: true,
+                shift: true,
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            InputView::from_flags(2 | 8 | 64),
+            InputView {
+                backward: true,
+                right: true,
+                sprint: true,
+                ..Default::default()
+            }
+        );
+    }
 }
 
 #[test]

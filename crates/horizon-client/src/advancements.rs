@@ -836,6 +836,35 @@ pub struct MovementView {
     pub fall_distance: f64,
 }
 
+/// `Input` (`ServerPlayer.getLastClientInput`), for `InputPredicate`.
+/// `shift` is what the `sneak` field asks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InputView {
+    pub forward: bool,
+    pub backward: bool,
+    pub left: bool,
+    pub right: bool,
+    pub jump: bool,
+    pub shift: bool,
+    pub sprint: bool,
+}
+
+impl InputView {
+    /// `Input.STREAM_CODEC`'s flags: forward 1, backward 2, left 4, right 8,
+    /// jump 16, shift 32, sprint 64.
+    pub fn from_flags(flags: u8) -> Self {
+        Self {
+            forward: flags & 1 != 0,
+            backward: flags & 2 != 0,
+            left: flags & 4 != 0,
+            right: flags & 8 != 0,
+            jump: flags & 16 != 0,
+            shift: flags & 32 != 0,
+            sprint: flags & 64 != 0,
+        }
+    }
+}
+
 /// A `MobEffectInstance` as `MobEffectsPredicate.MobEffectInstancePredicate`
 /// compares it: the effect id, its amplifier and remaining duration, and the
 /// two flags a predicate may ask about (`MobEffectInstance.isAmbient` and
@@ -902,9 +931,9 @@ pub struct EntityView {
     pub effects: Vec<EffectView>,
     /// Player: game mode name.
     pub gamemode: Option<String>,
-    /// Player: the sneak input is held (`Input.shift`, what `input.sneak`
-    /// asks; not the sneaking pose).
-    pub input_sneak: bool,
+    /// Player: its held inputs (`Input`, the last client input packet);
+    /// `Input.EMPTY` until one arrives.
+    pub input: InputView,
     /// Player: its level, statistics, advancements and recipes, as far as
     /// they were filled.
     pub player_facts: PlayerFacts,
@@ -1345,19 +1374,20 @@ fn components(expected: &Value, entity: &EntityView) -> bool {
         })
     })
 }
-/// `DistancePredicate.matches` between two points.
+/// `DistancePredicate.matches` between two points: the diffs are floats
+/// (`(float) (x0 - x1)`), and the horizontal/absolute sums of squares are
+/// float arithmetic read through `matchesSqr`'s squared bounds.
 pub fn distance(v: &Value, a: [f64; 3], b: [f64; 3]) -> bool {
-    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    range_f(&v["x"], d[0].abs())
-        && range_f(&v["y"], d[1].abs())
-        && range_f(&v["z"], d[2].abs())
-        && range_f(&v["horizontal"], (d[0] * d[0] + d[2] * d[2]).sqrt())
-        && range_f(
-            &v["absolute"],
-            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),
-        )
+    let xd = (a[0] - b[0]) as f32;
+    let yd = (a[1] - b[1]) as f32;
+    let zd = (a[2] - b[2]) as f32;
+    movement_range(&v["x"], f64::from(xd.abs()), false)
+        && movement_range(&v["y"], f64::from(yd.abs()), false)
+        && movement_range(&v["z"], f64::from(zd.abs()), false)
+        && movement_range(&v["horizontal"], f64::from(xd * xd + zd * zd), true)
+        && movement_range(&v["absolute"], f64::from(xd * xd + yd * yd + zd * zd), true)
 }
-/// `MinMaxBounds.Doubles.matches` and `matchesSqr`, only for movement predicates.
+/// `MinMaxBounds.Doubles.matches` and `matchesSqr`, for the distance and movement predicates.
 fn movement_range(v: &Value, value: f64, squared: bool) -> bool {
     let (mut min, mut max) = match v {
         Value::Null => (None, None),
@@ -1819,13 +1849,17 @@ fn player_facts(p: &Value, f: &PlayerFacts) -> bool {
     }
     true
 }
-/// `InputPredicate.matches`: the player's held inputs. The sneak input is
-/// what the game holds; the other inputs have no source here yet and count
-/// as unconstrained.
+/// `InputPredicate.matches`: each listed input equals the player's held
+/// one (`sneak` asking `Input.shift`); an unlisted one asks nothing.
 fn input(p: &Value, e: &EntityView) -> bool {
-    p["sneak"]
-        .as_bool()
-        .is_none_or(|want| want == e.input_sneak)
+    let asked = |key: &str, have: bool| p[key].as_bool().is_none_or(|want| want == have);
+    asked("forward", e.input.forward)
+        && asked("backward", e.input.backward)
+        && asked("left", e.input.left)
+        && asked("right", e.input.right)
+        && asked("jump", e.input.jump)
+        && asked("sneak", e.input.shift)
+        && asked("sprint", e.input.sprint)
 }
 /// `KilledByArrowTrigger.TriggerInstance.matches`: the weapon, each listed
 /// victim condition matched by a distinct victim, and the count of entity types.

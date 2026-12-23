@@ -12,6 +12,7 @@ mod dispatch;
 
 use dispatch::{args, args_os};
 
+mod advancement_predicate_probe;
 mod allay_interaction_fixture;
 mod ambient_fixture;
 mod arrow_probe;
@@ -142,6 +143,7 @@ mod world_options_fixture;
 mod zombie_cure_sound_probe;
 
 probes! {
+    advancement_predicate_probe,
     ambient_fixture,
     arrow_probe,
     audio_attributes_fixture,

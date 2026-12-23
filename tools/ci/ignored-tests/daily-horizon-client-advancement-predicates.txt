@@ -1,0 +1,6 @@
+# Controlled-vehicle known movement and spectator looking-at: the test game reads the prepared 26.3 data.
+# PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::advancements::tests::a_controlled_mounts_movement_is_its_players lib daily resources
+horizon-client game::advancements::tests::a_driven_boats_movement_is_the_window_players lib daily resources
+horizon-client game::advancements::tests::an_uncontrolled_mount_reads_its_own_velocity lib daily resources
+horizon-client game::advancements::tests::looking_at_passes_through_a_spectator_to_whats_behind lib daily resources

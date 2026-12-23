@@ -185,6 +185,8 @@ pub(super) fn listed(servers: Vec<RealmServer>) -> Screen {
         settings_slider: None,
         other_slider: None,
         after_save: None,
+        configure_changed: false,
+        pending_saves: Vec::new(),
         redirect_to_pdp: false,
         template_link_rect: std::cell::Cell::new([0.0; 4]),
         trial: false,
@@ -703,6 +705,8 @@ fn inviting_an_empty_or_duplicate_name_asks_nothing() {
         settings_slider: None,
         other_slider: None,
         after_save: None,
+        configure_changed: false,
+        pending_saves: Vec::new(),
         redirect_to_pdp: false,
         template_link_rect: std::cell::Cell::new([0.0; 4]),
         trial: false,
@@ -746,6 +750,170 @@ fn inviting_an_empty_or_duplicate_name_asks_nothing() {
         error.as_deref(),
         Some(crate::lang::get("mco.configure.world.players.invite.duplicate").as_str())
     );
+
+    // `RealmsInviteScreen.onInvite` compares the field whole: " Alex "
+    // is no duplicate of Alex (the invite itself would trim it).
+    if let SubScreen::Invite { name, error, .. } = &mut screen.subscreen {
+        *name = " Alex ".into();
+        *error = None;
+    }
+    screen.invite_clicked();
+    let SubScreen::Invite { error, .. } = &screen.subscreen else {
+        panic!("still the invite screen");
+    };
+    assert_eq!(error.as_deref(), None, "a padded name is no duplicate");
+
+    // Java `equalsIgnoreCase` is Unicode simple case mapping, not ASCII:
+    // `ſ` folds to `s` and the Kelvin sign to `k`, but `ß` is no `ss`.
+    assert!(Screen::equals_ignore_case("\u{017F}am", "SAM"));
+    assert!(Screen::equals_ignore_case("\u{212A}", "k"));
+    assert!(!Screen::equals_ignore_case("ß", "ss"));
+    assert!(Screen::equals_ignore_case("ß", "ß"));
+}
+
+/// `RealmsConfigureWorldScreen.saveSettings`: `StringUtil.isBlank(desc)
+/// ? "" : desc`.
+#[test]
+fn a_blank_description_saves_empty_and_any_other_verbatim() {
+    assert_eq!(Screen::saved_description("   "), "");
+    assert_eq!(Screen::saved_description(""), "");
+    assert_eq!(Screen::saved_description("\t\n"), "");
+    assert_eq!(Screen::saved_description(" hi "), " hi ");
+}
+
+/// `RealmsConfigureWorldScreen.onClose`: a changed state resets the main
+/// list at once (`RealmsMainScreen.resetScreen`); an unchanged one leaves
+/// it (and its selection) standing until the poll.
+#[test]
+fn closing_a_changed_configure_screen_resets_the_list() {
+    let mut screen = listed(vec![server(7, None)]);
+    screen.configure_changed = true;
+    screen.back_to_list();
+    assert!(matches!(screen.subscreen, SubScreen::Main));
+    assert_eq!(screen.selected, None, "resetScreen clears the selection");
+    assert!(
+        matches!(screen.state, FetchState::Unauthenticated),
+        "the reset reads the list again (no client in tests)"
+    );
+    assert!(!screen.configure_changed);
+
+    let mut screen = listed(vec![server(7, None)]);
+    screen.back_to_list();
+    assert_eq!(
+        screen.selected,
+        Some(0),
+        "an unchanged screen keeps the list as it was"
+    );
+    assert!(matches!(screen.state, FetchState::Loaded(_)));
+}
+
+/// A settings save still in flight at close (`saveSettings` is synchronous
+/// in vanilla) is retained: closing does not refresh ahead of it, and the
+/// list reads again when it lands.
+#[test]
+fn a_save_in_flight_at_close_refreshes_the_list_when_it_lands() {
+    let mut screen = listed(vec![server(7, None)]);
+    let job = Arc::new(Mutex::new(None));
+    screen.subscreen = configure_screen(server(7, None), ConfigureTab::Settings);
+    if let SubScreen::Configure { saving, .. } = &mut screen.subscreen {
+        *saving = Some(job.clone());
+    }
+    // The save was started for Play (`save_then`); closing abandons that
+    // action, so it cannot fire on a later, unrelated settings save.
+    screen.after_save = Some(AfterSave::Play(server(7, None)));
+    screen.back_to_list();
+    assert!(
+        screen.after_save.is_none(),
+        "closing drops the abandoned save's queued action"
+    );
+    assert!(matches!(screen.subscreen, SubScreen::Main));
+    assert_eq!(
+        screen.selected,
+        Some(0),
+        "no immediate read races the save still in flight"
+    );
+    assert!(
+        !screen.pending_saves.is_empty(),
+        "the in-flight save is retained across the close"
+    );
+
+    *job.lock().expect("the save job") = Some(Ok(()));
+    let _ = screen.poll();
+    assert!(screen.pending_saves.is_empty(), "the landed save is spent");
+    assert!(
+        matches!(screen.state, FetchState::Unauthenticated),
+        "the landed save reads the list again (no client in tests)"
+    );
+}
+
+/// A finished member job on the players tab (op/deop/uninvite) is no
+/// `stateChanged`: closing keeps the list standing. The worlds tab's
+/// slot switch marks the screen at click time instead.
+#[test]
+fn member_actions_alone_do_not_reset_the_list() {
+    let configure = |member_job| SubScreen::Configure {
+        server: server(7, None),
+        tab: ConfigureTab::Players,
+        subscription: None,
+        subscription_job: None,
+        detail: None,
+        detail_job: None,
+        deleting: None,
+        switching_slot: None,
+        member_job,
+        settings: None,
+        players_scroll: crate::ui::Scroll::default(),
+        tier: None,
+        tier_job: None,
+        regions: None,
+        regions_job: None,
+        saving: None,
+        error: None,
+        job: None,
+    };
+    let done = Arc::new(Mutex::new(Some(Ok(client::Ops { ops: Vec::new() }))));
+
+    let mut screen = listed(vec![server(7, None)]);
+    screen.subscreen = configure(Some(done));
+    screen.poll();
+    assert!(
+        !screen.configure_changed,
+        "op/uninvite never call stateChanged"
+    );
+    screen.back_to_list();
+    assert_eq!(screen.selected, Some(0));
+    assert!(matches!(screen.state, FetchState::Loaded(_)));
+}
+
+/// `templateSelectionCallback` calls `stateChanged()`: a finished
+/// minigame switch marks the screen changed, so closing resets the list
+/// (its name/type are the template's now, not the list copy's).
+#[test]
+fn a_minigame_switch_marks_the_configure_screen_changed() {
+    let mut screen = listed(vec![server(7, None)]);
+    screen.subscreen = SubScreen::TemplateList {
+        server: server(7, None),
+        slot: 1,
+        kind: ResetKind::Reset,
+        creation: None,
+        group: None,
+        templates: Vec::new(),
+        selected: None,
+        scroll: crate::ui::Scroll::default(),
+        job: None,
+        select: Some(RunningTask {
+            job: Arc::new(Mutex::new(Some(Ok(())))),
+            title: Arc::new(Mutex::new(String::new())),
+            abort: Arc::new(AtomicBool::new(false)),
+        }),
+        icons: std::cell::RefCell::new(Vec::new()),
+        error: None,
+    };
+    screen.poll();
+    assert!(screen.configure_changed);
+    assert!(matches!(&screen.subscreen, SubScreen::Configure { .. }));
+    screen.back_to_list();
+    assert_eq!(screen.selected, None, "close resets the list at once");
 }
 
 #[test]
