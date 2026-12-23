@@ -10,10 +10,26 @@ use horizon_theme::glass::{fill, ink, radius};
 const TALL: f32 = 56.;
 
 const MOD_SCAN_BUSY_LABEL: &str = "Reading the mods";
-/// The window width from which Home's head is laid out as the mockup's `xl` (1280 px); under it
-/// Play and the version are narrower and the invite code takes what is left of their row. The
-/// account page and the theme editor also put their two columns side by side from it.
+/// The window width from which Home's head is laid out as the mockup's `xl` (1280 px): Play is
+/// wider from it (where the invite code goes is decided by measured widths, [`invite_slot`]).
+/// The account page and the theme editor also put their two columns side by side from it.
 pub(super) const WIDE: f32 = 1280.;
+/// The space between the action bar's buttons, and between its rows when the invite code wraps.
+const ACTION_GAP: f32 = 10.;
+/// How much wider the folder button grows when its ⋯ shows (36 px and an 8 px margin). The
+/// action bar always keeps this room after the folder, so the ⋯ never moves a neighbour or
+/// wraps the row under the pointer.
+const FOLDER_MORE: f32 = 44.;
+/// The widths [`invite_slot`] and the invite placeholder read, recorded by [`live_room`].
+const ACTIONS_ROOM: &str = "home-actions";
+const ACTION_BUTTONS_ROOM: &str = "home-action-buttons";
+const FRIEND_TEXT_ROOM: &str = "friend-code-text";
+/// The invite code field's widest, before the Join button's room (the mockup's 340 px with
+/// English "Join", whose room is 84 px).
+const FRIEND_TEXT_W: f32 = 340. - 84.;
+/// The field's narrowest beside the buttons, before the Join button's room: the short
+/// placeholder ("Paste an invite code") after the icon. Narrower, it goes under them.
+const FRIEND_MIN_TEXT_W: f32 = 196.;
 /// The window width from which pages put their head and cards side by side (Overview, Mods,
 /// Versions, Settings' About); under it they stack, and Home's tabs drop their icons.
 pub(super) const SIDE_BY_SIDE: f32 = 1200.;
@@ -54,17 +70,6 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let java = self.selected_instance().and_then(|i| i.java.clone());
-        // The invite code stays on the actions' row at every width (unlike the mockup's
-        // `xl:flex-row`, which moves it under them): on the right, 340 wide from 1280 px; under
-        // that it takes what is left, and the puzzle (the Mods tab below does the same) gives
-        // way to it.
-        let wide = self.window_width >= WIDE;
-        let mods = ui::big_icon("home-mods", tr("Mods"), "puzzle", &self.theme)
-            .tooltip(ui::tip(tr("Mods in this instance")))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.home_tab = home_tabs::HomeTab::Mods;
-                cx.notify();
-            }));
         // Instance settings: the sheet down the right side.
         let settings = |this: &mut Self, cx: &mut Context<Self>| {
             let instance = this.selected_instance().cloned()?;
@@ -87,39 +92,46 @@ impl Launcher {
                 })),
             )
         };
-        let actions = if wide {
-            div()
-                .mt(px(32.))
-                .flex()
-                // One line, unlike the mockup's `flex-wrap`: at 1280 px the folder's ⋯ would wrap the
-                // row away from under the pointer, which hides it again.
-                .items_center()
-                .gap(px(10.))
-                .child(self.play_group(tag, prepared || java.is_some(), cx))
-                .children(self.version_chip(cx))
-                .children(Some(mods))
-                .children(self.folder_group(java.is_none(), cx))
-                .children(settings(self, cx))
-                .child(div().flex_1().min_w(px(22.)))
-                .child(self.glass_join_friend(tag, true, cx))
-        } else {
-            div()
-                .mt(px(32.))
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(self.play_group(tag, prepared || java.is_some(), cx))
-                        .children(self.version_chip(cx))
-                        .children(self.folder_group(java.is_none(), cx))
-                        .children(settings(self, cx)),
-                )
-                .child(self.glass_join_friend(tag, false, cx))
+        // Play, the version, instance settings and the folder (no Mods button: the Installed
+        // mods tab right below is open by default). The folder goes last and its row keeps room
+        // for its ⋯, so the row is as wide hovered as not, and the room merges into the space
+        // before the invite code.
+        let folder = self.folder_group(java.is_none(), cx);
+        let reserved = if folder.is_some() { FOLDER_MORE } else { 0. };
+        let buttons = div()
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(ACTION_GAP))
+            .child(self.play_group(tag, prepared || java.is_some(), cx))
+            .children(self.version_chip(cx))
+            .children(settings(self, cx))
+            .children(folder)
+            .child(live_room(&self.rooms, ACTION_BUTTONS_ROOM));
+        // The invite code stays on the buttons' row while it fits there at its narrowest, and
+        // only then goes under them, as wide as the buttons.
+        let pad = friend_code_padding_right(tr("Join"));
+        let slot = {
+            let rooms = self.rooms.borrow();
+            invite_slot(
+                rooms.get(ACTIONS_ROOM).copied(),
+                rooms.get(ACTION_BUTTONS_ROOM).copied(),
+                reserved,
+                (FRIEND_MIN_TEXT_W + pad, FRIEND_TEXT_W + pad),
+                self.window_width >= WIDE,
+            )
         };
+        let actions = match slot {
+            InviteSlot::Beside { .. } => div().flex().items_center().justify_between(),
+            InviteSlot::Below { .. } => div().flex().flex_col().items_start(),
+        }
+        .relative()
+        .mt(px(32.))
+        .gap(px(ACTION_GAP))
+        .child(buttons)
+        .child(self.glass_join_friend(tag, slot, cx))
+        .child(live_room(&self.rooms, ACTIONS_ROOM));
         div()
             .flex()
             .flex_col()
@@ -1251,7 +1263,14 @@ impl Launcher {
                 this.folder_hovered = *hovered;
                 cx.notify();
             }));
-        let mut wrap = div().relative().child(keyboard(group, &t));
+        // As wide with the ⋯ as without (the button and [`FOLDER_MORE`]), so it never moves a
+        // neighbour; the group itself takes only what it shows.
+        let mut wrap = div()
+            .relative()
+            .flex()
+            .flex_none()
+            .w(px(TALL - 2. + FOLDER_MORE))
+            .child(keyboard(group, &t));
         // The menu eases in as it opens and back out as it closes ([`motion::toward`]).
         let menu_in = motion::toward("folder-menu", open, motion::POP);
         if open || menu_in > 0. {
@@ -1353,13 +1372,24 @@ impl Launcher {
         Some(wrap)
     }
 
-    /// The invite code field (`JoinFriend`): 340 wide (`wide`), else what its row leaves, with a
-    /// shorter placeholder; the icon inside on the left, Join inside on the right.
-    fn glass_join_friend(&self, tag: &str, wide: bool, cx: &mut Context<Self>) -> Div {
+    /// The invite code field (`JoinFriend`), sized by `slot`: beside the buttons it takes what
+    /// their row leaves up to the mockup's 340 px, under them it is as wide as they are. The
+    /// placeholder is the full one whenever it fits, else the shorter one. The icon inside on
+    /// the left, Join inside on the right.
+    fn glass_join_friend(&self, tag: &str, slot: InviteSlot, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let focused = self.friend_focused;
         let join_label = tr("Join");
         let pr = friend_code_padding_right(join_label);
+        let short = ui::cut(
+            cx,
+            &self.rooms,
+            FRIEND_TEXT_ROOM,
+            tr("Paste a friend's invite code"),
+            horizon_theme::glass::FONT,
+            14.,
+            FontWeight::NORMAL,
+        );
         let field = div()
             .id("friend-code")
             .track_focus(&self.friend_focus)
@@ -1380,21 +1410,24 @@ impl Launcher {
             .cut_straight()
             .child(
                 div()
+                    .relative()
                     .flex_1()
+                    .min_w_0()
                     .h_full()
                     .flex()
                     .items_center()
                     .overflow_hidden()
+                    .child(live_room(&self.rooms, FRIEND_TEXT_ROOM))
                     .child(line_edit::content(
                         &self.friend_code,
                         &t,
                         focused,
                         false,
                         false,
-                        if wide {
-                            "Paste a friend's invite code"
-                        } else {
+                        if short {
                             "Paste an invite code"
+                        } else {
+                            "Paste a friend's invite code"
                         },
                     )),
             )
@@ -1430,11 +1463,12 @@ impl Launcher {
         } else {
             join.opacity(0.4).cursor_default()
         };
-        let wide_w = 340. + (pr - 84.);
         div()
             .relative()
-            .when(wide, |d| d.flex_none().w(px(wide_w)))
-            .when(!wide, |d| d.w(px(wide_w)).max_w_full())
+            .map(|d| match slot {
+                InviteSlot::Beside { min, max } => d.flex_1().min_w(px(min)).max_w(px(max)),
+                InviteSlot::Below { width } => d.flex_none().w(px(width)).max_w_full(),
+            })
             .h(px(TALL))
             .child(field)
             .child(
@@ -1492,6 +1526,61 @@ pub(super) fn play_notice(message: String, t: &Theme) -> Div {
 fn friend_code_padding_right(join_label: &str) -> f32 {
     let btn_width = 28. + (join_label.chars().count() as f32 * 8.5).max(30.);
     (8. + btn_width + 12.).max(84.)
+}
+
+/// Where Home's invite code field goes on the action bar, and how wide it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum InviteSlot {
+    /// On the buttons' row, at the right: what the row leaves, from `min` up to `max`.
+    Beside { min: f32, max: f32 },
+    /// Under the buttons, `width` wide.
+    Below { width: f32 },
+}
+
+/// Where the invite code field goes. `room`: the action bar's width; `buttons`: its buttons'
+/// row, with `reserved` of it kept for the folder's ⋯ (both as laid out on the last frame, none
+/// before the first); `field`: the field's narrowest and widest. Beside the buttons whenever it
+/// fits there at its narrowest, else under them, as wide as the buttons show (at least its
+/// narrowest, at most the bar). Before the first frame, `wide` (the window is at least
+/// [`WIDE`]) guesses.
+fn invite_slot(
+    room: Option<f32>,
+    buttons: Option<f32>,
+    reserved: f32,
+    (min, max): (f32, f32),
+    wide: bool,
+) -> InviteSlot {
+    match (room, buttons) {
+        (Some(room), Some(buttons)) if buttons + ACTION_GAP + min <= room + 0.5 => {
+            InviteSlot::Beside { min, max }
+        }
+        (Some(room), Some(buttons)) => InviteSlot::Below {
+            width: (buttons - reserved).max(min).min(room),
+        },
+        _ if wide => InviteSlot::Beside { min, max },
+        _ => InviteSlot::Below { width: max },
+    }
+}
+
+/// Fills its (relative) parent and records the parent's laid-out width in `rooms` under `key`,
+/// as [`ui::room`] does, and asks for one more frame when that width changed: what reads it lays
+/// out by it, so a resize settles on the next frame rather than whenever something else redraws.
+fn live_room(rooms: &ui::Rooms, key: &'static str) -> impl IntoElement {
+    let rooms = rooms.clone();
+    gpui::canvas(
+        move |bounds, window, _| {
+            let width = f32::from(bounds.size.width);
+            let before = rooms.borrow_mut().insert(key.into(), width);
+            if before.is_none_or(|before| (before - width).abs() > 0.5) {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// The instance of one edition (`java`) an edition tab goes to: of those the player can select,
@@ -1770,6 +1859,53 @@ mod tests {
         assert_eq!(since(m(20 * 60), 1, "2026-11-02"), "20 hours ago");
         assert_eq!(since(m(30 * 60), 1, "2026-11-02"), "yesterday");
         assert_eq!(since(m(3 * 24 * 60), 3, "2026-10-31"), "Oct 31");
+    }
+
+    #[test]
+    fn the_invite_code_stays_beside_the_buttons_while_it_fits_at_its_narrowest() {
+        let field = (280., 340.);
+        // Room for the buttons, the gap and the narrowest field: one row, under 1280 px too.
+        assert_eq!(
+            invite_slot(Some(810.), Some(520.), FOLDER_MORE, field, false),
+            InviteSlot::Beside {
+                min: 280.,
+                max: 340.
+            }
+        );
+        // A pixel short: it goes under the buttons, as wide as they show (without the ⋯'s room).
+        assert_eq!(
+            invite_slot(Some(809.), Some(520.), FOLDER_MORE, field, true),
+            InviteSlot::Below { width: 476. }
+        );
+    }
+
+    #[test]
+    fn the_wrapped_invite_code_is_never_narrower_than_its_narrowest_nor_wider_than_the_bar() {
+        let field = (280., 340.);
+        assert_eq!(
+            invite_slot(Some(400.), Some(250.), FOLDER_MORE, field, false),
+            InviteSlot::Below { width: 280. }
+        );
+        assert_eq!(
+            invite_slot(Some(260.), Some(250.), 0., field, false),
+            InviteSlot::Below { width: 260. }
+        );
+    }
+
+    #[test]
+    fn before_the_first_frame_the_window_width_guesses_the_invite_codes_place() {
+        let field = (280., 340.);
+        assert_eq!(
+            invite_slot(None, None, FOLDER_MORE, field, true),
+            InviteSlot::Beside {
+                min: 280.,
+                max: 340.
+            }
+        );
+        assert_eq!(
+            invite_slot(Some(900.), None, FOLDER_MORE, field, false),
+            InviteSlot::Below { width: 340. }
+        );
     }
 
     #[test]

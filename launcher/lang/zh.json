@@ -1703,7 +1703,6 @@
   "Mod build log": "模组构建日志",
   "Modrinth did not identify the project for an optional dependency.": "Modrinth 未能识别可选依赖的项目。",
   "Mods compiled against the prebuilt game in {seconds} s": "模组已针对预构建游戏编译，用时 {seconds} 秒",
-  "Mods in this instance": "此实例中的模组",
   "More for this mod": "此模组的更多信息",
   "More for this world": "此世界的更多信息",
   "More icons appear after the game is installed.": "游戏安装后会出现更多图标。",

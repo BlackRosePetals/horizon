@@ -852,7 +852,6 @@
   "Modrinth did not identify the project for an optional dependency.": "Modrinth did not identify the project for an optional dependency.",
   "Mods": "Mods",
   "Mods compiled against the prebuilt game in {seconds} s": "Mods compiled against the prebuilt game in {seconds} s",
-  "Mods in this instance": "Mods in this instance",
   "Mojang could not confirm your account. Sign in again and retry.": "Mojang could not confirm your account. Sign in again and retry.",
   "Mojang's session server is not answering. Try again later.": "Mojang's session server is not answering. Try again later.",
   "Mojang's version list isn't here yet.": "Mojang's version list isn't here yet.",
