@@ -489,11 +489,6 @@ impl Game<'_> {
                 let attack = self.current_attack();
                 self.for_player(target, |g| {
                     g.with_attack(attack, |g| {
-                        // Player.hurtServer's `abilities.invulnerable`, which
-                        // `#bypasses_invulnerability` passes.
-                        if g.spectator() && !g.bypasses_invulnerability(ty) {
-                            return false;
-                        }
                         if let Some(name) = named {
                             g.note_direct_entity(ty, name);
                         }

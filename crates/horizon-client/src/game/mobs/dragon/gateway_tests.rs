@@ -59,3 +59,35 @@ fn a_gateway_waits_for_its_chunks_and_a_removed_one_stays_removed() {
         assert_eq!(game.world.block(pos[0], pos[1] + 2, pos[2]), air);
     });
 }
+
+/// `EnderDragonFight.spawnExitPortal` without a known place: the top block of
+/// MOTION_BLOCKING_NO_LEAVES, which counts a bottom slab.
+#[test]
+#[ignore = "daily"]
+fn a_won_fight_places_and_remembers_its_portal_at_the_heightmaps_top() {
+    super::super::native_entity_refs::tests::with_game(|game| {
+        let world = tempfile::tempdir().unwrap();
+        game.world_root = world.path().to_path_buf();
+        game.options.dedicated = Some(Vec::new());
+        game.dim = Dim::End;
+        for (x, z) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+            game.streaming
+                .insert_remote(&mut game.world, Chunk::empty(x, z));
+        }
+        game.load_fight();
+        assert_eq!(game.exit_portal(), None);
+        for (y, name) in [
+            (60, "minecraft:end_stone"),
+            (80, "minecraft:smooth_stone_slab"),
+            (90, "minecraft:oak_leaves"),
+        ] {
+            let state = game.pack.assets.registry.default_state(name).unwrap();
+            game.world.set(0, y, 0, state).unwrap();
+        }
+        game.dragon_killed();
+        assert_eq!(game.exit_portal(), Some([0, 80, 0]));
+        let portal = game.world.block(1, 80, 0);
+        let name = &game.res.facts().get(portal).name;
+        assert_eq!(&**name, "minecraft:end_portal");
+    });
+}

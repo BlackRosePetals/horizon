@@ -110,7 +110,14 @@ fn dragon_killing_blow_fires_living_death_hooks_in_vanilla_order() {
             game.spawn_dragon_spawned([0.0, 80.0, 0.0], SpawnSite::Plain)
                 .unwrap();
             let dragon_id = game.dragon.as_ref().unwrap().id;
-            game.dragon.as_mut().unwrap().health = 5.0;
+            let d = game.dragon.as_mut().unwrap();
+            d.health = 5.0;
+            // It spawns hovering, a sitting phase that never flies off to die.
+            d.phase = Phase::Holding {
+                path: None,
+                target: None,
+                clockwise: false,
+            };
             game.inventory[game.selected] = Some(ItemStack::new("minecraft:diamond_sword", 1));
             let player_id = game.fight_entity(FightWho::Host);
             assert_eq!(player_id, 77);

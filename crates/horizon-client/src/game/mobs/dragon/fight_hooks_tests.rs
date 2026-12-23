@@ -76,6 +76,9 @@ fn end_fight_hooks_cancel_track_stages_crystals_and_level_reads() {
 
     mod_platform::testing::with_mods(mods, || {
         super::super::native_entity_refs::tests::with_game(|game| {
+            // A world of its own: the fight reads what another test saved.
+            let world = tempfile::tempdir().unwrap();
+            game.world_root = world.path().to_path_buf();
             game.options.dedicated = Some(Vec::new());
             game.dim = Dim::End;
             game.reset_entity_residency();

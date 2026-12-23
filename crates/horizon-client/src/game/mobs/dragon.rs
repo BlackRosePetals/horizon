@@ -2812,17 +2812,16 @@ impl Game<'_> {
         nodes
     }
     /// `getHeightmapPos(MOTION_BLOCKING_NO_LEAVES)`.
-    fn motion_blocking_no_leaves(&self, x: i32, z: i32) -> i32 {
-        (0..256)
+    pub(super) fn motion_blocking_no_leaves(&self, x: i32, z: i32) -> i32 {
+        use horizon_world::{heightmap::HeightmapType, worldgen::terrain::TerrainBlockStates};
+        let properties = &self.pack.assets.properties;
+        (self.world.bottom_y()..self.world.top_y())
             .rev()
             .find(|&y| {
-                let f = self.res.facts().get(self.world.block(x, y, z));
-                (f.full_collision
-                    || f.legacy_solid
-                    || f.fluid != horizon_client::blocks::Fluid::None)
-                    && !f.name.ends_with("_leaves")
+                HeightmapType::MotionBlockingNoLeaves
+                    .is_opaque(properties.heightmap_state(self.world.block(x, y, z)))
             })
-            .map_or(0, |y| y + 1)
+            .map_or(self.world.bottom_y(), |y| y + 1)
     }
     fn podium_top(&self) -> Vec3 {
         Vec3::new(0.5, f64::from(self.motion_blocking_no_leaves(0, 0)), 0.5)
