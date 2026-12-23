@@ -11,6 +11,7 @@ import argparse
 import json
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -115,6 +116,8 @@ def program(unknown=False, packet=True, model=True, clock_file=True):
 def read_wire(path, ops):
     grouped = {op['label']: {A:[],B:[]} for op in ops if op['op']=='cmd'}
     for line in path.read_text().splitlines():
+        # The client acknowledges a sync or snapshot that failed too, and only its trace says so.
+        assert not re.match(r'\S+ step=\S+ error (sync |adv-snapshot |no reply to sync)', line), line
         if ' chat-flat ' not in line:
             continue
         who, rest = line.split(' step=',1)
@@ -155,8 +158,10 @@ def run(label, command, client_command, build, world, ops, packet=True, java_sid
                 client.tell('step '+op['label'])
                 client.tell(f'send-cmd {A} '+op['cmd'])
                 client.sync([A])
-                if op['cmd'].startswith(('advancement ','gamemode ')):
-                    client.sync([B])  # B is told too: file B's copy under this command, not the next one.
+                if model and clock_file and op['cmd'].startswith(('advancement ','gamemode ')):
+                    # B is told too: file B's copy under this command, not the next one. Only `list-syncs` work for B,
+                    # who is no operator.
+                    client.sync([B])
             elif op['op']=='world_clock':
                 client.tell('step witness_clock_'+op['key'])
                 start=len(server.lines);server.console('save-all flush');wait_new(server,start,'Saved the game')
@@ -333,6 +338,7 @@ def main():
     assert not(args.clock_command_diagnostic and not model),'clock diagnostic needs model witness'
     assert not (args.live_save_diagnostic and args.packet_diagnostic),'choose one diagnostic'
     net.PLAYERS=[A,B];net.PROPERTIES['force-gamemode']='false'
+    net.PROPERTIES['command-spam-threshold-seconds']='0'  # B is no operator: its syncs would get it kicked.
     _,build,java,native,client=net.sides('guest-advancement-selector-parity',args.binary.resolve() if args.binary else None)
     world=build/'generate/world'
     if not world.exists():world=generate(java,build)
