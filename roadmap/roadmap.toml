@@ -76,17 +76,20 @@ id = "smooth-frames"
 title = "Steady frames at long render distances"
 status = "now"
 area = "performance"
+ongoing = true
 focus = true
 owner = "ludovic111"
 issue = "#3909"
 plain = """Making Horizon faster than vanilla on every computer, with smooth camera movement even at 32 chunks, \
 by spreading the work better over the processor's cores."""
-dev = """Frame pacing at render distance 32 (#678): long frames come from work competing with the render thread. \
-In review: no main-thread tick stutter at high render distances (#3827), each proto chunk's light view built once \
-(#3815), video memory handed back by the vertex arena (#3466), chunk batches assembled on helper threads (#3036), \
-free structure starts in the generation workers (#1760). Still open: far terrain at 48 to 64 chunks (#718) and CPU-bound fields of block entities (#717). Every \
-change shows before and after numbers from `tools/perf_bench.py` against vanilla 26.3 (docs/benchmark.md)."""
-links = ["#3827", "#3815", "#3466", "#3036", "#1760", "#678", "#718", "#717", "docs/benchmark.md"]
+dev = """The original frame-pacing tracker (#3909) is closed; the goal of steady frames at long render distances remains. \
+Recent merged work: single-player far terrain recovers after a slow server reply (#25771), with follow-up server and tile test maintenance (#25952, #26420). \
+Disk caches use LZ4 and cache missing entries (#25608); baked caches can move between machines (#25699). \
+Neighbours are rebuilt only when the tile border they read changes (#25697), and saved chunks provide far-terrain surfaces directly (#26532). \
+Android has a far-terrain worker cap (#25698). \
+Eligible vanilla mesh-shader frames can draw far terrain (#22229), and the CPU column reducer has a targeted benchmark (#24682). \
+These changes do not establish an end-to-end frame-rate gain; compare the same loaded scene, settings and terrain detail (docs/benchmark.md)."""
+links = ["#3909", "#25771", "#25952", "#26420", "#25608", "#25699", "#25697", "#26532", "#25698", "#22229", "#24682", "docs/benchmark.md"]
 
 [[item]]
 id = "modpack-worldgen"
