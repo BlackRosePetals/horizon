@@ -294,6 +294,7 @@ impl LanHost {
         }
         self.broken.append(&mut r.broken);
         self.commands.append(&mut r.commands);
+        self.deferred_commands.append(&mut r.deferred_commands);
         self.quiet.extend(r.quiet.drain(..));
         self.ender_pearls.append(&mut r.ender_pearls);
     }
@@ -3109,8 +3110,9 @@ impl Game<'_> {
             return;
         };
         host = back;
-        // A command left queued (a region's from its last tick) runs now, before the quiet lines.
-        if !host.commands.is_empty() {
+        // A command left queued (a region's from its last tick) runs now, before the quiet lines;
+        // a held command gets its next try on this tick too, even when nothing else is queued.
+        if !host.commands.is_empty() || !host.deferred_commands.is_empty() {
             self.lan = Some(host);
             horizon_client::spans::time("lan_guest_commands", || self.run_guest_commands());
             host = self

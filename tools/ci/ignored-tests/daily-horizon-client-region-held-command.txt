@@ -1,0 +1,2 @@
+# #27123: a command held on a region's host is kept when that region merges into another.
+horizon-client game::region_landing_tests::a_held_command_runs_after_its_region_merges_into_another lib daily resources
