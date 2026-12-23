@@ -572,16 +572,17 @@ impl super::Game<'_> {
                     u32::MAX,
                 );
                 let icon = match t.hint {
-                    Hint::Move => "movement_keys",
-                    Hint::Look => "mouse",
-                    Hint::FindTree | Hint::PunchTree => "tree",
-                    Hint::OpenInventory => "recipe_book",
-                    Hint::CraftPlanks => "wooden_planks",
-                    Hint::SocialInteractions => "social_interactions",
+                    Hint::Move => "toast/movement_keys",
+                    Hint::Look => "toast/mouse",
+                    Hint::FindTree | Hint::PunchTree => "toast/tree",
+                    Hint::OpenInventory => "toast/recipe_book",
+                    Hint::CraftPlanks => "toast/wooden_planks",
+                    // `PauseScreen.OTHER_PLAYERS_SPRITE`.
+                    Hint::SocialInteractions => "pause_menu/other_players",
                 };
                 batch.sprite_scaled(
                     atlas,
-                    &format!("gui/sprites/toast/{icon}"),
+                    &format!("gui/sprites/{icon}"),
                     x + 6.0,
                     y + 6.0,
                     20.0,

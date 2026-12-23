@@ -78,7 +78,7 @@ pub fn icon(action: RadialAction) -> Icon {
         RadialAction::Screenshot => Icon::Item("minecraft:painting"),
         RadialAction::ToggleGui => Icon::Item("minecraft:glass"),
         RadialAction::SmoothCamera => Icon::Item("minecraft:feather"),
-        RadialAction::SocialInteractions => Icon::Sprite("toast/social_interactions"),
+        RadialAction::SocialInteractions => Icon::Sprite("pause_menu/other_players"),
         RadialAction::Emote => Icon::PlayerFace,
         RadialAction::HotbarPrevious => Icon::Sprite("spectator/scroll_left"),
         RadialAction::HotbarNext => Icon::Sprite("spectator/scroll_right"),
