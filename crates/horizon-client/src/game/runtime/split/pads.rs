@@ -6,7 +6,35 @@ use super::owners::{Effect, Identity, P1, Rules};
 use super::*;
 use crate::game::pad::{PadEvent, PadId};
 use horizon_client::controller_notice::{Notice, NoticeId, Priority};
-use horizon_client::gamepad::{MenuJob, PadState, Seen};
+use horizon_client::{
+    controller_ui::Device,
+    gamepad::{GlyphStyle, MenuJob, PadSettings, PadState, Seen},
+    pad_glyph::Glyphs,
+};
+
+/// The glyphs one routed player's view uses. With no controller, keep the last family so a
+/// disconnected-controller question still names the buttons that player was using.
+fn routed_glyphs(
+    settings: &PadSettings,
+    previous: GlyphStyle,
+    routed: Option<GlyphStyle>,
+) -> (GlyphStyle, Glyphs) {
+    let style = routed.unwrap_or(previous);
+    (style, Glyphs::of(settings, style))
+}
+
+/// Give one player's game its routed controller identity immediately. Each splitscreen view owns
+/// a `Game`, so its UI glyphs must be updated here rather than inferred from another player's.
+fn follow_routed_controller(
+    game: &mut Game<'_>,
+    style: Option<GlyphStyle>,
+    device: Option<Device>,
+) {
+    let (style, glyphs) = routed_glyphs(&game.settings.controller, game.pad.style, style);
+    game.pad.style = style;
+    game.pad.device = device;
+    game.ui.options.pad_glyphs = glyphs;
+}
 
 /// The `turn` index of the guest found at `seat`, if any: `turn(i)` selects guest `i - 1`.
 fn guest_turn(seats: impl IntoIterator<Item = usize>, seat: usize) -> Option<usize> {
@@ -123,15 +151,17 @@ impl Split<'_> {
         self.ask_to_join();
         // Each player's glyphs follow its own controller (its game never reads the pads itself).
         let owner = self.owners.pad_of(P1);
-        if let Some(id) = owner {
-            self.host.pad.style = self.pads.style(id);
-        }
-        self.host.pad.device = owner.and_then(|id| self.pads.device(id));
+        follow_routed_controller(
+            &mut self.host,
+            owner.map(|id| self.pads.style(id)),
+            owner.and_then(|id| self.pads.device(id)),
+        );
         for g in &mut self.guests {
-            if let Some(id) = g.pad {
-                g.game.pad.style = self.pads.style(id);
-            }
-            g.game.pad.device = g.pad.and_then(|id| self.pads.device(id));
+            follow_routed_controller(
+                &mut g.game,
+                g.pad.map(|id| self.pads.style(id)),
+                g.pad.and_then(|id| self.pads.device(id)),
+            );
         }
         // P1 alone keeps its controller's output (rumble, the DualSense's triggers): the router
         // lends it its reader for P1's turn (`lend_output`), so no second reader opens. Only
@@ -336,6 +366,31 @@ mod tests {
             !lends_output(false, true),
             "others play: the router owns every pad"
         );
+    }
+
+    #[test]
+    fn each_players_view_keeps_its_controllers_glyph_family() {
+        let settings = PadSettings::default();
+        let (_, p1) = routed_glyphs(&settings, GlyphStyle::Auto, Some(GlyphStyle::Xbox));
+        let (_, p2) = routed_glyphs(&settings, GlyphStyle::Auto, Some(GlyphStyle::PlayStation));
+
+        assert_eq!(p1.family(), GlyphStyle::Xbox);
+        assert_eq!(p2.family(), GlyphStyle::PlayStation);
+    }
+
+    #[test]
+    fn routed_glyphs_keep_previous_family_without_a_controller() {
+        let settings = PadSettings::default();
+        let (_, glyphs) = routed_glyphs(&settings, GlyphStyle::Nintendo, None);
+        assert_eq!(glyphs.family(), GlyphStyle::Nintendo);
+    }
+
+    #[test]
+    fn explicit_glyph_setting_wins_over_routed_device_family() {
+        let mut settings = PadSettings::default();
+        settings.glyphs = GlyphStyle::PlayStation;
+        let (_, glyphs) = routed_glyphs(&settings, GlyphStyle::Auto, Some(GlyphStyle::Xbox));
+        assert_eq!(glyphs.family(), GlyphStyle::PlayStation);
     }
 
     #[test]

@@ -299,9 +299,9 @@ mod hardware {
             _: &mut Pads,
             _: Option<PadId>,
             _: bool,
-            _: bool,
         ) {
         }
+        pub(in crate::game) fn play_light(&mut self, _: &mut Pads, _: Option<PadId>) {}
         pub(in crate::game) fn report_status(&self, _: &mut Pads, _: Option<PadId>) {}
         pub(in crate::game) fn uuid(&self, _: PadId) -> [u8; 16] {
             [0; 16]
