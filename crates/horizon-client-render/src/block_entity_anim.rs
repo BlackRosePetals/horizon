@@ -844,32 +844,43 @@ pub enum Ticker {
 }
 
 /// The [`Ticker`] of a block state, by block name and property lookup.
+///
+/// Vanilla picks a ticker for the block entity type (`BlockEntity.getTicker`):
+/// chests, trapped chests, copper chests and ender chests run the lid's,
+/// shulker boxes the box's, and so on. A content block answers with its
+/// template's entity type through [`crate::containers::block_entity_type`], so
+/// a content block on a chest, copper chest or shulker box template keeps its
+/// ticker and with it the opener count, `container_open` and hinge sound. The
+/// skull ticker is the block's own (`dragon` and `piglin` heads), not its
+/// entity type's, so it still asks the id.
 pub fn ticker(name: &str, prop: impl Fn(&str) -> Option<String>) -> Option<Ticker> {
-    let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    let unwaxed = name.strip_prefix("waxed_").unwrap_or(name);
-    Some(match unwaxed {
-        "chest"
-        | "trapped_chest"
-        | "ender_chest"
-        | "copper_chest"
-        | "exposed_copper_chest"
-        | "weathered_copper_chest"
-        | "oxidized_copper_chest" => Ticker::Lid,
-        "enchanting_table" => Ticker::Book,
-        "bell" => Ticker::Bell,
-        "conduit" => Ticker::Conduit,
-        "decorated_pot" => Ticker::Pot,
-        "end_gateway" => Ticker::Gateway,
-        "dragon_head" | "dragon_wall_head" | "piglin_head" | "piglin_wall_head" => Ticker::Skull {
-            powered: prop("powered").as_deref() == Some("true"),
-        },
-        n if n.ends_with("shulker_box") => Ticker::Shulker {
+    use crate::containers::block_entity_type;
+    Some(match block_entity_type(name) {
+        Some("minecraft:chest" | "minecraft:trapped_chest" | "minecraft:ender_chest") => {
+            Ticker::Lid
+        }
+        Some("minecraft:enchanting_table") => Ticker::Book,
+        Some("minecraft:bell") => Ticker::Bell,
+        Some("minecraft:conduit") => Ticker::Conduit,
+        Some("minecraft:decorated_pot") => Ticker::Pot,
+        Some("minecraft:end_gateway") => Ticker::Gateway,
+        Some("minecraft:shulker_box") => Ticker::Shulker {
             facing: prop("facing")
                 .as_deref()
                 .and_then(direction_index)
                 .unwrap_or(1),
         },
-        _ => return None,
+        _ => {
+            let bare = name.strip_prefix("minecraft:").unwrap_or(name);
+            match bare {
+                "dragon_head" | "dragon_wall_head" | "piglin_head" | "piglin_wall_head" => {
+                    Ticker::Skull {
+                        powered: prop("powered").as_deref() == Some("true"),
+                    }
+                }
+                _ => return None,
+            }
+        }
     })
 }
 
@@ -1277,6 +1288,85 @@ mod tests {
                 .block_anim_for(pos, AnimKind::Book, 100, 0.25, empty_sherds)
                 .book,
             full.book
+        );
+    }
+
+    /// `ShulkerBoxBlockEntity.tick` is a shulker box's own: the block entity
+    /// type is looked up by the block's full id, so a vanilla box keeps its
+    /// ticker and a chest gets the lid's, not the box's.
+    #[test]
+    fn a_vanilla_shulker_box_keeps_its_ticker() {
+        let facing = |key: &str| (key == "facing").then(|| "up".to_owned());
+        assert_eq!(
+            ticker("minecraft:red_shulker_box", facing),
+            Some(Ticker::Shulker { facing: 1 })
+        );
+        assert_eq!(
+            ticker("minecraft:shulker_box", facing),
+            Some(Ticker::Shulker { facing: 1 })
+        );
+        assert_eq!(
+            ticker("minecraft:waxed_copper_chest", facing),
+            Some(Ticker::Lid)
+        );
+    }
+
+    /// The installed table (`register_block_entity_types`) maps a content block
+    /// to the entity type of its vanilla template. The ticker asks that type,
+    /// so a content chest or copper chest keeps the lid's ticker, and with it
+    /// the opener count, `container_open` and hinge sound; an id that only
+    /// ends like a chest and has no such template stays none.
+    #[test]
+    fn a_content_chest_keeps_the_lids_ticker_by_its_template() {
+        use crate::block_entity_types::{BlockEntityTypes, install};
+        let mut types = BlockEntityTypes::new(
+            Default::default(),
+            vec![
+                "minecraft:chest".to_owned(),
+                "minecraft:shulker_box".to_owned(),
+            ],
+        );
+        for (block, template) in [
+            ("fieldtest:crate_of_stuff", "minecraft:chest"),
+            (
+                "fieldtest:copper_crate",
+                "minecraft:waxed_oxidized_copper_chest",
+            ),
+        ] {
+            types.template(
+                block.to_owned(),
+                template.to_owned(),
+                "minecraft:chest".to_owned(),
+            );
+            types.add_valid(block, "minecraft:chest").unwrap();
+        }
+        install(types).unwrap();
+        let facing = |key: &str| (key == "facing").then(|| "up".to_owned());
+        assert_eq!(
+            crate::containers::default_name_key("fieldtest:crate_of_stuff"),
+            Some("container.chest")
+        );
+        assert_eq!(
+            crate::containers::block_menu_type("fieldtest:copper_crate"),
+            Some("minecraft:generic_9x3")
+        );
+        assert_eq!(
+            ticker("fieldtest:crate_of_stuff", facing),
+            Some(Ticker::Lid)
+        );
+        assert_eq!(ticker("fieldtest:copper_crate", facing), Some(Ticker::Lid));
+        // A content id that only ends like a chest, with no template, is no chest.
+        assert_eq!(ticker("fieldtest:fake_chest", facing), None);
+        assert_eq!(
+            crate::containers::default_name_key("fieldtest:fake_chest"),
+            None
+        );
+        // Vanilla blocks still answer without a table entry of their own.
+        assert_eq!(ticker("minecraft:trapped_chest", facing), Some(Ticker::Lid));
+        assert_eq!(ticker("minecraft:ender_chest", facing), Some(Ticker::Lid));
+        assert_eq!(
+            ticker("minecraft:red_shulker_box", facing),
+            Some(Ticker::Shulker { facing: 1 })
         );
     }
 }

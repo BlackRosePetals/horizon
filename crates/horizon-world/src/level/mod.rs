@@ -1696,6 +1696,12 @@ impl Behaviours {
     pub fn potted_block(&self, plant: BlockId) -> Option<BlockId> {
         self.potted_by_content.get(&plant).copied()
     }
+    /// Java's `state.getBlock() instanceof ChestBlock`: the class, never the
+    /// name, so a content block of a chest's template answers true and a block
+    /// whose id only ends in a chest's name does not.
+    pub fn is_chest_block(&self, state: BlockStateId) -> bool {
+        self.data(state).is(classes::Class::Chest)
+    }
     pub fn tag(&self, name: &str) -> Option<&data::BlockSet> {
         self.all_tags.get(name).map(|s| &**s)
     }

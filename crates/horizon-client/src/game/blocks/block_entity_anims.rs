@@ -171,9 +171,15 @@ impl Game<'_> {
         self.lan_block_event(pos, 1, count);
         // TrappedChestBlockEntity.signalOpenCount: its signal is the count
         // (`TrappedChestBlock.getSignal`), so the blocks around it and
-        // below it hear of a change.
+        // below it hear of a change. `TrappedChestBlock` is the class, which a
+        // content block of its template inherits.
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        if before != count && self.res.facts().get(state).name.as_ref() == "minecraft:trapped_chest"
+        if before != count
+            && self
+                .res
+                .behaviours()
+                .data(state)
+                .is(horizon_world::level::classes::Class::TrappedChest)
         {
             let p = BlockPos::new(pos[0], pos[1], pos[2]);
             self.with_level(|b, level, ticks| {
@@ -1454,5 +1460,155 @@ mod gateway_age_tests {
             game.world.modified.contains(&(0, 0)),
             "the aged gateway left the chunk unmarked"
         );
+    }
+}
+
+#[cfg(test)]
+mod content_chest_tests {
+    //! A content block on a chest or copper chest template: the installed
+    //! block-entity table maps it to its template's entity type, so the stock
+    //! container answers (title, menu, slots, chest pairing) and the lid ticker
+    //! still drive the opener count, `container_open` and the hinge sound.
+    use crate::game::native_entity_refs::tests::{run_fresh_cases, with_game_at};
+    use horizon_client::{
+        block_entity_anim::Ticker,
+        chunk::Chunk,
+        containers::{
+            BlockEntity, block_entity_type, block_menu_type, default_name_key, is_chest_block,
+            is_shulker_block, stock_container,
+        },
+    };
+    use mod_api::*;
+    use std::sync::Arc;
+
+    const TEST: &str = "game::block_entity_anims::content_chest_tests::a_content_chest_gets_the_lids_ticker_opener_edge_and_hinge_sound";
+    const FLAG: &str = "HORIZON_CONTENT_CHEST_CHILD";
+    const CRATE: &str = "content_chest_test:crate";
+    const COPPER: &str = "content_chest_test:copper_crate";
+
+    /// No block entity type of its own: both blocks are their template's.
+    struct ContentChest;
+
+    #[mod_api::__subscriptions]
+    impl Hooks for ContentChest {
+        fn register(&self, _: &mut dyn Registrar, _: &RegistrationContext) {}
+        fn blocks(&self, _: &RegistrationContext, event: &mut BlocksEvent<'_>) {
+            event
+                .blocks
+                .push(mod_api::Block::new(CRATE, "minecraft:chest"));
+            event.blocks.push(mod_api::Block::new(
+                COPPER,
+                "minecraft:waxed_oxidized_copper_chest",
+            ));
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_content_chest_gets_the_lids_ticker_opener_edge_and_hinge_sound() {
+        if run_fresh_cases(TEST, FLAG, &["game"]) {
+            return;
+        }
+        let mods: Mods = vec![ModEntry::new("content_chest_test", Box::new(ContentChest))].into();
+        mod_platform::__private::install(mods.clone());
+        crate::game::api_values::install_parts(&mods).unwrap();
+        let base = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES").expect("set HORIZON_TEST_RESOURCES"),
+        );
+        let root = crate::game::mods::content_root(&base, &Default::default())
+            .unwrap()
+            .prepared()
+            .to_path_buf();
+        // `register_block_entity_types` gives each content block its template's
+        // entity type, and the stock container reads the same template.
+        assert_eq!(block_entity_type(CRATE), Some("minecraft:chest"));
+        assert_eq!(block_entity_type(COPPER), Some("minecraft:chest"));
+        assert_eq!(
+            horizon_client::block_entity_types::factory_block(CRATE),
+            "minecraft:chest"
+        );
+        assert_eq!(
+            horizon_client::block_entity_types::factory_block(COPPER),
+            "minecraft:waxed_oxidized_copper_chest"
+        );
+        for block in [CRATE, COPPER] {
+            assert_eq!(default_name_key(block), Some("container.chest"), "{block}");
+            assert_eq!(
+                block_menu_type(block),
+                Some("minecraft:generic_9x3"),
+                "{block}"
+            );
+            assert_eq!(stock_container(block).and_then(|c| c.slots), Some(27));
+            assert!(is_chest_block(block), "{block}");
+            assert!(!is_shulker_block(block), "{block}");
+            assert!(matches!(
+                BlockEntity::for_block(block),
+                Some(BlockEntity::Chest(items)) if items.len() == 27
+            ));
+        }
+        with_game_at(root, |game| {
+            game.options.dedicated = Some(Vec::new());
+            game.world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let level = game.level("minecraft:overworld").unwrap();
+            let registry = game.pack.assets.registry;
+            let crate_state = registry.default_state(CRATE).unwrap();
+            let copper_state = registry.default_state(COPPER).unwrap();
+            for (pos, state) in [([1, 64, 1], crate_state), ([2, 64, 1], copper_state)] {
+                assert!(
+                    game.level_set_block(level, pos, state, BlockUpdateFlags::NONE)
+                        .unwrap()
+                );
+                assert_eq!(
+                    game.be_anims.ticker(state.0),
+                    Some(Ticker::Lid),
+                    "the content block keeps the lid ticker"
+                );
+            }
+            // The opener edge and the block event 1 go through the lid ticker.
+            let chest = (1, 64, 1);
+            assert!(game.container_openers_changed(chest, true));
+            assert_eq!(game.lid_openers.get(&chest), Some(&1));
+            assert_eq!(
+                game.be_anims
+                    .chests
+                    .get(&[chest.0, chest.1, chest.2])
+                    .map(|lid| lid.should_be_open),
+                Some(true)
+            );
+            assert!(
+                !game.container_openers_changed(chest, true),
+                "a second opener does not cross zero"
+            );
+            assert_eq!(game.lid_openers.get(&chest), Some(&2));
+            assert!(!game.container_openers_changed(chest, false));
+            assert!(game.container_openers_changed(chest, false));
+            assert_eq!(game.lid_openers.get(&chest), None);
+            assert_eq!(
+                game.be_anims
+                    .chests
+                    .get(&[chest.0, chest.1, chest.2])
+                    .map(|lid| lid.should_be_open),
+                Some(false)
+            );
+            // The chest and the copper chest play their template's hinge sound.
+            game.audio.capture = Some(Vec::new());
+            game.container_edge_sound(chest, true);
+            game.container_edge_sound((2, 64, 1), true);
+            let captured = game.audio.capture.take().unwrap();
+            assert!(
+                captured
+                    .iter()
+                    .any(|c| c.event == "minecraft:block.chest.open"),
+                "{captured:?}"
+            );
+            assert!(
+                captured
+                    .iter()
+                    .any(|c| c.event == "minecraft:block.copper_chest_oxidized.open"),
+                "{captured:?}"
+            );
+        });
     }
 }

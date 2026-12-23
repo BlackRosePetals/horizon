@@ -222,6 +222,76 @@ pub fn recipe_used_key(id: &str) -> String {
 /// A hopper's slots: the only plain container with five.
 pub const HOPPER_SLOTS: usize = 5;
 
+/// The vanilla `BlockEntityType` identity of the block entity `block` holds
+/// (`BlockEntityType.validBlocks`): what chunk encoding, saving, spilling,
+/// suffocation and the client tickers ask. A content block answers with its
+/// template's (`factory_block`), so a mod's chest is a `minecraft:chest`
+/// whatever its id, and a name that only ends in a vanilla suffix is not.
+pub fn block_entity_type(block: &str) -> Option<&'static str> {
+    if crate::block_entity_types::factory_valid(block) == Some(false) {
+        return None;
+    }
+    let n = crate::block_entity_types::factory_block(block).strip_prefix("minecraft:")?;
+    Some(match n {
+        "chest" => "minecraft:chest",
+        "trapped_chest" => "minecraft:trapped_chest",
+        "ender_chest" => "minecraft:ender_chest",
+        "barrel" => "minecraft:barrel",
+        "furnace" => "minecraft:furnace",
+        "blast_furnace" => "minecraft:blast_furnace",
+        "smoker" => "minecraft:smoker",
+        "hopper" => "minecraft:hopper",
+        "dispenser" => "minecraft:dispenser",
+        "dropper" => "minecraft:dropper",
+        "brewing_stand" => "minecraft:brewing_stand",
+        "beacon" => "minecraft:beacon",
+        "bell" => "minecraft:bell",
+        "campfire" | "soul_campfire" => "minecraft:campfire",
+        "enchanting_table" => "minecraft:enchanting_table",
+        "jukebox" => "minecraft:jukebox",
+        "lectern" => "minecraft:lectern",
+        "spawner" => "minecraft:mob_spawner",
+        "comparator" => "minecraft:comparator",
+        "daylight_detector" => "minecraft:daylight_detector",
+        "conduit" => "minecraft:conduit",
+        "decorated_pot" => "minecraft:decorated_pot",
+        "moving_piston" => "minecraft:piston",
+        "structure_block" => "minecraft:structure_block",
+        "jigsaw" => "minecraft:jigsaw",
+        "command_block" | "chain_command_block" | "repeating_command_block" => {
+            "minecraft:command_block"
+        }
+        "end_portal" => "minecraft:end_portal",
+        "end_gateway" => "minecraft:end_gateway",
+        "sculk_sensor" => "minecraft:sculk_sensor",
+        "calibrated_sculk_sensor" => "minecraft:calibrated_sculk_sensor",
+        "sculk_catalyst" => "minecraft:sculk_catalyst",
+        "sculk_shrieker" => "minecraft:sculk_shrieker",
+        "crafter" => "minecraft:crafter",
+        "potent_sulfur" => "minecraft:potent_sulfur",
+        "chiseled_bookshelf" => "minecraft:chiseled_bookshelf",
+        "trial_spawner" => "minecraft:trial_spawner",
+        "vault" => "minecraft:vault",
+        "beehive" | "bee_nest" => "minecraft:beehive",
+        "suspicious_sand" | "suspicious_gravel" => "minecraft:brushable_block",
+        "creaking_heart" => "minecraft:creaking_heart",
+        "test_block" => "minecraft:test_block",
+        "test_instance_block" => "minecraft:test_instance_block",
+        // `BlockEntityTypes.CHEST` takes the exact vanilla copper chest family.
+        n if StockContainer::is_copper_chest_path(n) => "minecraft:chest",
+        n if n.ends_with("shulker_box") => "minecraft:shulker_box",
+        n if n.ends_with("_wall_hanging_sign") || n.ends_with("_hanging_sign") => {
+            "minecraft:hanging_sign"
+        }
+        n if n.ends_with("_sign") => "minecraft:sign",
+        n if n.ends_with("_banner") => "minecraft:banner",
+        n if n.ends_with("_head") || n.ends_with("_skull") => "minecraft:skull",
+        n if n.ends_with("_shelf") => "minecraft:shelf",
+        n if n.ends_with("copper_golem_statue") => "minecraft:copper_golem_statue",
+        _ => return None,
+    })
+}
+
 /// The stock container behaviour a vanilla container template gives a block:
 /// its default title key, the menu type it opens, its item slot count, and
 /// whether it joins double chests (`ChestBlock.combine`) or is a shulker box.
@@ -301,7 +371,6 @@ impl StockContainer {
     /// behaviour, whatever the block's own name ends with.
     pub fn for_block(block: &str, template: Option<&str>) -> Option<Self> {
         let path = template.unwrap_or(block).strip_prefix("minecraft:")?;
-        let unwaxed = path.strip_prefix("waxed_").unwrap_or(path);
         Some(match path {
             "chest" | "trapped_chest" => Self::CHEST,
             "barrel" => Self::BARREL,
@@ -316,19 +385,22 @@ impl StockContainer {
             "crafter" => Self::titled("container.crafter"),
             // The exact vanilla copper chest family (four weathering states,
             // waxed or not), not anything ending in `copper_chest`.
-            _ if matches!(
-                unwaxed,
-                "copper_chest"
-                    | "exposed_copper_chest"
-                    | "weathered_copper_chest"
-                    | "oxidized_copper_chest"
-            ) =>
-            {
-                Self::CHEST
-            }
+            _ if Self::is_copper_chest_path(path) => Self::CHEST,
             _ if Self::is_shulker_path(path) => Self::SHULKER_BOX,
             _ => return None,
         })
+    }
+
+    /// A vanilla copper chest path: four weathering states, waxed or not.
+    fn is_copper_chest_path(path: &str) -> bool {
+        let unwaxed = path.strip_prefix("waxed_").unwrap_or(path);
+        matches!(
+            unwaxed,
+            "copper_chest"
+                | "exposed_copper_chest"
+                | "weathered_copper_chest"
+                | "oxidized_copper_chest"
+        )
     }
 
     /// A vanilla shulker box path: the plain box, or one of the sixteen

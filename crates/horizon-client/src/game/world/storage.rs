@@ -8,6 +8,7 @@ use horizon_client::{
     text::Text,
 };
 use horizon_core::random::RandomSource;
+use horizon_world::{level::Behaviours, registry::BlockStateId};
 
 pub(super) fn is_shulker_box(name: &str) -> bool {
     is_shulker_block(name)
@@ -267,17 +268,21 @@ impl Game<'_> {
     /// `EnderChestBlock.useWithoutItem`: a blocked chest, or a double chest
     /// with either half blocked, opens no menu.
     pub(super) fn chest_menu_blocked(&self, key: (i32, i32, i32), name: &str) -> bool {
-        match name {
-            n if is_chest_block(n) => {
-                self.chest_blocked_at(key)
-                    || self
-                        .chest_partner(key)
-                        .is_some_and(|(other, _)| self.chest_blocked_at(other))
-            }
-            // The ender chest only looks at the block above (no cat check).
-            "minecraft:ender_chest" => self.conductor_above(key),
-            _ => false,
+        if self
+            .res
+            .behaviours()
+            .is_chest_block(self.world.block(key.0, key.1, key.2))
+        {
+            return self.chest_blocked_at(key)
+                || self
+                    .chest_partner(key)
+                    .is_some_and(|(other, _)| self.chest_blocked_at(other));
         }
+        // The ender chest only looks at the block above (no cat check).
+        if name == "minecraft:ender_chest" {
+            return self.conductor_above(key);
+        }
+        false
     }
     /// Closing it copies the items back and keeps the block entity, as vanilla's
     /// `EnderChestBlockEntity` persists across open/close (`close_ender_chest`
@@ -347,12 +352,16 @@ fn facing_step(facing: &str) -> (i32, i32) {
 }
 
 /// `ChestBlock.getConnectedBlockPos` for a chest whose `type` is not single:
-/// where its other half belongs, whatever stands there now.
+/// where its other half belongs, whatever stands there now. `state` is the
+/// block there now and `id` its state, which `behaviours` answers for: vanilla
+/// asks the block's class, never its name.
 pub(super) fn chest_connected_pos(
+    behaviours: &Behaviours,
     state: &horizon_world::chunk::BlockState,
+    id: BlockStateId,
     pos: [i32; 3],
 ) -> Option<[i32; 3]> {
-    if !is_chest_block(&state.name) {
+    if !behaviours.is_chest_block(id) {
         return None;
     }
     let (dx, dz) = chest_half(state)?.connected_step()?;
@@ -367,8 +376,9 @@ impl Game<'_> {
         key: (i32, i32, i32),
     ) -> Option<((i32, i32, i32), bool)> {
         let registry = self.pack.assets.registry;
-        let state = registry.state(self.world.block(key.0, key.1, key.2))?;
-        if !is_chest_block(&state.name) {
+        let id = self.world.block(key.0, key.1, key.2);
+        let state = registry.state(id)?;
+        if !self.res.behaviours().is_chest_block(id) {
             return None;
         }
         let own = chest_half(state)?;
@@ -420,13 +430,15 @@ impl Game<'_> {
     /// `ContainerOpenersCounter.onOpen` / `onClose`: resolve the hinge
     /// from the current block while it is still the one that changed.
     pub(super) fn container_edge_sound(&mut self, key: (i32, i32, i32), open: bool) {
-        let name = self
-            .res
-            .facts()
-            .get(self.world.block(key.0, key.1, key.2))
-            .name
-            .clone();
-        if let Some(sound) = horizon_gameplay::storage::edge_sound(&name, open) {
+        use horizon_world::level::classes::Class;
+        let id = self.world.block(key.0, key.1, key.2);
+        let name = self.res.facts().get(id).name.clone();
+        let data = self.res.behaviours().data(id);
+        let is_ender_chest = data.is(Class::EnderChest);
+        let is_chest = data.is(Class::Chest);
+        if let Some(sound) =
+            horizon_gameplay::storage::edge_sound(&name, is_ender_chest, is_chest, open)
+        {
             self.container_sound(sound, key, &name);
         }
     }
@@ -651,7 +663,14 @@ impl Game<'_> {
         }
         let generic = match self.container_block().as_deref() {
             Some("minecraft:barrel" | "minecraft:ender_chest") => true,
-            Some(n) if is_chest_block(n) => true,
+            _ if self.container.is_some_and(|k| {
+                self.res
+                    .behaviours()
+                    .is_chest_block(self.world.block(k.0, k.1, k.2))
+            }) =>
+            {
+                true
+            }
             _ => self.open_cart_kind() == Some(super::minecarts::CartKind::Chest),
         };
         generic.then(|| self.open_container_size() / 9)
@@ -988,8 +1007,36 @@ mod tests {
         assert_eq!(half("right", "east").connected_step(), Some((0, -1)));
         assert_eq!(half("single", "east").connected_step(), None);
     }
+    /// `BlockState.getMenuProvider`: a copper chest (a `ChestBlock`) opens for a
+    /// spectator, an ender chest's `EnderChestBlock` does not, and a block of
+    /// another class whose id ends in `chest` does not either.
     #[test]
-    fn copper_chests_join_like_chests() {
+    #[ignore = "daily"]
+    fn a_spectators_containers_are_named_by_their_vanilla_template() {
+        for (block, opens) in [
+            ("minecraft:chest", true),
+            ("minecraft:trapped_chest", true),
+            ("minecraft:copper_chest", true),
+            ("minecraft:waxed_exposed_copper_chest", true),
+            ("minecraft:barrel", true),
+            ("minecraft:hopper", true),
+            ("minecraft:furnace", true),
+            ("minecraft:blast_furnace", true),
+            ("minecraft:smoker", true),
+            ("minecraft:dispenser", true),
+            ("minecraft:dropper", true),
+            ("minecraft:brewing_stand", true),
+            ("minecraft:crafter", true),
+            ("minecraft:shulker_box", true),
+            ("minecraft:ender_chest", false),
+            ("minecraft:crafting_table", false),
+        ] {
+            assert_eq!(default_name_key(block).is_some(), opens, "{block}");
+        }
+    }
+
+    #[test]
+    fn chest_halves_join_only_with_the_same_block() {
         let half = |block, kind| ChestHalf {
             block,
             kind,
@@ -1001,13 +1048,14 @@ mod tests {
             "minecraft:copper_chest",
             "minecraft:waxed_weathered_copper_chest",
         ] {
-            assert!(is_chest_block(block));
             assert!(half(block, "left").pairs_with(&half(block, "right")));
         }
         // ChestBlock.combine needs the same block on both halves.
         let copper = half("minecraft:copper_chest", "left");
         assert!(!copper.pairs_with(&half("minecraft:exposed_copper_chest", "right")));
-        assert!(!is_chest_block("minecraft:ender_chest"));
+        // A single half never joins.
+        let single = half("minecraft:chest", "single");
+        assert!(!single.pairs_with(&half("minecraft:chest", "left")));
     }
     #[test]
     fn shulker_boxes_are_recognised_by_name() {

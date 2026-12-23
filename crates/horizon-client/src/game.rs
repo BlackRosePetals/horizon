@@ -7304,9 +7304,17 @@ impl Game<'_> {
         old: BlockStateId,
         particle: &str,
     ) {
-        let old = self.pack.assets.registry.state(old).cloned();
+        let id = old;
+        let old = self.pack.assets.registry.state(id).cloned();
         let Some(old) = old else { return };
-        if !old.name.ends_with("copper_chest") {
+        // `BlockTransformer.transformBlock`'s `COPPER_CHEST` extra only reaches
+        // a `CopperChestBlock`; ask the class, not an id ending in `copper_chest`.
+        if !self
+            .res
+            .behaviours()
+            .data(id)
+            .is(horizon_world::level::classes::Class::CopperChest)
+        {
             return;
         }
         let kind = old
@@ -7538,7 +7546,9 @@ impl Game<'_> {
             let registry = self.pack.assets.registry;
             let old = registry.state(clicked);
             if let Some(state) = self.honeycomb_waxed(clicked) {
-                let other = old.and_then(|old| storage::chest_connected_pos(old, hit.pos));
+                let other = old.and_then(|old| {
+                    storage::chest_connected_pos(self.res.behaviours(), old, clicked, hit.pos)
+                });
                 // HoneycombItem.useOn: ITEM_USED_ON_BLOCK before the swap.
                 self.trigger_block("minecraft:item_used_on_block", hit.pos, stack);
                 self.level_set(hit.pos, state)?;

@@ -1,0 +1,3 @@
+# A content block on a chest template keeps its stock container and lid ticker through the installed block-entity table, in a child process: prepared resources.
+# PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::block_entity_anims::content_chest_tests::a_content_chest_gets_the_lids_ticker_opener_edge_and_hinge_sound lib daily child-process
