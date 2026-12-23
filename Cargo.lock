@@ -2642,7 +2642,6 @@ dependencies = [
  "horizon-command",
  "horizon-controllers",
  "horizon-core",
- "horizon-engine-slots",
  "horizon-guest-stack",
  "horizon-hdr",
  "horizon-hooks",
