@@ -1605,7 +1605,7 @@ impl Game<'_> {
         // Also refresh the entity-ticking gate for every mob before snapshotting.
         let mut climbing = std::mem::take(&mut self.creatures.climb_buf);
         climbing.clear();
-        {
+        if !self.mobs.is_empty() {
             let w = self.mob_world_base(&[]);
             let levels = self.tickets.levels();
             let near = |x: i32, z: i32| {
