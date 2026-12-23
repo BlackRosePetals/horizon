@@ -417,6 +417,10 @@ fn selectors_that_pick_a_few_or_filter_find_entities_and_players_in_every_region
         game.console_run_line("scoreboard players set Bravo pts 3");
         game.console_run_line("team add blue");
         game.console_run_line("team join blue Bravo");
+        // They reach Bravo's region at its next ticks; Alpha gives once, by what it knows then.
+        until(&mut game, "Bravo's tag, score and team in their region", 60, |g| {
+            console_count(g, "@a[tag=picked,scores={pts=3},team=blue]") == Some(1)
+        });
         alpha.command("give @p[tag=picked] minecraft:diamond 1");
         alpha.command("give @r[scores={pts=3}] minecraft:emerald 1");
         alpha.command("give @a[team=blue,limit=1] minecraft:gold_ingot 1");
