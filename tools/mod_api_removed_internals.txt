@@ -774,3 +774,6 @@ horizon_client::game::native_hooks::OpenNativeScreen::player_equipment  kind=fie
 # A spawner's display mob is loaded from the whole next spawn data (`spawner_display_data`), not its id.
 horizon_client::game::spawner::Game<'_>::spawner_display_kind  kind=method  #27072
 horizon_client::game::regions::Game<'_>::answer_region_claims  kind=method  #27009
+
+# Every world open hands its data preload over (`finish_open_world_with_sync`); this one is left for tests.
+horizon_client::game::Game<'_>::finish_open_world  kind=method  #25257

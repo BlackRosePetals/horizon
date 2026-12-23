@@ -2781,7 +2781,8 @@ impl Game<'_> {
         }
         // The registries the server sends are read on a helper thread while the world prepares, as
         // single player's server thread does (`integrated::serve`): they need only the item data.
-        // `adopt` keeps them only for a world without data packs of its own.
+        // The world's open adopts them, only without data packs of its own, before its mod hooks
+        // can ask for them.
         let sync = super::lan::sync::preload_sync_data(&self.res.core.item_data);
         let startup_control = self.control.take().map(StartupControl::start).transpose()?;
         let mut request = WorldRequest::new(
@@ -2808,7 +2809,9 @@ impl Game<'_> {
         let provenance = startup::time("server.provenance", || load_provenance(&world_dir))?;
         prepared.save.set_provenance(provenance.is_some());
         drop(hooks_step);
-        startup::time("server.open_world", || self.finish_open_world(prepared))?;
+        startup::time("server.open_world", || {
+            self.finish_open_world_with_sync(prepared, sync)
+        })?;
         // Main.main's `access.saveDataTag`: the packs loaded, so their selection is the world's.
         if let Some(safe_mode) = safe_mode {
             safe_mode.keep(self);
@@ -3007,9 +3010,6 @@ impl Game<'_> {
             force_game_mode: props.force_game_mode,
         };
         drop(net_step);
-        if let Some(sync) = sync {
-            startup::time("server.sync_adopt", || sync.adopt(&self.pack_files()));
-        }
         let host_step = startup::step("server.lan_host");
         if let Err(e) = self.lan_host(settings, net, config) {
             log("WARN", "**** FAILED TO BIND TO PORT!");
