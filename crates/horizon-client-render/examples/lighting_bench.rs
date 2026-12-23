@@ -231,6 +231,8 @@ fn build_world(seed: u64, radius: i32) -> World {
             });
             let mut lit = (**chunk).clone();
             apply_lighting(&mut lit, light_chunk(&region, &tables, true));
+            // `relight` skips chunks that aren't lit.
+            lit.lit = true;
             ((cx, cz), Arc::new(lit))
         })
         .collect();
