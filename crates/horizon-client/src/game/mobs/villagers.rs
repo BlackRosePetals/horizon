@@ -821,3 +821,44 @@ mod birth_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod pickup_reach_tests {
+    use horizon_client::items::ItemStack;
+
+    /// #20559, measured in vanilla: a villager takes bread whose centre is 1.35 blocks away,
+    /// as the boxes overlap. Without an overlap it doesn't: `AABB.intersects` is strict, and the
+    /// reach has no height, so an item under its feet or over its head is out.
+    #[test]
+    #[ignore = "daily"]
+    fn a_villager_picks_up_what_its_grown_box_overlaps() {
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            crate::game::native_entity_refs::tests::with_game(|game| {
+                game.build_registries();
+                game.set_allow_commands(true);
+                game.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+                );
+                assert!(game.run_command("summon villager 5.5 100 5.5 {CanPickUpLoot:1b}"));
+                let id = game.mobs[0].id;
+                game.creatures.ticked.insert(id);
+                for (offset, taken) in [
+                    ([1.35, 0.0, 0.0], true),
+                    ([0.0, 0.0, -1.42], true),
+                    ([1.43, 0.0, 0.0], false),
+                    ([1.0, 1.9, 0.0], true),
+                    ([1.0, 2.0, 0.0], false),
+                    ([1.0, -0.2, 0.0], true),
+                    ([1.0, -0.3, 0.0], false),
+                ] {
+                    game.dropped.clear();
+                    let at = [5.5 + offset[0], 100.0 + offset[1], 5.5 + offset[2]];
+                    game.spawn_item(ItemStack::new("minecraft:bread", 1), at, [0.0; 3], 0);
+                    game.villager_pickups();
+                    assert_eq!(game.dropped.is_empty(), taken, "bread at {offset:?}");
+                }
+            })
+        });
+    }
+}

@@ -390,15 +390,12 @@ pub fn villager_pickups<L: VillagerLevel + ?Sized>(l: &mut L) {
         if m.species() != Species::Villager || !m.alive() || !p.ticked.contains(&m.id) {
             continue;
         }
-        let (id, pos, half) = (m.id, m.position, f64::from(m.width()) / 2.0 + 1.0);
-        let top = f64::from(m.height());
+        // `Mob.aiStep`: the item's box against the villager's grown by
+        // `ITEM_PICKUP_REACH`, so the item's own width counts too (#20559).
+        let (id, reach) = (m.id, m.bounds().inflate(Vec3::new(1.0, 0.0, 1.0)));
         if !l.entity_grief(id, griefing) {
             continue;
         }
-        let reach = horizon_core::geometry::Aabb::new(
-            Vec3::new(pos.x - half, pos.y - 0.25, pos.z - half),
-            Vec3::new(pos.x + half, pos.y + top, pos.z + half),
-        );
         let mut scan = {
             let p = l.parts();
             p.item_areas.scan(p.dropped, p.next_entity, reach)
@@ -414,11 +411,7 @@ pub fn villager_pickups<L: VillagerLevel + ?Sized>(l: &mut L) {
             let Some(e) = l.dropped().get(j) else {
                 break;
             };
-            let near = (e.position.x - pos.x).abs() <= half
-                && (e.position.z - pos.z).abs() <= half
-                && e.position.y >= pos.y - 0.25
-                && e.position.y <= pos.y + top;
-            if !near || e.pickup_delay > 0 {
+            if !reach.intersects(e.bounds()) || e.pickup_delay > 0 {
                 j += 1;
                 continue;
             }
