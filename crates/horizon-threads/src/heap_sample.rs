@@ -18,6 +18,8 @@ const SATURATED: u8 = u8::MAX;
 const TIME_EVERY: u64 = 16;
 
 static ON: AtomicBool = AtomicBool::new(false);
+/// Set by [`stop_freeing`].
+static KEEP: AtomicBool = AtomicBool::new(false);
 static OWNED: AtomicBool = AtomicBool::new(false);
 static INTERVAL: AtomicUsize = AtomicUsize::new(0);
 static SESSION: AtomicU32 = AtomicU32::new(0);
@@ -46,6 +48,16 @@ pub fn ignore_this_thread() {
 
 /// mimalloc, sampling allocations while a [`Session`] runs.
 pub struct SamplingAllocator;
+
+/// The process is about to exit: from now on [`SamplingAllocator`]'s `dealloc` does nothing,
+/// for good. A `realloc` that moves its block still frees the old one.
+///
+/// Destructors still run, so every thread they join, write they wait for and file they close
+/// happens as before. Only the memory stays mapped until the process is gone, which takes the
+/// kernel far less time than freeing gigabytes block by block and returning each page.
+pub fn stop_freeing() {
+    KEEP.store(true, Relaxed);
+}
 
 #[inline(always)]
 fn bucket(ptr: usize) -> &'static AtomicU8 {
@@ -96,6 +108,9 @@ unsafe impl GlobalAlloc for SamplingAllocator {
     #[inline]
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         on_free(block);
+        if KEEP.load(Relaxed) {
+            return;
+        }
         // SAFETY: the caller's contract.
         unsafe { mimalloc::MiMalloc.dealloc(block, layout) }
     }
