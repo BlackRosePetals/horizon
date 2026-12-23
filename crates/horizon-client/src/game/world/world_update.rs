@@ -414,6 +414,10 @@ impl Game<'_> {
         self.streaming
             .extra
             .extend(waiting.into_iter().map(|chunk| (chunk, 0)));
+        // A region's: kept, not taken, as the server's game asks for them between this region's ticks.
+        self.streaming
+            .extra
+            .extend(self.regions.join_load.iter().map(|&chunk| (chunk, 0)));
         self.streaming.hold_unknown_tickets();
         self.streaming.upload_backlog = self.pending_uploads.len();
         let result = self.commit_chunk_streaming();

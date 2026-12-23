@@ -313,6 +313,7 @@ impl LanHost {
         }
         self.broken.append(&mut r.broken);
         self.commands.append(&mut r.commands);
+        self.deferred_commands.append(&mut r.deferred_commands);
         self.quiet.extend(r.quiet.drain(..));
         self.ender_pearls.append(&mut r.ender_pearls);
     }
@@ -3758,10 +3759,11 @@ impl Game<'_> {
                 .filter(|g| super::Dim::from_name(g.dimension) == super::Dim::Overworld)
                 .map(|g| g.position);
             if let Some(feet) = saved
-                && !self.spawn_area_missing(feet).is_empty()
+                && let missing = self.spawn_area_missing(feet)
+                && !missing.is_empty()
             {
                 self.spawn_wait.extend(
-                    self.spawn_area_missing(feet)
+                    missing
                         .into_iter()
                         .map(|chunk| (super::Dim::Overworld, chunk)),
                 );

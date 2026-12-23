@@ -437,3 +437,32 @@ fn a_region_with_pending_portal_arrivals_or_trips_is_not_spent() {
         });
     });
 }
+
+/// A command held for another region's answer runs with the level its player has when it runs again.
+#[test]
+#[ignore = "daily"]
+fn a_held_command_runs_with_no_more_than_the_players_level_now() {
+    crate::game::region_teleport_tests::on_server_stack(|| {
+        region_of_two_far_players(|a, spare, _shared, spares| {
+            spares.give(spare);
+            let before = level_of(a, 12);
+            a.regions.tasks.tick();
+            // Submitted while its player was an operator, who no longer is one.
+            let command = super::lan_actions::GuestCommand {
+                conn: 12,
+                command: "xp add @s 5 levels".to_owned(),
+                permission: 4,
+                integrated: false,
+                quiet: false,
+            };
+            a.lan
+                .as_mut()
+                .unwrap()
+                .deferred_commands
+                .push((command, 0, 0));
+            a.run_guest_commands();
+            assert!(a.lan.as_ref().unwrap().deferred_commands.is_empty(), "ran");
+            assert_eq!(level_of(a, 12), before);
+        });
+    });
+}

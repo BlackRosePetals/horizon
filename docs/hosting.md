@@ -1340,6 +1340,13 @@ tick before they do. A region lights the chunks at the edge of its ground with e
 it doesn't own, and lights them again once that ground arrives. If the neighbouring ground stays another region's,
 the edge keeps that approximate light: a known limitation, by design.
 
+**Joins.** A player is placed once the ground round their place is loaded. The part a region holds is loaded by that
+region, which the server thread asks between its ticks. A new player's spawn search reads the blocks itself: where it
+reaches a region's ground, that region goes on with it at the same moment. No region comes home for a join.
+
+**`/tick freeze`.** A frozen level ticks nothing, so its regions come home for a frozen tick and stay until it runs again;
+`/tick step` ticks the whole level on the server thread.
+
 **Level data.**
 
 - **The scoreboard, teams, custom boss bars and command storage** are the global tick's. A region changes its own

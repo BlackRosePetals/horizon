@@ -441,3 +441,158 @@ fn the_lists_logins_respawns_difficulty_and_spectators_cross_regions_and_levels_
         }
     });
 }
+
+/// A join that waits on ground a region loaded itself, which only that region's streamer loads. A player who logged
+/// out there gets into play once the region has it, with no region coming home; one new to the world, whose spawn
+/// search reaches a region's ground, gets into play too.
+#[test]
+#[ignore = "daily"]
+fn a_join_waiting_on_a_regions_ground_gets_into_play() {
+    crate::game::region_teleport_tests::on_server_stack(|| {
+        let mut resources = None;
+        let (mut game, port) = serve_by_regions(&mut resources, "region-join-wait", 2);
+        let alpha = join_bot(&mut game, port, "Alpha");
+        let bravo = join_bot(&mut game, port, "Bravo");
+        let charlie = join_bot(&mut game, port, "Charlie");
+        until(&mut game, "the bots in the world", 120, |g| {
+            ["Alpha", "Bravo", "Charlie"]
+                .iter()
+                .all(|n| find(g, n).is_some())
+                && charlie.position().is_some()
+        });
+        let y = find(&mut game, "Alpha").unwrap().position[1];
+        for name in ["Bravo", "Charlie"] {
+            let conn = guest_conn(&game, name);
+            game.teleport_to(Target::Guest(conn), [4800.5, y, 5.5], None, true, false);
+        }
+        until(&mut game, "two regions", 240, |g| {
+            regions_of(g, Dim::Overworld) == 2
+                && ["Bravo", "Charlie"]
+                    .iter()
+                    .all(|n| find(g, n).is_some_and(|h| h.region.is_some()))
+        });
+        // On from within their region: the ground there is loaded by the region, never by the server.
+        let there = [5600.5, y, 5.5];
+        for name in ["Bravo", "Charlie"] {
+            let conn = guest_conn_in(&mut game, name);
+            in_region(&mut game, name, |w| {
+                w.teleport_to(Target::Guest(conn), there, None, true, false);
+            })
+            .unwrap();
+        }
+        until(&mut game, "Bravo and Charlie settled there", 240, |g| {
+            ["Bravo", "Charlie"].iter().all(|n| {
+                find(g, n).is_some_and(|h| h.region.is_some() && h.moves && h.position == there)
+            })
+        });
+        charlie.hang_up();
+        until(&mut game, "Charlie gone and saved", 240, |g| {
+            find(g, "Charlie").is_none()
+                && horizon_client::lan::playerdata::path(&g.world_root, offline_uuid("Charlie"))
+                    .exists()
+        });
+
+        let charlie = join_bot(&mut game, port, "Charlie");
+        until(&mut game, "Charlie back in play", 120, |g| {
+            assert_eq!(regions_of(g, Dim::Overworld), 2, "no region came home");
+            find(g, "Charlie").is_some_and(|h| h.region.is_some() && h.position == there)
+                && charlie.position().is_some()
+        });
+        until(&mut game, "two regions again", 240, |g| {
+            regions_of(g, Dim::Overworld) == 2
+        });
+
+        // Delta is new: the search round the world spawn, which Alpha's region holds.
+        let delta = join_bot(&mut game, port, "Delta");
+        until(&mut game, "Delta in play", 120, |g| {
+            assert_eq!(regions_of(g, Dim::Overworld), 2, "no region came home");
+            find(g, "Delta").is_some_and(|h| h.region.is_some()) && delta.position().is_some()
+        });
+        let delta_at = find(&mut game, "Delta").unwrap().position;
+        assert_eq!(delta_at[1], y, "placed on the ground");
+        assert!(alpha.seen.lock().unwrap().left.is_none());
+        assert!(bravo.seen.lock().unwrap().left.is_none());
+    });
+}
+
+/// `/tick freeze` with the level in regions: the world stands still in the regions' ground too, a new player whose
+/// spawn search reaches that ground still gets into play, and the level is split again once it runs.
+#[test]
+#[ignore = "daily"]
+fn a_new_player_joins_a_frozen_world_that_was_in_regions() {
+    crate::game::region_teleport_tests::on_server_stack(|| {
+        let mut resources = None;
+        let (mut game, port) = serve_by_regions(&mut resources, "region-join-frozen", 2);
+        let alpha = join_bot(&mut game, port, "Alpha");
+        let bravo = join_bot(&mut game, port, "Bravo");
+        until(&mut game, "the bots in the world", 120, |g| {
+            ["Alpha", "Bravo"].iter().all(|n| find(g, n).is_some())
+                && alpha.position().is_some()
+                && bravo.position().is_some()
+        });
+        let hub = &mut game.lan.as_mut().unwrap().hub;
+        hub.ops.insert(offline_uuid("Bravo"), 4);
+        hub.refresh_permissions();
+        let charlie = join_bot(&mut game, port, "Charlie");
+        until(&mut game, "Charlie in the world", 120, |g| {
+            find(g, "Charlie").is_some() && charlie.position().is_some()
+        });
+        let y = find(&mut game, "Alpha").unwrap().position[1];
+        let conn = guest_conn(&game, "Charlie");
+        game.teleport_to(Target::Guest(conn), [4800.5, y, 5.5], None, true, false);
+        let conn = guest_conn(&game, "Bravo");
+        game.teleport_to(Target::Guest(conn), [4800.5, y, 5.5], None, true, false);
+        until(&mut game, "two regions", 240, |g| {
+            regions_of(g, Dim::Overworld) == 2
+                && ["Alpha", "Bravo"]
+                    .iter()
+                    .all(|n| find(g, n).is_some_and(|h| h.region.is_some()))
+        });
+        until(&mut game, "Bravo's moves taken", 60, |g| {
+            find(g, "Bravo").is_some_and(|h| h.moves)
+        });
+        bravo.command(&format!(
+            "summon minecraft:item 4810.5 {y} 5.5 {{Item:{{id:\"minecraft:stone\",count:1}}}}"
+        ));
+        until(&mut game, "an item in Bravo's region", 60, |g| {
+            in_region(g, "Bravo", |w| w.dropped.len()) == Some(1)
+        });
+
+        // Charlie logs out in the region's ground, to come back to a frozen world.
+        charlie.hang_up();
+        until(&mut game, "Charlie gone and saved", 240, |g| {
+            find(g, "Charlie").is_none()
+                && horizon_client::lan::playerdata::path(&g.world_root, offline_uuid("Charlie"))
+                    .exists()
+        });
+        assert!(game.run_command("tick freeze"));
+        assert!(game.run_command("tick step 1"));
+        ticks(&mut game, "the step", 1);
+        assert_eq!(regions_of(&game, Dim::Overworld), 0, "the step ticks the whole level");
+        ticks(&mut game, "the freeze taken", 2);
+        let ages = |g: &Game<'_>| g.dropped.iter().map(|i| i.age).collect::<Vec<_>>();
+        let (time, age) = (game.world.game_time, ages(&game));
+        assert_eq!(age.len(), 1, "the region's item is with the frozen level");
+        let delta = join_bot(&mut game, port, "Delta");
+        until(&mut game, "Delta in play", 120, |g| {
+            find(g, "Delta").is_some() && delta.position().is_some()
+        });
+        assert_eq!(find(&mut game, "Delta").unwrap().position[1], y);
+        let charlie = join_bot(&mut game, port, "Charlie");
+        until(&mut game, "Charlie back in play", 120, |g| {
+            find(g, "Charlie").is_some() && charlie.position().is_some()
+        });
+        assert_eq!(
+            find(&mut game, "Charlie").unwrap().position,
+            [4800.5, y, 5.5]
+        );
+        assert!(game.clock.frozen());
+        assert_eq!((game.world.game_time, ages(&game)), (time, age));
+
+        assert!(game.run_command("tick unfreeze"));
+        until(&mut game, "two regions again", 240, |g| {
+            regions_of(g, Dim::Overworld) == 2
+                && find(g, "Delta").is_some_and(|h| h.region.is_some())
+        });
+    });
+}
