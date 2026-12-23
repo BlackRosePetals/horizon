@@ -827,16 +827,14 @@ impl VanillaTerrain {
     pub fn generator_data(&self) -> &Arc<GeneratorData> {
         self.generator.data()
     }
-    /// `NoiseBasedChunkGenerator.addDebugScreenInfo`: F3's `Density` line at
-    /// the feet. It reads the samplers only, not the shared query worker, so
-    /// a long `/locate biome` or `/place jigsaw` never holds it up.
-    pub fn density_debug_line(&self, feet: [i32; 3]) -> Option<String> {
-        self.generator.debug_density_line(feet)
+    /// `NoiseBasedChunkGenerator.addDebugScreenInfo`: F3's chunk generation facts at the feet.
+    pub fn density_debug_facts(&self, feet: [i32; 3]) -> Vec<(String, String)> {
+        self.generator.debug_density_facts(feet)
     }
-    /// `BiomeSource.addDebugInfo`: F3's `Biome builder` line at the feet,
+    /// `BiomeSource.addDebugInfo`: F3's biome builder facts at the feet,
     /// for a multi-noise biome source; nothing for the others.
-    pub fn climate_debug_line(&self, feet: [i32; 3]) -> Option<String> {
-        self.generator.debug_climate_line(feet)
+    pub fn climate_debug_facts(&self, feet: [i32; 3]) -> Vec<(String, String)> {
+        self.generator.debug_climate_facts(feet)
     }
     /// `ChunkGenerator.findNearestMapStructure` for an exploration map: with
     /// `skip_known` (`skip_existing_chunks`) the nearest start no map pointed

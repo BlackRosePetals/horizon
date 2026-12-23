@@ -143,7 +143,7 @@ horizon-client-lib mod_content::tests::content_root_registers_a_mod_mob_effect l
 horizon-client-lib mod_content::tests::content_root_with_only_an_item_checks_its_identity lib daily resources
 horizon-client-lib mod_content::tests::shapes_tests::content_shapes_drive_outline_and_collision lib daily resources
 horizon-client-lib mod_content::tests::creative_tabs_come_on_their_own_page lib daily resources
-horizon-client-lib mod_content::tests::exploration_maps_tests::debug_density_line_lists_the_noise_settings_functions lib daily resources
+horizon-client-lib mod_content::tests::exploration_maps_tests::debug_density_facts_list_the_noise_settings_functions lib daily resources
 horizon-client-lib mod_content::tests::tuple_shapes_tests::declared_shapes_reach_render_and_worldgen_occlusion lib daily resources
 horizon-client-lib mod_content::tests::tuple_shapes_tests::declared_waterlogged_vegetation_uses_resolved_fluid_for_skylight lib daily resources
 horizon-client-lib mod_content::tests::exploration_maps_tests::exploration_maps_skip_the_starts_a_chunk_saved_as_referenced lib daily resources

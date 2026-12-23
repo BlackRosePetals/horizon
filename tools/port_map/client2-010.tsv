@@ -79,10 +79,10 @@ CycleButton.ValueListSupplier.create	skip:java		value list copy
 DebugScreenOverlay.<init>	skip:java		constructs the chart objects; Horizon's DebugCharts is plain state
 DebugScreenOverlay.formatChart	port	crates/horizon-client/src/game/interface/debug_keys.rs::Game::debug_chart_lines	the [key] name visible or hidden line
 DebugScreenOverlay.formatKeybind	inline	crates/horizon-client/src/game/interface/debug_keys.rs::Game::debug_chart_lines	the key closure inside debug_chart_lines
-DebugScreenOverlay.getServerLevel	inline	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_chunk_source_lines	the server chunk's and its ServerLevel's counts: the Chunks[S] line over the server's chunk map; the module comment names DebugScreenOverlay.getServerChunk and its ServerLevel
+DebugScreenOverlay.getServerLevel	inline	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_chunk_source_lines	the server chunk's and its ServerLevel's counts: the server chunk facts over the server's chunk map; the module comment names DebugScreenOverlay.getServerChunk and its ServerLevel
 DebugScreenOverlay.getLevel	inline	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_entry_lines	the overlay's own lines read the client level there: day count, biome, local difficulty and the chunk render stats
 DebugScreenOverlay.getServerChunk	port	crates/horizon-client/src/game/interface/debug_lines.rs::Game::server_debug_lines	the integrated server's half of the F3 lines for the dimension at the feet: heightmaps, local difficulty, spawn counts and the chunk source's counts
-DebugScreenOverlay.getClientChunk	inline	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_heightmap_lines	the client chunk's heightmaps, the CH line, then the server chunk's SH line
+DebugScreenOverlay.getClientChunk	inline	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_heightmap_lines	the client chunk's heightmaps, then the server chunk's
 DebugScreenOverlay.showDebugScreen	port	crates/horizon-client/src/game/interface/debug_keys.rs::Game::draw_debug_overlay	debug on and (HUD shown or a screen open)
 DebugScreenOverlay.showProfilerChart	inline	crates/horizon-client/src/debug_chart.rs::DebugCharts::draw	the charts the corners hold are drawn from the toggles: frame and tick times, bandwidth and ping, the lightmap; the predicate is folded into the draw
 DebugScreenOverlay.showNetworkCharts	port	crates/horizon-client/src/debug_chart.rs::DebugCharts::draw	network chart drawn when its flag is set

@@ -62,16 +62,33 @@ fn band_name(value: f32, maxima: &[f32]) -> String {
 
 /// `MultiNoiseBiomeSource.addDebugInfo`: the climate sampled at the feet's
 /// quart, unquantized and named by the Overworld biome builder's bands.
-pub fn biome_builder_line(target: TargetPoint) -> String {
+pub fn biome_builder_facts(target: TargetPoint) -> [(&'static str, String); 5] {
     let pv = peaks_and_valleys(unquantize(target.weirdness));
-    format!(
-        "Biome builder PV: {} C: {} E: {} T: {} H: {}",
-        peaks_and_valleys_name(pv),
-        continentalness_name(unquantize(target.continentalness)),
-        band_name(unquantize(target.erosion), &EROSIONS),
-        band_name(unquantize(target.temperature), &TEMPERATURES),
-        band_name(unquantize(target.humidity), &HUMIDITIES),
-    )
+    [
+        ("(BB) Peaks/Valleys", peaks_and_valleys_name(pv).to_owned()),
+        (
+            "(BB) Continents",
+            continentalness_name(unquantize(target.continentalness)).to_owned(),
+        ),
+        (
+            "(BB) Erosion",
+            band_name(unquantize(target.erosion), &EROSIONS),
+        ),
+        (
+            "(BB) Temperature",
+            band_name(unquantize(target.temperature), &TEMPERATURES),
+        ),
+        (
+            "(BB) Humidity",
+            band_name(unquantize(target.humidity), &HUMIDITIES),
+        ),
+    ]
+}
+
+/// [`biome_builder_facts`] on one line, as the worldgen harness compares it.
+pub fn biome_builder_line(target: TargetPoint) -> String {
+    let [pv, c, e, t, h] = biome_builder_facts(target).map(|(_, value)| value);
+    format!("Biome builder PV: {pv} C: {c} E: {e} T: {t} H: {h}")
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ Consumables	skip:data		the constants are the minecraft:consumable components of 
 DryFoliageColor	home	crates/horizon-client-render/src/biome.rs	init is the Colormaps dry PNG load (colormap dry_foliage) and get is sample in BiomeInfo::from_json, with the -10732494 fallback written 0x5D4930
 DebugEntryChunkRenderStats.display	port	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_chunk_render_line	drawn sections, render distance and queued meshes
 DebugEntryEntityRenderStats.display	port	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_entity_render_line	mobs drawn last frame and the simulation distance
-DebugEntryParticleRenderStats.display	inline	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_entry_lines	"P: " plus the particle count
+DebugEntryParticleRenderStats.display	inline	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_entry_lines	the particle count
 DebugEntryVersion.display	inline	crates/horizon-client/src/game/interface/debug_lines.rs::Game::debug_entry_lines	"Minecraft {v} ({v}/horizon)" priority line
 GameRuleCommand.register	inline	crates/horizon-command/src/vanilla.rs::registered	the gamerule literal is built there, one literal per rule name with its value argument
 ReturnCommand.register	inline	crates/horizon-command/src/tree_misc.rs::register	return literal with value, fail and run redirect

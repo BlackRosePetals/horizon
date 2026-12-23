@@ -6,7 +6,7 @@ mod codec;
 mod debug;
 mod index;
 pub use codec::{decode_parameter, decode_parameter_point};
-pub use debug::biome_builder_line;
+pub use debug::{biome_builder_facts, biome_builder_line};
 pub use index::{ClimateIndex, ClimateSearch, IndexError, Parameter, ParameterPoint};
 
 /// Vanilla multiplies in float precision before the saturating Java long cast.

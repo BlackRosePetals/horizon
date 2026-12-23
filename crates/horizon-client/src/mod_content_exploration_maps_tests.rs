@@ -165,7 +165,7 @@ fn exploration_maps_skip_the_structures_maps_pointed_at() {
 /// the noise settings' `debug_functions` with three decimals.
 #[test]
 #[ignore = "daily"]
-fn debug_density_line_lists_the_noise_settings_functions() {
+fn debug_density_facts_list_the_noise_settings_functions() {
     let Some(base) = prepared() else {
         return;
     };
@@ -184,28 +184,27 @@ fn debug_density_line_lists_the_noise_settings_functions() {
         item_data: &item_data,
     };
     let terrain = crate::vanillagen::VanillaTerrain::new(terrain_resources, 1234).unwrap();
-    let line = terrain.density_debug_line([0, 70, 0]).unwrap();
-    let mut rest = line.strip_prefix("Density ").unwrap();
-    for label in [
-        "Final Density",
-        "Temperature",
-        "Vegetation",
-        "Continents",
-        "Erosion",
-        "Depth",
-        "Ridges",
-        "Peaks/Valleys",
-        "Prelim Surface",
-    ] {
-        let (name, values) = rest.split_once(": ").unwrap();
-        assert_eq!(name, label, "{line}");
-        let (value, tail) = values.split_once(' ').unwrap_or((values, ""));
+    let facts = terrain.density_debug_facts([0, 70, 0]);
+    let labels: Vec<&str> = facts.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Final Density",
+            "Temperature",
+            "Vegetation",
+            "Continents",
+            "Erosion",
+            "Depth",
+            "Ridges",
+            "Peaks/Valleys",
+            "Prelim Surface",
+        ]
+    );
+    for (_, value) in &facts {
         assert!(
             value.parse::<f64>().is_ok()
                 && value.split_once('.').is_some_and(|(_, d)| d.len() == 3),
-            "{line}"
+            "{facts:?}"
         );
-        rest = tail;
     }
-    assert!(rest.is_empty(), "{line}");
 }

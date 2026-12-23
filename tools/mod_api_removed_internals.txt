@@ -724,6 +724,13 @@ horizon_client_render::studio_ui::StudioUi  #18628
 horizon_client::game::combat::AirMemo::built  kind=field  #26085
 horizon_core::geometry::summed_volume::SummedVolume  kind=struct  #26085
 
+# The 26.4 F3 screen collects grouped facts (`debug_layout`) in place of lines.
+horizon_client::game::debug_keys::DensityCache::lines  kind=method  #26116
+horizon_client::game::debug_lines::Game<'_>::crosshair_entity_type  kind=method  #26116
+horizon_client_lib::debug_overlay::Displayer  kind=struct  #26116
+horizon_client_lib::vanillagen::VanillaTerrain::climate_debug_line  kind=method  #26116
+horizon_client_lib::vanillagen::VanillaTerrain::density_debug_line  kind=method  #26116
+
 # The numbers of a level's changes of hands are unique for the process, not for one split (`region_map::stamp`).
 horizon_client::game::region_map::SectionMap::changes  #26121
 horizon_client::game::region_map::SectionMap::stamp  #26121

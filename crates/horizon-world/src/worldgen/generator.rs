@@ -2563,9 +2563,9 @@ trait SeededPipeline: Send + Sync {
     fn set_feature_seed_salt(&self, salt: i64);
     fn feature_seed_salt(&self) -> i64;
     /// `NoiseBasedChunkGenerator.addDebugScreenInfo`.
-    fn debug_density_line(&self, feet: [i32; 3]) -> Option<String>;
+    fn debug_density_facts(&self, feet: [i32; 3]) -> Vec<(String, String)>;
     /// `BiomeSource.addDebugInfo`.
-    fn debug_climate_line(&self, feet: [i32; 3]) -> Option<String>;
+    fn debug_climate_facts(&self, feet: [i32; 3]) -> Vec<(String, String)>;
     fn find_closest_biome(
         &self,
         worker: &mut WorkerState,
@@ -2902,35 +2902,38 @@ where
     }
     /// `NoiseBasedChunkGenerator.addDebugScreenInfo`: the labelled values of
     /// the settings' `debug_functions` at `feet`, three decimals each.
-    fn debug_density_line(&self, feet: [i32; 3]) -> Option<String> {
-        if self.debug_density.is_empty() {
-            return None;
-        }
+    fn debug_density_facts(&self, feet: [i32; 3]) -> Vec<(String, String)> {
         let mut context = SamplerContext::cached();
-        let mut line = String::from("Density ");
-        for (label, sampler) in &self.debug_density {
-            let value = sampler.sample_value(&mut context, feet).ok()?;
-            line.push_str(&format!("{label}: {:.3} ", f64::from(value)));
-        }
-        line.pop();
-        Some(line)
+        self.debug_density
+            .iter()
+            .map(|(label, sampler)| {
+                let value = sampler.sample_value(&mut context, feet).ok()?;
+                Some((label.to_string(), format!("{:.3}", f64::from(value))))
+            })
+            .collect::<Option<_>>()
+            .unwrap_or_default()
     }
-    /// `BiomeSource.addDebugInfo`: a multi-noise source's `Biome builder`
-    /// line (`MultiNoiseBiomeSource.addDebugInfo`), the climate sampled at the
+    /// `BiomeSource.addDebugInfo`: a multi-noise source's biome builder bands
+    /// (`MultiNoiseBiomeSource.addDebugInfo`), the climate sampled at the
     /// feet's quart with a caching context; the other sources add nothing.
-    fn debug_climate_line(&self, feet: [i32; 3]) -> Option<String> {
+    fn debug_climate_facts(&self, feet: [i32; 3]) -> Vec<(String, String)> {
         if !matches!(
             self.source,
             ResolvedBiomeSource::MultiNoise(_) | ResolvedBiomeSource::Regions(_)
         ) {
-            return None;
+            return Vec::new();
         }
         let quart = feet.map(|v| v >> 2);
-        let target = self
-            .climate
+        self.climate
             .sample(&mut SamplerContext::cached(), quart)
-            .ok()?;
-        Some(super::climate::biome_builder_line(target))
+            .map_or_else(
+                |_| Vec::new(),
+                |target| {
+                    super::climate::biome_builder_facts(target)
+                        .map(|(name, value)| (name.to_owned(), value))
+                        .into()
+                },
+            )
     }
     fn find_closest_biome(
         &self,
@@ -3921,16 +3924,16 @@ impl OverworldGenerator {
     ) -> Box<dyn super::structure::legacy::PieceRandom> {
         self.pipeline.region_random(center)
     }
-    /// `NoiseBasedChunkGenerator.addDebugScreenInfo`: the `Density` line of
-    /// the noise settings' `debug_functions` at the feet (none without them).
-    /// It reads the pipeline's samplers only, so it needs no worker.
-    pub fn debug_density_line(&self, feet: [i32; 3]) -> Option<String> {
-        self.pipeline.debug_density_line(feet)
+    /// `NoiseBasedChunkGenerator.addDebugScreenInfo`: F3's chunk generation
+    /// facts, each of the noise settings' `debug_functions` at the feet (none
+    /// without them). It reads the pipeline's samplers only, so it needs no worker.
+    pub fn debug_density_facts(&self, feet: [i32; 3]) -> Vec<(String, String)> {
+        self.pipeline.debug_density_facts(feet)
     }
-    /// `BiomeSource.addDebugInfo`: F3's `Biome builder` line at the feet, for
-    /// a multi-noise biome source only. Like the `Density` line, no worker.
-    pub fn debug_climate_line(&self, feet: [i32; 3]) -> Option<String> {
-        self.pipeline.debug_climate_line(feet)
+    /// `BiomeSource.addDebugInfo`: the biome builder's bands at the feet, for
+    /// a multi-noise biome source only. Needs no worker either.
+    pub fn debug_climate_facts(&self, feet: [i32; 3]) -> Vec<(String, String)> {
+        self.pipeline.debug_climate_facts(feet)
     }
     /// Create per-thread state. Workers are cheap; keep one per thread.
     pub fn worker(&self) -> GeneratorWorker {
@@ -4047,10 +4050,9 @@ impl GeneratorWorker {
     pub fn noise_biomes(&mut self, quarts: &[[i32; 3]]) -> Vec<Option<String>> {
         self.pipeline.noise_biomes(&mut self.state, quarts)
     }
-    /// `NoiseBasedChunkGenerator.addDebugScreenInfo`: the `Density` line of
-    /// the noise settings' `debug_functions` at the feet (none without them).
-    pub fn debug_density_line(&self, feet: [i32; 3]) -> Option<String> {
-        self.pipeline.debug_density_line(feet)
+    /// [`Generator::debug_density_facts`] from a worker.
+    pub fn debug_density_facts(&self, feet: [i32; 3]) -> Vec<(String, String)> {
+        self.pipeline.debug_density_facts(feet)
     }
     /// `BiomeSource.findClosestBiome3d`: the first sampled position whose
     /// noise biome passes `allowed`, spiralling out from the origin.

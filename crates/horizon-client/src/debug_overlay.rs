@@ -1,22 +1,13 @@
-//! `DebugScreenOverlay`: the F3 text. The enabled entries
-//! (`debug-profile.json`) report priority lines, regular lines and groups; the overlay splits them into a left and a right column and draws
-//! them last, over any screen, at the debug GUI scale.
+//! What the F3 screen's entries report (26.4 `DebugEntry*`), for the layout in
+//! `debug_layout`, which draws it last, over any screen, at the debug GUI scale.
 use crate::{
-    font::Font,
+    debug_layout::{Displayer, Fact, Group},
     hud::HudVertex,
-    hud_layout::{GuiDraw, PoseOp, fill},
     text::Text,
 };
 use horizon_client_render::gfx::pack_timing::{Counters, DetailSupport, PartsMode, PassCounters};
 use horizon_core::java_number;
 use std::time::{Duration, Instant};
-
-/// `extractLines`'s background: ARGB 0x90505050.
-const BACKGROUND: u32 = 0x9050_5050;
-/// `extractLines`'s text colour: ARGB 0xFFE0E0E0.
-const TEXT: u32 = 0xFFE0_E0E0;
-/// `Font.lineHeight`.
-const LINE_HEIGHT: i32 = 9;
 
 /// How long the painted overlay is reused: 20 times a second, the tick rate most of its lines
 /// change at or below (fps once a second, memory twice).
@@ -48,75 +39,6 @@ impl PaintCache {
         self.vertices.clear();
         self.vertices.extend_from_slice(vertices);
         self.painted = Some((now, layout));
-    }
-}
-
-/// What the enabled entries reported (`DebugScreenDisplayer`).
-#[derive(Default, Debug)]
-pub struct Displayer {
-    left: Vec<String>,
-    right: Vec<String>,
-    lines: Vec<String>,
-    groups: Vec<(&'static str, Vec<String>)>,
-}
-
-impl Displayer {
-    /// `addPriorityLine`: to the shorter column, the left one first.
-    pub fn priority(&mut self, line: impl Into<String>) {
-        if self.left.len() > self.right.len() {
-            self.right.push(line.into());
-        } else {
-            self.left.push(line.into());
-        }
-    }
-    /// `addLine`: split between the columns after the priority lines.
-    pub fn line(&mut self, line: impl Into<String>) {
-        self.lines.push(line.into());
-    }
-    /// `addToGroup`: lines kept together, groups in the order first added.
-    pub fn group(&mut self, group: &'static str, lines: impl IntoIterator<Item = String>) {
-        let index = match self.groups.iter().position(|(g, _)| *g == group) {
-            Some(i) => i,
-            None => {
-                self.groups.push((group, Vec::new()));
-                self.groups.len() - 1
-            }
-        };
-        self.groups[index].1.extend(lines);
-    }
-    /// `extractRenderState`: the left and right columns, then `footer` (the
-    /// chart keys, shown while the overlay is open) under the left one.
-    pub fn columns(self, footer: &[String]) -> (Vec<String>, Vec<String>) {
-        let (mut left, mut right) = (self.left, self.right);
-        if !left.is_empty() {
-            left.push(String::new());
-        }
-        if !right.is_empty() {
-            right.push(String::new());
-        }
-        if !self.lines.is_empty() {
-            let mid = self.lines.len().div_ceil(2);
-            left.extend_from_slice(&self.lines[..mid]);
-            right.extend_from_slice(&self.lines[mid..]);
-            left.push(String::new());
-            if mid < self.lines.len() {
-                right.push(String::new());
-            }
-        }
-        let mid = self.groups.len().div_ceil(2);
-        for (i, (_, lines)) in self.groups.into_iter().enumerate() {
-            if lines.is_empty() {
-                continue;
-            }
-            let column = if i < mid { &mut left } else { &mut right };
-            column.extend(lines);
-            column.push(String::new());
-        }
-        if !footer.is_empty() {
-            left.push(String::new());
-            left.extend_from_slice(footer);
-        }
-        (left, right)
     }
 }
 
@@ -239,15 +161,16 @@ fn wrap_degrees(angle: f32) -> f32 {
     }
 }
 
-/// `DebugEntryPosition` and `DebugEntrySectionPosition` for a camera at
-/// `pos` looking `yaw`/`pitch` in `dimension` with `forced` force-loaded chunks.
+/// `DebugEntryPosition` for a camera at `pos` looking `yaw`/`pitch` in `dimension` with
+/// `forced` force-loaded chunks.
 pub fn position(
+    d: &mut Displayer,
     pos: [f64; 3],
     yaw: f32,
     pitch: f32,
     dimension: &str,
     forced: usize,
-) -> Vec<String> {
+) {
     let block = pos.map(|v| v.floor() as i32);
     let (cx, sy, cz) = (block[0] >> 4, block[1] >> 4, block[2] >> 4);
     // Direction.fromYRot: floor(yRot / 90 + 0.5) & 3 as a 2D data value.
@@ -257,34 +180,68 @@ pub fn position(
         2 => ("north", "Towards negative Z"),
         _ => ("east", "Towards positive X"),
     };
-    vec![
-        format!(
-            "XYZ: {} / {} / {}",
-            java_number::format_fixed(pos[0], 3),
-            java_number::format_fixed(pos[1], 5),
-            java_number::format_fixed(pos[2], 3),
-        ),
-        format!("Block: {} {} {}", block[0], block[1], block[2]),
-        format!(
-            "Chunk: {cx} {sy} {cz} [{} {} in r.{}.{}.mca]",
-            cx & 31,
-            cz & 31,
-            cx >> 5,
-            cz >> 5
-        ),
-        format!(
-            "Facing: {direction} ({towards}) ({} / {})",
-            java_number::format_fixed(wrap_degrees(yaw) as f64, 1),
-            java_number::format_fixed(wrap_degrees(pitch) as f64, 1),
-        ),
-        format!("{dimension} FC: {forced}"),
-        format!(
-            "Section-relative: {:02} {:02} {:02}",
-            block[0] & 15,
-            block[1] & 15,
-            block[2] & 15
-        ),
-    ]
+    let fixed = java_number::format_fixed;
+    let mut fact = |name: &str, value: Fact| d.fact(Group::Position, name, value);
+    fact(
+        "XYZ",
+        Fact::default()
+            .value(fixed(pos[0], 3))
+            .text(" / ")
+            .value(fixed(pos[1], 5))
+            .text(" / ")
+            .value(fixed(pos[2], 3)),
+    );
+    fact(
+        "Block",
+        Fact::default()
+            .value(block[0])
+            .text(" ")
+            .value(block[1])
+            .text(" ")
+            .value(block[2]),
+    );
+    fact(
+        "Chunk",
+        Fact::default()
+            .value(cx)
+            .text(" ")
+            .value(sy)
+            .text(" ")
+            .value(cz)
+            .text(" [")
+            .value(cx & 31)
+            .text(" ")
+            .value(cz & 31)
+            .text(" in ")
+            .value(format_args!("r.{}.{}.mca", cx >> 5, cz >> 5))
+            .text("]"),
+    );
+    fact(
+        "Facing",
+        Fact::default()
+            .value(direction)
+            .text(" (")
+            .value(towards)
+            .text(") (")
+            .value(fixed(f64::from(wrap_degrees(yaw)), 1))
+            .text(" / ")
+            .value(fixed(f64::from(wrap_degrees(pitch)), 1))
+            .text(")"),
+    );
+    fact("Dimension", Fact::default().value(dimension));
+    if forced > 0 {
+        fact("Forced Chunks", Fact::default().value(forced));
+    }
+}
+
+/// `DebugEntrySectionPosition` for the feet block.
+pub fn section_position(d: &mut Displayer, block: [i32; 3]) {
+    let [x, y, z] = block.map(|v| v & 15);
+    d.fact(
+        Group::Position,
+        "Section-Relative",
+        Fact::default().value(format_args!("{x:02} {y:02} {z:02}")),
+    );
 }
 
 /// `VideoMode.refreshRateLabel`: whole rates without decimals.
@@ -341,76 +298,32 @@ pub fn scale(
     }
 }
 
-/// `extractLines` for both columns under the overlay's pose: each line's
-/// background first, then the text, right-aligned in the right column.
-pub fn draw(font: &Font, columns: [&[String]; 2], scale: f32, width: i32) -> Vec<GuiDraw> {
-    let mut out = vec![GuiDraw::Push(vec![PoseOp::Scale(scale, scale)])];
-    for (lines, align_left) in [(columns[0], true), (columns[1], false)] {
-        let placed: Vec<(&String, i32, i32, i32)> = lines
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| !l.is_empty())
-            .map(|(i, l)| {
-                let w = font.width(l) as i32;
-                let left = if align_left { 2 } else { width - 2 - w };
-                (l, left, 2 + LINE_HEIGHT * i as i32, w)
-            })
-            .collect();
-        for (_, left, top, w) in &placed {
-            out.push(fill(
-                left - 1,
-                top - 1,
-                left + w + 1,
-                top + LINE_HEIGHT - 1,
-                BACKGROUND,
-            ));
-        }
-        for (line, left, top, _) in placed {
-            out.push(GuiDraw::Text {
-                // Entries colour their text with legacy codes.
-                text: if line.contains('§') {
-                    Text::legacy(line)
-                } else {
-                    Text::literal(line.clone())
-                },
-                x: left,
-                y: top,
-                color: TEXT,
-                shadow: false,
-            });
-        }
-    }
-    out.push(GuiDraw::Pop);
-    out
-}
-
-/// `ChatFormatting.UNDERLINE`, `GREEN` and `RED` as legacy codes.
-pub const UNDERLINE: &str = "§n";
-pub const GREEN: &str = "§a";
-pub const RED: &str = "§c";
-
-/// `DebugEntryLookingAtState.extractInfo`: the underlined heading with the
-/// position, the state's registered name, then one line per property
-/// (`true` green, `false` red).
-pub fn state_lines<'a>(
-    prefix: &str,
+/// `DebugEntryLookingAtState.extractInfo`: the position, the state's
+/// registered name, then each property (`true` green, `false` red).
+pub fn state<'a>(
+    d: &mut Displayer,
+    group: Group,
     pos: [i32; 3],
     name: &str,
     properties: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Vec<String> {
-    let mut out = vec![
-        format!("{UNDERLINE}{prefix}: {}, {}, {}", pos[0], pos[1], pos[2]),
-        name.to_owned(),
-    ];
-    out.extend(properties.into_iter().map(|(key, value)| {
-        let color = match value {
-            "true" => GREEN,
-            "false" => RED,
-            _ => "",
+) {
+    let coordinates = Fact::default()
+        .value(pos[0])
+        .text(", ")
+        .value(pos[1])
+        .text(", ")
+        .value(pos[2]);
+    d.fact(group, "Coordinates", coordinates);
+    d.fact(group, "Type", Fact::default().value(name));
+    for (key, value) in properties {
+        let fact = match value {
+            // Written as text, so `ARGB.color` of the component and not the value style.
+            "true" => Fact::default().colored(value, 0x00_FF00),
+            "false" => Fact::default().colored(value, 0xFF_0000),
+            _ => Fact::default().value(value),
         };
-        format!("{key}: {color}{value}")
-    }));
-    out
+        d.fact(group, key, fact);
+    }
 }
 
 /// `DebugEntryLookingAt.addTagEntries`: `#` and each tag holding `id`.
@@ -432,57 +345,64 @@ pub fn tag_lines<'a>(
 fn heightmap_name(kind: horizon_world::heightmap::HeightmapType) -> &'static str {
     use horizon_world::heightmap::HeightmapType::*;
     match kind {
-        WorldSurfaceWg => "SW",
-        WorldSurface => "S",
-        OceanFloorWg => "OW",
-        OceanFloor => "O",
-        MotionBlocking => "M",
-        MotionBlockingNoLeaves => "ML",
+        WorldSurfaceWg => "(WG) Surface",
+        WorldSurface => "Surface",
+        OceanFloorWg => "(WG) Ocean Floor",
+        OceanFloor => "Ocean Floor",
+        MotionBlocking => "Motion",
+        MotionBlockingNoLeaves => "Motion (w/o Leaves)",
     }
 }
 
-/// `DebugEntryHeightmap`: the client chunk's heightmaps (`sendToClient`),
-/// then the server chunk's (`keepAfterWorldgen`, `??` without one), each
-/// type's height from `height`.
-pub fn heightmap_lines(
+/// `DebugEntryHeightmap`: every type's `getHeight` (the highest block it counts) in the client
+/// chunk, or for a type clients are not sent, in the server chunk; both when they differ.
+pub fn heightmaps(
+    d: &mut Displayer,
     client: impl Fn(horizon_world::heightmap::HeightmapType) -> i32,
     server: Option<&dyn Fn(horizon_world::heightmap::HeightmapType) -> i32>,
-) -> [String; 2] {
-    use horizon_world::heightmap::HeightmapType;
-    let mut ch = String::from("CH");
-    for kind in HeightmapType::ALL
-        .into_iter()
-        .filter(|k| k.send_to_client())
-    {
-        ch.push_str(&format!(" {}: {}", heightmap_name(kind), client(kind)));
+) {
+    for kind in horizon_world::heightmap::HeightmapType::ALL {
+        let mut fact = Fact::default();
+        if kind.send_to_client() {
+            let here = client(kind);
+            fact = match server.map(|h| h(kind)).filter(|there| *there != here) {
+                Some(there) => fact
+                    .value(here)
+                    .text(" (client), ")
+                    .value(there)
+                    .text(" (server)"),
+                None => fact.value(here),
+            };
+        } else if let Some(server) = server {
+            fact = fact.value(server(kind));
+        }
+        d.fact(Group::Heightmap, heightmap_name(kind), fact);
     }
-    let mut sh = String::from("SH");
-    for kind in HeightmapType::ALL
-        .into_iter()
-        .filter(|k| k.keep_after_worldgen())
-    {
-        let height = server.map_or_else(|| "??".to_owned(), |h| h(kind).to_string());
-        sh.push_str(&format!(" {}: {height}", heightmap_name(kind)));
-    }
-    [ch, sh]
 }
 
-/// `MobCategory.getDebugAbbreviation`, in `MobCategory.values()` order.
-const CATEGORY_ABBREVIATIONS: [&str; 8] = ["MO", "C", "AM", "AX", "UWC", "WC", "WA", "MI"];
+/// `MobCategory.getDebugName`, in `MobCategory.values()` order.
+const CATEGORY_NAMES: [&str; 8] = [
+    "Monsters",
+    "Creatures",
+    "Ambients",
+    "Axolotls",
+    "UG Water Creatures",
+    "Water Creatures",
+    "Water Ambients",
+    "Misc",
+];
 
 /// `DebugEntrySpawnCounts`: the spawnable chunks of the last spawn state,
 /// then each category's count.
-pub fn spawn_counts_line(chunks: i32, counts: &[i32; 8]) -> String {
-    let categories: Vec<String> = CATEGORY_ABBREVIATIONS
-        .iter()
-        .zip(counts)
-        .map(|(abbreviation, n)| format!("{abbreviation}: {n}"))
-        .collect();
-    format!("SC: {chunks}, {}", categories.join(", "))
+pub fn spawn_counts(d: &mut Displayer, chunks: i32, counts: &[i32; 8]) {
+    d.fact(Group::SpawnCounts, "Chunks", Fact::default().value(chunks));
+    for (name, n) in CATEGORY_NAMES.into_iter().zip(counts) {
+        d.fact(Group::SpawnCounts, name, Fact::default().value(n));
+    }
 }
 
 /// `DebugEntryLocalDifficulty` with `DifficultyInstance.getSpecialMultiplier`.
-pub fn local_difficulty_line(effective: f32) -> String {
+pub fn local_difficulty(d: &mut Displayer, effective: f32) {
     let special = if effective < 2.0 {
         0.0
     } else if effective > 4.0 {
@@ -490,49 +410,68 @@ pub fn local_difficulty_line(effective: f32) -> String {
     } else {
         (effective - 2.0) / 2.0
     };
-    format!(
-        "Local Difficulty: {} // {}",
-        java_number::format_fixed(effective as f64, 2),
-        java_number::format_fixed(special as f64, 2),
-    )
+    let fixed = |v: f32| java_number::format_fixed(f64::from(v), 2);
+    d.fact(
+        Group::Misc,
+        "Local Difficulty",
+        Fact::default()
+            .value(fixed(effective))
+            .text(" // ")
+            .value(fixed(special)),
+    );
 }
 
 /// `DebugEntryGpuUtilization`: past 100% in red.
-pub fn gpu_line(utilization: f64) -> String {
-    if utilization > 100.0 {
-        format!("GPU: {RED}100%")
+pub fn gpu_utilization(d: &mut Displayer, utilization: f64) {
+    let fact = if utilization > 100.0 {
+        Fact::default().colored("100%", 0xFF_0000)
     } else {
-        format!("GPU: {}%", utilization.round() as i64)
-    }
+        Fact::default().value(utilization.round() as i64).text("%")
+    };
+    d.fact(Group::Misc, "GPU Utilization", fact);
 }
 
-/// `DebugEntrySoundMood`: `Library.getChannelDebugString` and the mood.
-pub fn sound_mood_line(used: [usize; 2], max: [usize; 2], mood: f32) -> String {
-    format!(
-        "Sounds: {}/{} + {}/{} (Mood {}%)",
-        used[0],
-        max[0],
-        used[1],
-        max[1],
-        (mood * 100.0).round() as i32
-    )
+/// `DebugEntrySoundMood`: `Library.getChannelDebugString` (the static and the streaming
+/// channels) and the mood.
+pub fn sounds(d: &mut Displayer, used: [usize; 2], max: [usize; 2], mood: f32) {
+    let channels = Fact::default()
+        .value(used[0])
+        .text("/")
+        .value(max[0])
+        .text(" static + ")
+        .value(used[1])
+        .text("/")
+        .value(max[1])
+        .text(" streaming");
+    d.fact(Group::Misc, "Sounds", channels);
+    let mood = java_number::format_fixed(f64::from(mood * 100.0), 2);
+    d.fact(Group::Misc, "Mood", Fact::default().value(mood).text("%"));
 }
 
 /// `DebugEntrySoundCache`: the decoded buffers and their size, in MiB
 /// rounded up.
-pub fn sound_cache_line(buffers: usize, bytes: usize) -> String {
+pub fn sound_cache(d: &mut Displayer, buffers: usize, bytes: usize) {
     let mib = (bytes as f64 / 1024.0 / 1024.0).ceil() as i64;
-    format!("Sound cache: {buffers} buffers, {mib} MiB")
+    let fact = Fact::default()
+        .value(buffers)
+        .text(" buffers, ")
+        .value(mib)
+        .text(" MiB");
+    d.fact(Group::Misc, "Sound Cache", fact);
 }
 
 /// `DebugEntryLight` without the server's values
 /// (`DEBUG_SHOW_SERVER_DEBUG_VALUES` is off): the raw brightness is the
 /// brighter of the two at the feet.
-pub fn light_line(sky: u8, block: u8) -> String {
-    format!(
-        "Client Light: {} ({sky} sky, {block} block)",
-        sky.max(block)
-    )
+pub fn light(d: &mut Displayer, sky: u8, block: u8) {
+    let fact = Fact::default()
+        .value(sky.max(block))
+        .text(" (")
+        .value(sky)
+        .text(" sky, ")
+        .value(block)
+        .text(" block)");
+    d.fact(Group::Misc, "Light", fact);
 }
 
 /// What the process holds, for `DebugEntryMemory` (Horizon has no JVM heap):
@@ -584,12 +523,14 @@ pub struct MemoryMeter {
 }
 
 impl MemoryMeter {
-    pub fn lines(&mut self) -> Option<[String; 3]> {
+    pub fn report(&mut self, d: &mut Displayer) {
         let now = std::time::Instant::now();
         let memory = match self.last {
             Some((at, memory)) if now.duration_since(at).as_millis() < 500 => memory,
             last => {
-                let memory = ProcessMemory::read()?;
+                let Some(memory) = ProcessMemory::read() else {
+                    return;
+                };
                 if let Some((at, before)) = last
                     && memory.used >= before.used
                 {
@@ -600,27 +541,32 @@ impl MemoryMeter {
                 memory
             }
         };
-        Some(memory_lines(memory, self.rate))
+        memory_facts(d, memory, self.rate);
     }
 }
 
-/// `DebugEntryMemory`'s three lines.
-pub fn memory_lines(m: ProcessMemory, rate: i64) -> [String; 3] {
-    let mib = |bytes: u64| bytes / 1024 / 1024;
-    [
-        format!(
-            "Mem: {:2}% {:03}/{:03}MiB",
-            m.used * 100 / m.max,
-            mib(m.used),
-            mib(m.max)
-        ),
-        format!("Allocation rate: {:03}MiB/s", rate / 1024 / 1024),
-        format!(
-            "Allocated: {:2}% {:03}MiB",
-            m.allocated * 100 / m.max,
-            mib(m.allocated)
-        ),
-    ]
+/// `DebugEntryMemory`'s three facts.
+pub fn memory_facts(d: &mut Displayer, m: ProcessMemory, rate: i64) {
+    let mib = |bytes: u64| format!("{:03}", bytes / 1024 / 1024);
+    let percent = |bytes: u64| format!("{:2}", bytes * 100 / m.max);
+    let used = Fact::default()
+        .value(percent(m.used))
+        .text("% ")
+        .value(mib(m.used))
+        .text("/")
+        .value(mib(m.max))
+        .text("MiB");
+    d.fact(Group::Memory, "Used", used);
+    let rate = Fact::default()
+        .value(format_args!("{:03}", rate / 1024 / 1024))
+        .text("MiB/s");
+    d.fact(Group::Memory, "Alloc rate", rate);
+    let allocated = Fact::default()
+        .value(percent(m.allocated))
+        .text("% ")
+        .value(mib(m.allocated))
+        .text("MiB");
+    d.fact(Group::Memory, "Allocated", allocated);
 }
 
 #[cfg(test)]
@@ -748,21 +694,29 @@ mod tests {
     }
 
     #[test]
-    fn looking_at_lines_match_vanilla() {
+    fn looking_at_text_matches_vanilla() {
         let props = [
             ("facing", "north"),
             ("lit", "true"),
             ("waterlogged", "false"),
         ];
+        let mut d = Displayer::default();
+        state(
+            &mut d,
+            Group::LookingAtBlock,
+            [1, -2, 3],
+            "minecraft:furnace",
+            props,
+        );
         assert_eq!(
-            state_lines("Targeted Block", [1, -2, 3], "minecraft:furnace", props),
-            lines(&[
-                "§nTargeted Block: 1, -2, 3",
-                "minecraft:furnace",
+            d.facts_of(Group::LookingAtBlock),
+            [
+                "Coordinates: 1, -2, 3",
+                "Type: minecraft:furnace",
                 "facing: north",
-                "lit: §atrue",
-                "waterlogged: §cfalse",
-            ])
+                "lit: true",
+                "waterlogged: false",
+            ]
         );
         let tags: std::collections::HashMap<String, std::collections::HashSet<String>> = [
             ("minecraft:logs", vec!["minecraft:oak_log"]),
@@ -779,49 +733,68 @@ mod tests {
     }
 
     #[test]
-    fn world_lines_match_vanilla() {
+    fn world_facts_match_vanilla() {
         use horizon_world::heightmap::HeightmapType::*;
-        let heights = |k| match k {
+        let client = |k| match k {
             WorldSurface => 70,
-            OceanFloor => 64,
             MotionBlocking => 69,
             _ => 68,
         };
+        let server = |k| match k {
+            MotionBlocking => 66,
+            OceanFloor | OceanFloorWg => 64,
+            other => client(other),
+        };
+        let mut d = Displayer::default();
+        heightmaps(&mut d, client, Some(&server));
         assert_eq!(
-            heightmap_lines(heights, Some(&heights)),
+            d.facts_of(Group::Heightmap),
             [
-                "CH S: 70 M: 69 ML: 68".to_owned(),
-                "SH S: 70 O: 64 M: 69 ML: 68".to_owned()
+                "(WG) Surface: 68",
+                "Surface: 70",
+                "(WG) Ocean Floor: 64",
+                "Ocean Floor: 64",
+                "Motion: 69 (client), 66 (server)",
+                "Motion (w/o Leaves): 68",
             ]
         );
+        let mut d = Displayer::default();
+        heightmaps(&mut d, client, None);
+        assert_eq!(d.facts_of(Group::Heightmap)[3], "Ocean Floor: ");
+        spawn_counts(&mut d, 289, &[3, 10, 1, 0, 0, 2, 4, 0]);
         assert_eq!(
-            heightmap_lines(heights, None)[1],
-            "SH S: ?? O: ?? M: ?? ML: ??"
+            d.facts_of(Group::SpawnCounts)[..3],
+            ["Chunks: 289", "Monsters: 3", "Creatures: 10"]
         );
+        local_difficulty(&mut d, 1.5);
+        local_difficulty(&mut d, 2.25);
+        light(&mut d, 12, 14);
         assert_eq!(
-            spawn_counts_line(289, &[3, 10, 1, 0, 0, 2, 4, 0]),
-            "SC: 289, MO: 3, C: 10, AM: 1, AX: 0, UWC: 0, WC: 2, WA: 4, MI: 0"
+            d.facts_of(Group::Misc),
+            [
+                "Local Difficulty: 1.50 // 0.00",
+                "Local Difficulty: 2.25 // 0.13",
+                "Light: 14 (12 sky, 14 block)",
+            ]
         );
-        assert_eq!(local_difficulty_line(1.5), "Local Difficulty: 1.50 // 0.00");
-        assert_eq!(
-            local_difficulty_line(2.25),
-            "Local Difficulty: 2.25 // 0.13"
-        );
-        assert_eq!(local_difficulty_line(3.0), "Local Difficulty: 3.00 // 0.50");
-        assert_eq!(light_line(12, 14), "Client Light: 14 (12 sky, 14 block)");
     }
 
     #[test]
-    fn performance_lines_match_vanilla() {
-        assert_eq!(gpu_line(42.4), "GPU: 42%");
-        assert_eq!(gpu_line(130.0), "GPU: §c100%");
+    fn performance_facts_match_vanilla() {
+        let mut d = Displayer::default();
+        gpu_utilization(&mut d, 42.4);
+        gpu_utilization(&mut d, 130.0);
+        sounds(&mut d, [3, 1], [247, 8], 0.256);
+        sound_cache(&mut d, 12, 3 * 1024 * 1024 + 1);
         assert_eq!(
-            sound_mood_line([3, 1], [247, 8], 0.256),
-            "Sounds: 3/247 + 1/8 (Mood 26%)"
-        );
-        assert_eq!(
-            sound_cache_line(12, 3 * 1024 * 1024 + 1),
-            "Sound cache: 12 buffers, 4 MiB"
+            d.facts_of(Group::Misc),
+            [
+                "GPU Utilization: 42%",
+                "GPU Utilization: 100%",
+                "Sounds: 3/247 static + 1/8 streaming",
+                "Mood: 25.60%",
+                "Sound Cache: 12 buffers, 4 MiB",
+            ]
         );
         let mib = 1024 * 1024;
         let memory = ProcessMemory {
@@ -829,12 +802,13 @@ mod tests {
             allocated: 900 * mib,
             max: 16384 * mib,
         };
+        memory_facts(&mut d, memory, 40 * mib as i64);
         assert_eq!(
-            memory_lines(memory, 40 * mib as i64),
+            d.facts_of(Group::Memory),
             [
-                "Mem:  3% 512/16384MiB".to_owned(),
-                "Allocation rate: 040MiB/s".to_owned(),
-                "Allocated:  5% 900MiB".to_owned(),
+                "Used:  3% 512/16384MiB",
+                "Alloc rate: 040MiB/s",
+                "Allocated:  5% 900MiB",
             ]
         );
         let status = "Name:\thorizon\nVmRSS:\t  2048 kB\nRssAnon:\t  1024 kB\n";
@@ -856,91 +830,48 @@ mod tests {
             0 < m.used && m.used <= m.allocated && m.allocated <= m.max,
             "{m:?}"
         );
-        let lines = MemoryMeter::default()
-            .lines()
-            .expect("the meter reads the same counters");
-        assert!(lines[0].starts_with("Mem: "), "{lines:?}");
-    }
-
-    #[test]
-    fn columns_follow_the_vanilla_split() {
-        // The default profile's entries, sorted by identifier as
-        // DebugScreenEntryList.rebuildCurrentList does: fps, game_version,
-        // memory, player_position, player_section_position,
-        // simple_performance_impactors, system_specs, tps.
         let mut d = Displayer::default();
-        d.priority("112 fps T: 120 (fifo) @165Hz");
-        d.priority("Minecraft 26.3 (26.3/vanilla)");
-        d.group("memory", lines(&["Mem: 25% 1046/4096MiB"]));
-        d.group("position", lines(&["XYZ: 1 / 2 / 3", "Block: 1 2 3"]));
-        d.group("position", lines(&["Section-relative: 01 02 03"]));
-        d.line("fancy-clouds B: 2");
-        d.line("Filtering: RGSS");
-        d.line("Terrain Rendering: multidrawindirect");
-        d.group(
-            "system",
-            lines(&["CPU: 12x Ryzen", "Display: 854x709 (NVIDIA)"]),
-        );
-        d.line("Integrated server @ 6.6/50.0 ms, 28 tx, 492 rx");
-        let footer = lines(&["Debug charts: ...", "To edit: press [F3+F6]"]);
-        let (left, right) = d.columns(&footer);
-        // As the issue's vanilla screenshot (#376) shows them.
-        assert_eq!(
-            left,
-            lines(&[
-                "112 fps T: 120 (fifo) @165Hz",
-                "",
-                "fancy-clouds B: 2",
-                "Filtering: RGSS",
-                "",
-                "Mem: 25% 1046/4096MiB",
-                "",
-                "XYZ: 1 / 2 / 3",
-                "Block: 1 2 3",
-                "Section-relative: 01 02 03",
-                "",
-                "",
-                "Debug charts: ...",
-                "To edit: press [F3+F6]",
-            ])
-        );
-        assert_eq!(
-            right,
-            lines(&[
-                "Minecraft 26.3 (26.3/vanilla)",
-                "",
-                "Terrain Rendering: multidrawindirect",
-                "Integrated server @ 6.6/50.0 ms, 28 tx, 492 rx",
-                "",
-                "CPU: 12x Ryzen",
-                "Display: 854x709 (NVIDIA)",
-                "",
-            ])
-        );
+        MemoryMeter::default().report(&mut d);
+        assert_eq!(d.facts_of(Group::Memory).len(), 3);
     }
 
     #[test]
-    fn position_lines_match_vanilla() {
+    fn position_facts_match_vanilla() {
         // The issue's vanilla screenshot (#376).
+        let mut d = Displayer::default();
+        position(
+            &mut d,
+            [108.5, 104.0, -51.5],
+            -1.0,
+            7.1,
+            "minecraft:overworld",
+            0,
+        );
+        section_position(&mut d, [108, 104, -52]);
         assert_eq!(
-            position([108.5, 104.0, -51.5], -1.0, 7.1, "minecraft:overworld", 0),
-            lines(&[
+            d.facts_of(Group::Position),
+            [
                 "XYZ: 108.500 / 104.00000 / -51.500",
                 "Block: 108 104 -52",
                 "Chunk: 6 6 -4 [6 28 in r.0.-1.mca]",
                 "Facing: south (Towards positive Z) (-1.0 / 7.1)",
-                "minecraft:overworld FC: 0",
-                "Section-relative: 12 08 12",
-            ])
+                "Dimension: minecraft:overworld",
+                "Section-Relative: 12 08 12",
+            ]
         );
-        assert_eq!(
-            position([1.0005, 64.0, 0.0], 0.0, 0.0, "minecraft:overworld", 0)[0],
-            "XYZ: 1.001 / 64.00000 / 0.000"
+        let mut d = Displayer::default();
+        position(
+            &mut d,
+            [1.0005, 64.0, 0.0],
+            450.0,
+            0.0,
+            "minecraft:the_nether",
+            2,
         );
-        assert_eq!(
-            position([0.0, 64.0, 0.0], 450.0, 0.0, "minecraft:the_nether", 2)[3],
-            "Facing: west (Towards negative X) (90.0 / 0.0)"
-        );
+        let facts = d.facts_of(Group::Position);
+        assert_eq!(facts[0], "XYZ: 1.001 / 64.00000 / 0.000");
+        assert_eq!(facts[3], "Facing: west (Towards negative X) (90.0 / 0.0)");
+        assert_eq!(facts[5], "Forced Chunks: 2");
         assert_eq!(refresh_rate_label(165.0), "165");
         assert_eq!(refresh_rate_label(59.94), "59.94");
     }

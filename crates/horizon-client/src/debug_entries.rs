@@ -2,6 +2,7 @@
 //! what each F3 line block and debug renderer is, whether it shows always,
 //! only in the overlay or never, the two built-in profiles, and
 //! `debug-profile.json` beside `options.txt`, which keeps them.
+use crate::debug_layout::Group;
 use mod_api::{DebugEntry, DebugGroup, DebugRenderer, Identifier};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -249,18 +250,18 @@ pub fn search(search: &str) -> Vec<Entry> {
     entries
 }
 
-/// The `DebugScreenDisplayer` group key of a vanilla group.
-pub fn group_key(group: DebugGroup) -> &'static str {
+/// The screen group of a mod's `DebugGroup`.
+pub fn screen_group(group: DebugGroup) -> Group {
     match group {
-        DebugGroup::Position => "position",
-        DebugGroup::Light => "light",
-        DebugGroup::Memory => "memory",
-        DebugGroup::LookingAtBlock => "looking_at_block",
-        DebugGroup::LookingAtEntity => "looking_at_entity",
-        DebugGroup::LookingAtFluid => "looking_at_fluid",
-        DebugGroup::ChunkGeneration => "chunk_generation",
+        DebugGroup::Position => Group::Position,
+        DebugGroup::Light => Group::Light,
+        DebugGroup::Memory => Group::Memory,
+        DebugGroup::LookingAtBlock => Group::LookingAtBlock,
+        DebugGroup::LookingAtEntity => Group::LookingAtEntity,
+        DebugGroup::LookingAtFluid => Group::LookingAtFluid,
+        DebugGroup::ChunkGeneration => Group::ChunkGeneration,
         // Has no lines: `mod_lines` leaves it out.
-        DebugGroup::Renderer => "renderer",
+        DebugGroup::Renderer => Group::Misc,
     }
 }
 
@@ -710,7 +711,7 @@ mod tests {
             groups,
             [(DebugGroup::Memory, vec!["mymod:tick_cost: 3 ms".to_owned()])]
         );
-        assert_eq!(group_key(groups[0].0), "memory");
+        assert_eq!(screen_group(groups[0].0), Group::Memory);
     }
 
     #[test]
