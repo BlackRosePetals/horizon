@@ -9859,8 +9859,8 @@ impl Game<'_> {
             if worn_first {
                 self.mob_block_geometry(mob, camera, alpha, packed, None, out);
             }
-            // Other players on a server: PlayerRenderer's HumanoidArmorLayer.
-            let armor = if is_player {
+            // Other players and mannequins on a server: AvatarRenderer's HumanoidArmorLayer.
+            let armor = if horizon_client::mobs::render::avatar(mob) {
                 self.worn_armor_layers(mob)
             } else {
                 Vec::new()

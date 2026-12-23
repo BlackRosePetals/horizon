@@ -500,6 +500,11 @@ impl Game<'_> {
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
         // A screen's entity: custom entity model animations see is_in_gui = 1.
         let worn = self.mob_armor_layers(mob);
+        let armor = if horizon_client::mobs::render::avatar(mob) {
+            self.worn_armor_layers(mob)
+        } else {
+            Vec::new()
+        };
         // The local player's own model cloned for a screen carries the synthetic
         // id 0 (`Mob::new(0, ..)` in `tick_player_model`): tell a listener the
         // player's server id for it, as the world draw does. Screen-made kinds
@@ -523,7 +528,7 @@ impl Game<'_> {
                     FULL_BRIGHT,
                     self.res.mob_data(),
                     &worn,
-                    &[],
+                    &armor,
                     Default::default(),
                     added.is_some().then_some(&mut parts),
                     out,

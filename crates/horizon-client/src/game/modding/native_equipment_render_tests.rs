@@ -167,3 +167,71 @@ fn a_mod_hides_this_windows_players_held_item() {
         assert_eq!(held(game, true).len(), without.len());
     });
 }
+
+/// A mannequin wears armour like a player: `AvatarRenderer`'s HumanoidArmorLayer
+/// draws each worn piece in the world and in a screen's entity preview
+/// (horizon-rust/horizon#25641).
+#[test]
+#[ignore = "daily"]
+fn a_mannequin_draws_its_worn_armour() {
+    super::native_entity_refs::tests::with_client_game(|game| {
+        game.mobs.clear();
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:mannequin")
+            .unwrap()
+            .clone();
+        let at = horizon_core::geometry::Vec3::new(0.5, 64.0, 0.5);
+        game.mobs.push(Mob::new(91, kind, at, 0.0));
+        let wear = |game: &mut Game<'_>, pieces: &[(usize, &str)]| {
+            game.mobs[0].extra.equipment = Default::default();
+            for &(slot, item) in pieces {
+                game.mobs[0]
+                    .extra
+                    .equipment
+                    .set(slot, Some(ItemStack::new(item, 1)));
+            }
+            mob_frame(game)
+        };
+        use horizon_items::equipment::{CHEST, FEET, HEAD, LEGS};
+        let bare = wear(game, &[]);
+        assert!(!bare.is_empty(), "the mannequin draws its body");
+        for (slot, item) in [
+            (HEAD, "minecraft:iron_helmet"),
+            (CHEST, "minecraft:iron_chestplate"),
+            (LEGS, "minecraft:iron_leggings"),
+            (FEET, "minecraft:iron_boots"),
+        ] {
+            let worn = wear(game, &[(slot, item)]);
+            assert!(
+                worn.len() > bare.len(),
+                "{item} adds its armour layer to the mannequin"
+            );
+        }
+        let full = wear(
+            game,
+            &[
+                (HEAD, "minecraft:netherite_helmet"),
+                (CHEST, "minecraft:netherite_chestplate"),
+                (LEGS, "minecraft:netherite_leggings"),
+                (FEET, "minecraft:netherite_boots"),
+            ],
+        );
+        assert!(full.len() > bare.len(), "the full set draws");
+
+        // A screen's entity preview takes the same route.
+        let preview = |game: &Game<'_>| {
+            let mut out = Vec::new();
+            game.gui_entity_geometry(&game.mobs[0], &mut out);
+            out
+        };
+        let dressed = preview(game);
+        game.mobs[0].extra.equipment = Default::default();
+        let undressed = preview(game);
+        assert!(
+            dressed.len() > undressed.len(),
+            "a screen preview draws the mannequin's armour"
+        );
+    });
+}
