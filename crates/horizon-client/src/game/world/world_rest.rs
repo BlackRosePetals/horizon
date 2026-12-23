@@ -43,6 +43,8 @@ pub(super) fn load_world_rest(
         hidden: &[],
     };
     progress.set(6);
+    // Asked before and after the tables are built: a mod switched on or off meanwhile counts.
+    let shaped_before = super::world_entry::mods_shape_recipe_tables();
     // Independent tables load together, within the worker budget the settings
     // allow. Only the recipes and the stations read another table: the items.
     let load_items = || -> Result<_> {
@@ -344,6 +346,7 @@ pub(super) fn load_world_rest(
             conditions,
             registry,
             recipes_use_class_tags,
+            mods_shape_recipes: shaped_before || super::world_entry::mods_shape_recipe_tables(),
         },
         stations: Arc::new(stations),
         items: Arc::new(items),

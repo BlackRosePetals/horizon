@@ -820,6 +820,9 @@ struct WorldTableInputs {
     conditions: horizon_world::conditions::LoadConditions,
     registry: &'static horizon_world::registry::BlockRegistry,
     recipes_use_class_tags: bool,
+    /// The tables hold what a mod enabled at this load put there; one disabled since would
+    /// leave it in them.
+    mods_shape_recipes: bool,
 }
 
 /// Movement and climbing state tables rebound from `server_items` (remote
