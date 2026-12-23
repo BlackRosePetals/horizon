@@ -57,7 +57,7 @@ def main():
                      [build / 'world-edge.json', build / 'tick-counts.json', build / 'java.json'], 'java')
     env = lab.game_env(HORIZON_TEST_RESOURCES=args.resources.resolve(),
                        HORIZON_BED_RULE_WAKE_OUTPUT=run)
-    harness.run_logged(['cargo', 'test', '--locked', '--profile', 'fast', '-p', 'horizon-client', '--lib',
+    harness.run_logged(['cargo', 'test', '--locked', '-p', 'horizon-client', '--lib',
                         TEST, '--', '--ignored', '--exact'], build, 'rust', timeout=3600, env=env)
     if not run.is_file():
         raise AssertionError(f'the Rust probe wrote no trace: {build / "rust.log"}')

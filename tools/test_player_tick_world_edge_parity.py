@@ -64,7 +64,7 @@ def main():
     harness.java_run(build, classes, dependencies, ORACLE, [build / 'java.json', expected], 'java')
     env = lab.game_env(HORIZON_TEST_RESOURCES=args.resources.resolve(),
                        HORIZON_PLAYER_TICK_TRACE=run)
-    harness.run_logged(['cargo', 'test', '--locked', '--profile', 'fast', '-p', 'horizon-client', '--lib',
+    harness.run_logged(['cargo', 'test', '--locked', '-p', 'horizon-client', '--lib',
                         TEST, '--', '--ignored', '--exact'], build, 'rust', timeout=3600, env=env)
     if not run.is_file():
         raise AssertionError(f'the Rust probe wrote no trace: {build / "rust.log"}')
@@ -75,7 +75,7 @@ def main():
     if rust != vanilla:
         raise AssertionError(f'the world edge differs: vanilla {vanilla}; Horizon {rust}')
     counter_test = 'game::remote::tests::client_five_reads_window_tick_count_bar_facts_and_channel'
-    harness.run_logged(['cargo', 'test', '--locked', '--profile', 'fast', '-p', 'horizon-client', '--lib',
+    harness.run_logged(['cargo', 'test', '--locked', '-p', 'horizon-client', '--lib',
                         counter_test, '--', '--ignored', '--exact'], build, 'counts', timeout=3600,
                        env=lab.game_env(HORIZON_TEST_RESOURCES=args.resources.resolve(),
                                         HORIZON_CLIENT_COUNT_TRACE=counts))
