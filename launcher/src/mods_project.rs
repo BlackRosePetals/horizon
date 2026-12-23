@@ -18,7 +18,7 @@ use horizon_launcher::browser::{
     details::{self, Dependency, DependencyKind, Details, Environment, Filters, Image, Sort, Tags},
     images, java, Kind as PackKind, Project, SourceId, Support, Version,
 };
-use horizon_theme::glass::{fill, ink, radius};
+use horizon_theme::glass::{fill, ink};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -595,27 +595,6 @@ impl Launcher {
             .children(self.mods_filters_body(cx))
     }
 
-    pub(super) fn glass_mods_control(&self, id: &'static str, open: bool) -> Stateful<Div> {
-        keyboard(
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(8.))
-                .h(px(44.))
-                .px(px(14.))
-                .rounded(px(radius::ROW))
-                .bg(white(if open { fill::FIELD_FOCUS } else { fill::FIELD }))
-                .hover(|s| s.bg(white(fill::FIELD_FOCUS)))
-                .cursor_pointer()
-                .font_family(horizon_theme::glass::FONT)
-                .text_size(px(14.))
-                .text_color(white(ink::FULL)),
-            &self.theme,
-        )
-    }
-
     pub(super) fn mods_filters_trigger(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let active = self.mods.browse.filters.picked();
@@ -645,9 +624,15 @@ impl Launcher {
                         .child(active.to_string()),
                 )
             };
-            self.glass_mods_control("mods-filters", shown)
-                .child(icon)
-                .child(tr("Filters"))
+            ui::disclosure(
+                "mods-filters",
+                ui::FIELD_HEIGHT,
+                shown,
+                tr("Filters").into(),
+                &t,
+            )
+            .child(icon.relative())
+            .child(div().relative().child(tr("Filters")))
         } else {
             button(
                 "mods-filters",

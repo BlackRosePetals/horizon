@@ -31,7 +31,8 @@ impl Launcher {
             .id("language-list")
             .flex()
             .flex_col()
-            .max_h(px(360.))
+            // Ten and a half rows: the cut one shows that the list scrolls.
+            .max_h(px(378.))
             .overflow_y_scroll();
         for choice in std::iter::once(None).chain(Language::ALL.map(Some)) {
             let id = choice.map_or("system", Language::code);
@@ -69,7 +70,7 @@ impl Launcher {
         gpui::deferred(
             div()
                 .absolute()
-                .top(px(theme::CONTROL + 6.))
+                .top(px(ui::CONTROL_HEIGHT + 6.))
                 .right_0()
                 .child(gpui::anchored().anchor(gpui::Anchor::TopRight).child(menu)),
         )
@@ -78,7 +79,16 @@ impl Launcher {
 
     pub(super) fn language_row(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
-        let mut wrap = div().relative().child(
+        let name = choice_name(self.settings.language);
+        let picker = if t.glass {
+            ui::picker(
+                "language-picker",
+                name,
+                ui::CONTROL_HEIGHT,
+                self.language_menu,
+                &t,
+            )
+        } else {
             keyboard(div().id("language-picker"), &t)
                 .relative()
                 .flex()
@@ -97,17 +107,19 @@ impl Launcher {
                         .text_size(px(15.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.ink)
-                        .child(choice_name(self.settings.language)),
+                        .child(name),
                 )
                 .child(blocks::icon("chevron-down", 16., t.muted))
-                .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                    if this.closed_by_this_press(event) {
-                        return;
-                    }
-                    this.language_menu = !this.language_menu;
-                    cx.notify();
-                })),
-        );
+        };
+        let mut wrap = div().relative().child(picker.on_click(cx.listener(
+            |this, event: &ClickEvent, _, cx| {
+                if this.closed_by_this_press(event) {
+                    return;
+                }
+                this.language_menu = !this.language_menu;
+                cx.notify();
+            },
+        )));
         if self.language_menu && t.glass {
             wrap = wrap.child(self.glass_language_menu(cx));
         } else if self.language_menu {

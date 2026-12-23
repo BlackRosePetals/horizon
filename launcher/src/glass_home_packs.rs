@@ -146,6 +146,7 @@ impl Launcher {
                 danger_button(
                     format!("{key}-trash").into(),
                     tr("Click again to remove").into(),
+                    &t,
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let gone = gone.clone();

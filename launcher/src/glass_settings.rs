@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::glass_ui::{self as ui, white};
-use horizon_theme::glass::{ink, radius};
+use horizon_theme::glass::{fill, ink, radius};
 
 /// The index of Updates in [`SECTIONS`], for deep-linking straight to Settings → Updates.
 pub(super) const UPDATES_SECTION: usize = 3;
@@ -892,13 +892,17 @@ impl Launcher {
             .items_center()
             .gap(px(10.))
             .w_full()
-            .h(px(40.))
+            .h(px(ui::CONTROL_HEIGHT))
             .pl(px(12.))
             .pr(px(6.))
             .cut_straight()
-            .rounded(px(radius::ROW))
-            .bg(white(if focused { 0.11 } else { 0.06 }))
-            .child(ui::back_edge(radius::ROW, 0.))
+            .rounded(px(radius::CONTROL))
+            .bg(white(if focused {
+                fill::FIELD_FOCUS
+            } else {
+                fill::FIELD
+            }))
+            .child(ui::back_edge(radius::CONTROL, 0.))
             .cursor_text()
             .font_family(horizon_theme::glass::FONT)
             .text_size(px(14.))

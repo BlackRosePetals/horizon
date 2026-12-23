@@ -221,8 +221,7 @@ impl Launcher {
         )
     }
 
-    /// The "Sort by" dropdown beside the search: as tall and as round as the search, white at
-    /// 7 % like it; the choices on a glass popover under it, the chosen one ticked.
+    /// The sort picker matches the search field's height and opens above the results.
     fn glass_mods_sort(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let sorts = self.mods_sorts();
@@ -238,25 +237,20 @@ impl Launcher {
             .find(|(value, _)| Some(*value) == shown)
             .map_or("", |(_, label)| *label);
         let open = self.mods.browse.sort_menu;
-        let button = self
-            .glass_mods_control("mods-sort", open)
-            .child(trf("Sort by: {order}", &[("order", tr(name))]))
-            .child(
-                ui::icon("arrow-down-01", 16., white(ink::NOTE)).with_transformation(
-                    gpui::Transformation::rotate(gpui::radians(if open {
-                        std::f32::consts::PI
-                    } else {
-                        0.
-                    })),
-                ),
-            )
-            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                if this.closed_by_this_press(event) {
-                    return;
-                }
-                this.mods.browse.sort_menu = !this.mods.browse.sort_menu;
-                cx.notify();
-            }));
+        let button = ui::picker(
+            "mods-sort",
+            trf("Sort by: {order}", &[("order", tr(name))]),
+            ui::FIELD_HEIGHT,
+            open,
+            &t,
+        )
+        .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+            if this.closed_by_this_press(event) {
+                return;
+            }
+            this.mods.browse.sort_menu = !this.mods.browse.sort_menu;
+            cx.notify();
+        }));
         let mut wrap = div().relative().flex_none().child(button);
         if open {
             let mut menu = ui::drop_in("mods-sort-menu", ui::popover(220.))
@@ -285,7 +279,14 @@ impl Launcher {
                 );
             }
             wrap = wrap.child(
-                gpui::deferred(div().absolute().top(px(52.)).left_0().child(menu)).with_priority(1),
+                gpui::deferred(
+                    div()
+                        .absolute()
+                        .top(px(ui::FIELD_HEIGHT + 8.))
+                        .left_0()
+                        .child(menu),
+                )
+                .with_priority(1),
             );
         }
         wrap
