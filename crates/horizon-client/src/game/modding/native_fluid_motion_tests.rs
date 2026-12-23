@@ -20,7 +20,7 @@ struct LavaSwim {
 }
 
 fn lava(fluid: &str) -> bool {
-    matches!(fluid, "minecraft:lava" | "minecraft:flowing_lava")
+    fluid == "minecraft:lava"
 }
 
 #[mod_api::__subscriptions]
@@ -162,7 +162,7 @@ fn motion(game: &mut Game<'_>, side: LoopSide, fluid: &str, resistant: bool) -> 
         .unwrap();
     run.dive_delta = world.player.velocity.y - without_sneak;
     *world.player = before_dive;
-    if side == LoopSide::Server && lava(fluid) {
+    if side == LoopSide::Server && fluid.ends_with("lava") {
         world.player.velocity = Vec3::new(0.0, 0.0, 0.2);
         world.server_travel().unwrap();
         assert_eq!(
@@ -181,7 +181,11 @@ fn exercise(game: &mut Game<'_>, side: LoopSide) {
                 "lava_swim",
                 Box::new(LavaSwim {
                     side,
-                    expected_fluid: fluid,
+                    // 26.4 registers each fluid once: flowing lava is lava.
+                    expected_fluid: match fluid {
+                        "minecraft:flowing_lava" => "minecraft:lava",
+                        other => other,
+                    },
                 }),
             )]
         } else {

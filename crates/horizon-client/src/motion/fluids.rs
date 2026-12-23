@@ -482,9 +482,8 @@ impl MotionWorld<'_, '_, '_> {
             let eye = tracker.fluid;
             if self.can_swim_in(eye) {
                 eye_allowed = true;
-                can_start |= feet.is_some_and(|feet| {
-                    feet.same_family(eye) && (feet == eye || self.can_swim_in(feet))
-                });
+                // One fluid, flowing or not, since 26.4: its answer is the eyes'.
+                can_start |= feet.is_some_and(|feet| feet.same_family(eye));
             }
         }
         Some((eye_allowed, can_start))
