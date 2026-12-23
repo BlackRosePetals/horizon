@@ -881,7 +881,8 @@ impl PadRouter {
             Some(index) => {
                 let entry = &mut self.xbox[index];
                 if entry.1 != target {
-                    *entry = (id, target, xbox::Link::start(target), Instant::now(), 0);
+                    entry.2.retarget(target);
+                    (entry.1, entry.3, entry.4) = (target, Instant::now(), 0);
                     self.lights.retain(|(pad, _)| *pad != id);
                 } else if entry.2.open().is_some() {
                     // A recovered link gets a fresh retry budget if it disappears again.
@@ -936,10 +937,11 @@ impl PadRouter {
         }
         // A pad the output can't drive (a DualSense), or one it hasn't opened (still looking, or
         // Linux without access to its hidraw node): gilrs' force feedback still buzzes its grips.
-        // Never both at once: they overwrite each other's state.
+        // Never both at once: they overwrite each other's state. Where gilrs has no force feedback
+        // (macOS), the writer keeps the pulse for the pad it is still opening.
         let Some(index) = self
             .link(id)
-            .filter(|&index| self.xbox[index].2.open().is_some())
+            .filter(|&index| self.xbox[index].2.open().is_some() || !self.has_grips(id))
         else {
             self.play_grips(id, pulses);
             return;
@@ -967,6 +969,14 @@ impl PadRouter {
                 }
             });
         }
+    }
+
+    /// Whether gilrs' force feedback reaches pad `id`'s grips.
+    fn has_grips(&self, id: PadId) -> bool {
+        self.gilrs
+            .as_ref()
+            .and_then(|g| g.connected_gamepad(id))
+            .is_some_and(|pad| pad.is_ff_supported())
     }
 
     /// Play `pulses` on pad `id`'s grips through gilrs' force feedback.

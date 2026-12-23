@@ -13,9 +13,11 @@ Horizon adaptation:
 Player direction and variant curation: Atreus171
 Native integration: Horizon contributors
 
-The Xbox, PlayStation and Nintendo variants use adapted crops from the
-GreatDocBrown sheets. Platform-specific D-pads, shared stick-click glyphs,
-canvas sizing and placement follow Atreus171's local controller packs.
+The Xbox, PlayStation, Nintendo and Steam variants use adapted crops from the
+GreatDocBrown sheets. The Steam shoulder and trigger glyphs (st_l1, st_l2,
+st_r1, st_r2) are Horizon's Xbox ones, recoloured by Atreus171 with Steam's
+labels. Platform-specific D-pads, shared stick-click glyphs, canvas sizing
+and placement follow Atreus171's local controller packs.
 
 Reference-sheet provenance:
 gdb-playstation-2.png is a modified reference sheet prepared and supplied

@@ -182,7 +182,7 @@ by The Pixelify Sans Project Authors, licensed under the SIL Open Font License 1
 
 ## GreatDocBrown controller glyphs
 
-`crates/horizon-client/assets/horizon/textures/gui/controller/{xb,psx,nx}_*.png` adapt
+`crates/horizon-client/assets/horizon/textures/gui/controller/{xb,psx,nx,st}_*.png` adapt
 [GreatDocBrown's Gamepad UI / Controller Prompts Pack](https://greatdocbrown.itch.io/gamepad-ui),
 released by its author under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Atreus171 directed and
