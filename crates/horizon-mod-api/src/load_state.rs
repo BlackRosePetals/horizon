@@ -665,6 +665,7 @@ mod tests {
 
     #[test]
     fn contained_out_of_phase_call_returns_named_refusal_without_panicking() {
+        crate::__private::initialize().unwrap();
         use crate::prelude::EntitiesHost as _;
         struct LocalHost;
         impl Host for LocalHost {}
@@ -690,6 +691,7 @@ mod tests {
 
     #[test]
     fn contained_refusal_latches_first_violation_even_when_mod_catches_unwind() {
+        crate::__private::initialize().unwrap();
         let _phase = PhaseOwner::scope(ModPhase::Config);
         let _mod_guard = crate::content::crash::enter_native_mod(crate::content::crash::ModCall {
             id: "sneaky_mod",
@@ -709,6 +711,7 @@ mod tests {
 
     #[test]
     fn contained_scope_allows_valid_calls_and_propagates_non_phase_panics() {
+        crate::__private::initialize().unwrap();
         let _phase = PhaseOwner::scope(ModPhase::Setup);
         let ok = crate::__private::contain_phase_refusals(|| {
             check_access("setting", LoadAccess::WorldOnly);
