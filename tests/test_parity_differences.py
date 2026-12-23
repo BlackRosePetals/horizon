@@ -9,14 +9,10 @@ from unittest import mock
 from tools import parity, parity_differences as differences
 from tests.environment import patched_environment
 
-# The pre-registry lists (tools/parity_hosts.json's known_failing/known_flaky at the base), as independent
-# expected values: the migration must reproduce them entry for entry, reasons verbatim.
+# The registry's known-failing and known-flaky lists as independent expected values, reasons verbatim. An entry
+# leaves both this list and tools/differences/ once parity-main passes its harness.
 KNOWN_FAILING = {
-    "block_removal": "#18133: keeps banner_patterns:[] on dropped banners; no `set` record when a block-entity block is replaced",
-    "crafter": "#18133: hopper minecart slot0 record missing",
-    "datafix": "#18133: runner's .local resolves into shared-local, so every shard refuses its default root",
     "dragon_render": "#18133: dragon tests exit 101; Rust log not in the artifact",
-    "portal_cooldown": "#18133: cooldown test fails; Rust log not in the artifact",
     "save_roundtrip": "#18133: level.dat gains fml and horizon keys",
     "seed_sync": "#18133: summoned armor stand gets a different UUID",
 }
@@ -38,10 +34,13 @@ def entry(**overrides):
     return {**base, **overrides}
 
 
+DATAFIX = entry(id="known-failing-datafix", name="datafix", harness="datafix(#\\d+)?")
+
+
 class RegistryTests(unittest.TestCase):
-    def test_the_registry_holds_one_entry_per_migrated_case_with_verbatim_reasons(self):
+    def test_the_registry_holds_exactly_the_expected_entries_with_verbatim_reasons(self):
         entries = differences.load()
-        self.assertEqual(len(entries), 14)
+        self.assertEqual(len(entries), 10)
         self.assertEqual({e["kind"] for e in entries}, {"deliberate", "quarantine", "known-failing", "known-flaky"})
         self.assertEqual(differences.harness_reasons("known-failing", entries=entries), KNOWN_FAILING)
         self.assertEqual(differences.harness_reasons("known-flaky", entries=entries), KNOWN_FLAKY)
@@ -61,13 +60,11 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(parity.known_flaky({"known_flaky": {"food": "timer"}}), {"food": "timer"})
 
     def test_patterns_match_by_full_harness_or_shard_case_id(self):
-        entries = {e["id"]: e for e in differences.load()}
-        datafix = entries["known-failing-datafix"]
-        self.assertTrue(differences.matches_harness(datafix, "datafix"))
-        self.assertTrue(differences.matches_harness(datafix, "datafix#2"))
-        self.assertFalse(differences.matches_harness(datafix, "datafix_other"))
-        self.assertTrue(differences.matches_harness(entries["known-failing-crafter"], "crafter"))
-        self.assertFalse(differences.matches_harness(entries["known-failing-crafter"], "crafter#1"))
+        self.assertTrue(differences.matches_harness(DATAFIX, "datafix"))
+        self.assertTrue(differences.matches_harness(DATAFIX, "datafix#2"))
+        self.assertFalse(differences.matches_harness(DATAFIX, "datafix_other"))
+        self.assertTrue(differences.matches_harness(entry(), "crafter"))
+        self.assertFalse(differences.matches_harness(entry(), "crafter#1"))
 
     def test_malformed_entries_are_refused(self):
         for bad in (entry(kind="sometimes"),
@@ -98,13 +95,14 @@ class ScorerTests(unittest.TestCase):
         return {row["id"]: row for row in differences.score_results(results, entries or differences.load())}
 
     def test_a_failing_known_case_is_excused_and_a_passing_one_is_stale(self):
-        rows = self.rows({"crafter": "fail", "datafix#1": "fail", "datafix#2": "pass", "sculk": "pass"})
+        entries = [entry(), DATAFIX]
+        rows = self.rows({"crafter": "fail", "datafix#1": "fail", "datafix#2": "pass", "sculk": "pass"}, entries)
         self.assertEqual((rows["known-failing-crafter"]["matched"], rows["known-failing-crafter"]["failed"],
                           rows["known-failing-crafter"]["stale"]), (["crafter"], 1, False))
         # One failing shard keeps the harness's entry live even though another shard passed.
         self.assertFalse(rows["known-failing-datafix"]["stale"])
         self.assertNotIn("sculk", [case for row in rows.values() for case in row["matched"]])
-        rows = self.rows({"crafter": {"status": "pass"}})
+        rows = self.rows({"crafter": {"status": "pass"}}, entries)
         self.assertTrue(rows["known-failing-crafter"]["stale"])
         lines = differences.report_lines(list(rows.values()))
         self.assertTrue(any(line.startswith("STALE known-failing-crafter:") for line in lines), lines)
@@ -227,7 +225,7 @@ class CliTests(unittest.TestCase):
     def test_report_mode_lists_every_entry_and_the_stale_ones(self):
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp) / "results.json"
-            results.write_text(json.dumps({"crafter": "pass", "datafix#1": "fail"}))
+            results.write_text(json.dumps({"seed_sync": "pass", "dragon_render": "fail"}))
             import io
             from contextlib import redirect_stdout
             out = io.StringIO()
@@ -235,9 +233,9 @@ class CliTests(unittest.TestCase):
                 code = differences.main(["--results", str(results)])
         text = out.getvalue()
         self.assertEqual(code, 0)
-        self.assertEqual(sum(line.startswith("ENTRY ") for line in text.splitlines()), 14)
-        self.assertIn("STALE known-failing-crafter:", text)
-        self.assertNotIn("STALE known-failing-datafix:", text)
+        self.assertEqual(sum(line.startswith("ENTRY ") for line in text.splitlines()), len(differences.load()))
+        self.assertIn("STALE known-failing-seed_sync:", text)
+        self.assertNotIn("STALE known-failing-dragon_render:", text)
 
 
 if __name__ == "__main__":
