@@ -186,10 +186,11 @@ impl Game<'_> {
     /// `renderOnFrame` (`MapDecorationType.showOnItemFrame`) are drawn: the
     /// screen's `map` skips the player arrows and the two markers.
     fn draw_map_decorations(&self, batch: &mut HudBatch, id: i32, x: f32, y: f32, scale: f32) {
-        let Some(map) = self.maps.data.get(id) else {
+        // Copied out: `mod_map_decorations` below locks the same map again.
+        let Some(decorations) = self.maps.data.get(id).map(|m| m.decorations.clone()) else {
             return;
         };
-        for d in map.decorations.iter().filter(|d| shown_on_frame(d.sprite)) {
+        for d in decorations.iter().filter(|d| shown_on_frame(d.sprite)) {
             let Some(s) = self.gui.atlas.gui_lookup(d.sprite) else {
                 continue;
             };
