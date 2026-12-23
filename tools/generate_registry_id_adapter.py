@@ -32,6 +32,7 @@ most of its properties.
 import argparse
 import json
 import re
+import zipfile
 from pathlib import Path
 
 try:
@@ -121,6 +122,38 @@ SUBSTITUTES = [
     (("minecraft:sound_event",), r"entity\.cushion\.(break|place)", r"block.wool.\1"),
     (("minecraft:sound_event",), r"entity\.cushion\.\w+", "block.wool.step"),
     (("minecraft:sound_event",), r"block\.shelf_mushroom\.(\w+)", r"block.fungus.\1"),
+    # 26.4's winter content. White sets for snow, pale stone for calcite, prismarine's blue for packed ice.
+    (BLOCKS, r"snow_bricks", "snow_block"),
+    (BLOCKS, r"snow_brick_(slab|stairs)", r"smooth_quartz_\1"),
+    (BLOCKS, r"snow_brick_wall", "diorite_wall"),
+    (BLOCKS, r"polished_calcite_bricks", "quartz_bricks"),
+    (BLOCKS, r"polished_calcite_brick_(slab|stairs)", r"quartz_\1"),
+    (BLOCKS, r"calcite_pillar", "quartz_pillar"),
+    (BLOCKS, r"(polished_)?calcite_(slab|stairs)", r"polished_diorite_\2"),
+    (BLOCKS, r"polished_calcite", "polished_diorite"),
+    (BLOCKS, r"(polished_calcite_brick|polished_calcite|calcite)_wall", "diorite_wall"),
+    (BLOCKS, r"packed_ice_bricks", "prismarine_bricks"),
+    (BLOCKS, r"packed_ice_brick_(slab|stairs)", r"prismarine_brick_\1"),
+    (BLOCKS, r"packed_ice_brick_wall", "prismarine_wall"),
+    (BLOCKS, r"chiseled_packed_ice", "packed_ice"),
+    (BLOCKS, r"chiseled_soulshale", "chiseled_polished_blackstone"),
+    (BLOCKS, r"brittle_ice", "ice"),
+    (BLOCKS, r"ice_crystal", "amethyst_cluster"),
+    (BLOCKS, r"icicle", "pointed_dripstone"),
+    (("minecraft:item", "minecraft:entity_type"), r"ice_ball", "snowball"),
+    # A frostbite is a zombie, and its entity data is a zombie's.
+    (("minecraft:entity_type",), r"frostbite", "husk"),
+    (("minecraft:item",), r"frostbite_spawn_egg", "husk_spawn_egg"),
+    (("minecraft:item",), r"music_disc_flurry", "music_disc_13"),
+    (("minecraft:particle_type",), r"freezing", "snowflake"),
+    (("minecraft:sound_event",), r"block\.(?:blue_ice|brittle_ice|frosted_ice|ice|ice_crystal|icicle|packed_ice)"
+                                 r"\.(break|fall|hit|place|step)", r"block.glass.\1"),
+    (("minecraft:sound_event",), r"entity\.frostbite\.(ambient|death|hurt|step)", r"entity.husk.\1"),
+    (("minecraft:sound_event",), r"entity\.ice_ball\.throw", "entity.snowball.throw"),
+    (("minecraft:sound_event",), r"entity\.frostbite\.throw", "entity.snowball.throw"),
+    (("minecraft:sound_event",), r"(entity\.ice_ball|block\.brittle_ice)\.(break|crack)", "block.glass.break"),
+    (("minecraft:sound_event",), r"block\.ice_crystal\.ambient", "block.amethyst_block.chime"),
+    (("minecraft:sound_event",), r"block\.icicle\.land", "block.pointed_dripstone.land"),
     (("minecraft:sound_event",), r"block\.\w+\.(break|fall|hit|place|step)", r"block.grass.\1"),
 ]
 # Registries that get substitutes, as the Substitutes fields name them.
@@ -137,6 +170,23 @@ def substitute(registry, name, has):
             if has(found):
                 return found
     return None
+
+
+def lacked_names(old_reg, new_reg, lang):
+    """(pinned item id or -1, translation key, English name) for the items and mobs the older version lacks: what
+    it is told an entry's name is, where it has no translation of its own."""
+    out = []
+    old_items, old_entities = entries(old_reg, "minecraft:item"), entries(old_reg, "minecraft:entity_type")
+    for name, i in sorted(entries(new_reg, "minecraft:item").items(), key=lambda kv: kv[1]):
+        path = name.split(":", 1)[1]
+        key = next((k for k in (f"item.minecraft.{path}", f"block.minecraft.{path}") if k in lang), None)
+        if name not in old_items and key:
+            out.append((i, key, lang[key]))
+    for name, _ in sorted(entries(new_reg, "minecraft:entity_type").items(), key=lambda kv: kv[1]):
+        key = "entity.minecraft." + name.split(":", 1)[1]
+        if name not in old_entities and key in lang:
+            out.append((-1, key, lang[key]))
+    return out
 
 
 def substitutes(registry, old, new):
@@ -325,6 +375,8 @@ def main():
                         help="another prepared version: reuse its generated tables when registry ids match")
     parser.add_argument("--substitutes", action="store_true",
                         help="also write the stand-ins for pinned entries the older version lacks")
+    parser.add_argument("--lacked-names", action="store_true",
+                        help="also emit the English names of the pinned items and mobs the older version lacks")
     parser.add_argument("--rename", action="append", default=[], metavar="REGISTRY:OLD=NEW",
                         help="an entry the pinned version knows by another name, e.g. "
                              "minecraft:command_argument_type:minecraft:color=minecraft:team_color")
@@ -472,6 +524,16 @@ def main():
             lacking = [by_id[i] for i, v in enumerate(table_) if v == NONE and by_id[i] not in o]
             if lacking:
                 print(f"{registry}: no stand-in for", ", ".join(lacking))
+    if args.lacked_names:
+        jar = args.new / "jars/client.jar" if args.new else lab.GAME / "jars/client.jar"
+        with zipfile.ZipFile(jar) as archive:
+            lang = json.loads(archive.read("assets/minecraft/lang/en_us.json"))
+        lines.append(f"/// The pinned items and mobs {old_info['id']}, the oldest release that may join, lacks: (pinned item id")
+        lines.append("/// or -1 for a mob, translation key, English name).")
+        lines.append("pub const LACKED_NAMES: &[(i32, &str, &str)] = &[")
+        lines.extend(f"    ({i}, {json.dumps(key)}, {json.dumps(name)}),"
+                     for i, key, name in lacked_names(old_reg, new_reg, lang))
+        lines.append("];")
     lines.append(f"/// Every table above, as the adapter reads them.")
     lines.append("pub const IDS: super::ids::Ids = super::ids::Ids {")
     if not inherit_components:

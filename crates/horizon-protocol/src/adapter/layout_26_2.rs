@@ -347,8 +347,8 @@ pub(super) fn award_stats(ids: &Ids, payload: &[u8]) -> Result<Vec<u8>> {
             STAT_MINED => ids.block.down(*value),
             STAT_KILLED | STAT_KILLED_BY => ids.entity_type.down(*value),
             STAT_CUSTOM => ids.custom_stat.down(*value),
-            // crafted, used, broken, picked_up, dropped
-            _ => down_or_substitute(ids.item, ids.substitutes.item, *value),
+            // crafted, used, broken, picked_up, dropped. No stand-in: its count would show as the older item's.
+            _ => ids.item.down(*value),
         };
         match (ids.stat_type.down(*kind), renumbered) {
             (Some(k), Some(v)) => {

@@ -15,6 +15,7 @@ mod legacy;
 pub mod pinned_ids;
 pub mod session;
 pub mod splash_sound;
+pub(crate) mod stand_in;
 mod translate;
 pub(crate) use translate::v1_20_2::read_component as read_legacy_component;
 pub mod v1_20_2;

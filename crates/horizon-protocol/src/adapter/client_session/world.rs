@@ -5,7 +5,10 @@
 use super::{Sent, state_down};
 use crate::{
     Result,
-    adapter::ids::{self, Ids, Way, down_or_substitute},
+    adapter::{
+        ids::{self, Ids, Way, down_or_substitute},
+        stand_in,
+    },
     buf::{Codec, Opt, Reader, Vec3d, Writer},
     chunk::{self, Paletted, Section, Strategy},
     entity_data::{Particle, ParticleData},
@@ -66,6 +69,7 @@ fn level_chunk(ids: &'static Ids, payload: &[u8], light_26_2: bool) -> Result<Ve
     // A block entity type 26.2 lacks goes; its block still draws.
     p.chunk.block_entities.retain_mut(|b| {
         pot_sherds_down(ids, &mut b.tag);
+        stand_in::text_down(ids, &mut b.tag);
         ids.block_entity_type
             .down(b.kind)
             .map(|kind| b.kind = kind)

@@ -11,7 +11,7 @@
 //! TODO(step3): the hashes of a stack with a component that names a registry entry are incomplete (`Hashed::of`
 //! hashes without registry names), and 1.21.5's item components are not written in 1.21.4's layout (see the
 //! TODOs in `translate::v1_21_4`).
-use super::text_down as text;
+use super::{text_down as text, texts};
 use crate::{
     Result, State,
     adapter::{
@@ -98,15 +98,6 @@ pub(super) fn clientbound(state: State, id: i32, payload: &[u8]) -> Result<Optio
     }))
 }
 
-/// An inline chat type's decoration styles in 1.21.4's event spelling (a registry holder
-/// carries no inline styles).
-fn chat_type_styles_down(holder: &mut play::ChatTypeHolder) {
-    if let play::ChatTypeHolder::Direct(inline) = holder {
-        text::component_down(&mut inline.chat.style);
-        text::component_down(&mut inline.narration.style);
-    }
-}
-
 // An advancement update in 1.21.4's form: display titles and descriptions in its event
 // spelling, and no trailing show flag (1.21.4 has none). A packet this step cannot read
 // keeps the raw flag strip.
@@ -116,85 +107,28 @@ fn chat_type_styles_down(holder: &mut play::ChatTypeHolder) {
 fn text_packet_down(id: i32, payload: &[u8]) -> Result<Option<Vec<u8>>> {
     use play::Clientbound as P;
     let mut p = P::decode(id, payload)?;
-    let down = text::component_down;
-    match &mut p {
-        P::SystemChat(c) => down(&mut c.content),
-        P::DisguisedChat(c) => {
-            down(&mut c.message);
-            down(&mut c.chat_type.name);
-            c.chat_type.target.as_mut().map(down);
-            chat_type_styles_down(&mut c.chat_type.chat_type);
+    if let P::TagQuery(q) = &mut p {
+        text::block_entity_text_down(&mut q.tag);
+        // A converted reply the writer cannot serialize (a JSON expansion past the
+        // NBT string limit) goes as it was instead of losing the whole tag to `End`.
+        if horizon_core::nbt::write_network_into(
+            &q.tag,
+            horizon_core::nbt::Limits::default(),
+            &mut Vec::new(),
+        )
+        .is_err()
+        {
+            return Ok(None);
         }
-        P::PlayerChat(c) => {
-            c.unsigned_content.as_mut().map(down);
-            down(&mut c.chat_type.name);
-            c.chat_type.target.as_mut().map(down);
-            chat_type_styles_down(&mut c.chat_type.chat_type);
+    } else {
+        let mut any = false;
+        texts::play_texts(&mut p, &mut |tag| {
+            text::component_down(tag);
+            any = true;
+        });
+        if !any {
+            return Ok(None);
         }
-        P::TabList(t) => {
-            down(&mut t.header);
-            down(&mut t.footer);
-        }
-        P::SetTitleText(t) | P::SetSubtitleText(t) | P::SetActionBarText(t) => down(&mut t.text),
-        P::Disconnect(d) => down(&mut d.reason),
-        P::OpenScreen(o) => down(&mut o.title),
-        P::PlayerCombatKill(k) => down(&mut k.message),
-        P::SetObjective(o) => {
-            if let Some((name, _, format)) = &mut o.display {
-                down(name);
-                number_format_down(format);
-            }
-        }
-        P::BossEvent(b) => match &mut b.action {
-            play::BossAction::Add { name, .. } | play::BossAction::UpdateName { name } => {
-                down(name)
-            }
-            _ => return Ok(None),
-        },
-        P::PlayerInfoUpdate(u) => {
-            for entry in &mut u.entries {
-                if let Some(Some(name)) = &mut entry.display_name {
-                    down(name);
-                }
-            }
-        }
-        P::SetScore(s) => {
-            if let Some(display) = &mut s.display {
-                down(display);
-            }
-            number_format_down(&mut s.number_format);
-        }
-        P::ResourcePackPush(push) => {
-            if let Some(prompt) = &mut push.prompt {
-                down(prompt);
-            }
-        }
-        P::MapItemData(d) => {
-            if let Some(decorations) = &mut d.decorations {
-                for decoration in decorations {
-                    if let Some(name) = &mut decoration.name {
-                        down(name);
-                    }
-                }
-            }
-        }
-        P::ServerLinks(s) => server_links_down(&mut s.links),
-        P::TagQuery(q) => {
-            text::block_entity_text_down(&mut q.tag);
-            // A converted reply the writer cannot serialize (a JSON expansion past the
-            // NBT string limit) goes as it was instead of losing the whole tag to `End`.
-            if horizon_core::nbt::write_network_into(
-                &q.tag,
-                horizon_core::nbt::Limits::default(),
-                &mut Vec::new(),
-            )
-            .is_err()
-            {
-                return Ok(None);
-            }
-        }
-        P::ServerData(d) => down(&mut d.motd),
-        _ => return Ok(None),
     }
     let encoded = p.encode();
     let mut r = Reader::new(&encoded);
@@ -202,37 +136,12 @@ fn text_packet_down(id: i32, payload: &[u8]) -> Result<Option<Vec<u8>>> {
     Ok(Some(r.rest().to_vec()))
 }
 
-/// A score's number format: the style of `styled` and the text of `fixed`, with 1.21.4's event spelling.
-fn number_format_down(format: &mut Option<play::NumberFormat>) {
-    if let Some(play::NumberFormat::Styled(tag) | play::NumberFormat::Fixed(tag)) = format {
-        text::component_down(tag);
-    }
-}
-
-/// A server link's custom label in 1.21.4's event spelling (known links carry no text).
-fn server_links_down(links: &mut [configuration::ServerLink]) {
-    for link in links {
-        if let configuration::ServerLinkKind::Custom(label) = &mut link.kind {
-            text::component_down(label);
-        }
-    }
-}
-
 /// The configuration packets with text components (the disconnect's reason, a resource pack's prompt, and
 /// server links' custom labels), with their click and hover events in 1.21.4's form: `None` for any other packet.
 fn configuration_text_down(id: i32, payload: &[u8]) -> Result<Option<Vec<u8>>> {
     use configuration::Clientbound as C;
     let mut p = C::decode(id, payload)?;
-    match &mut p {
-        C::Disconnect(d) => text::component_down(&mut d.reason),
-        C::ResourcePackPush(push) => {
-            if let Some(prompt) = &mut push.prompt {
-                text::component_down(prompt);
-            }
-        }
-        C::ServerLinks(s) => server_links_down(&mut s.links),
-        _ => return Ok(None),
-    }
+    texts::configuration_texts(&mut p, &mut text::component_down);
     let encoded = p.encode();
     let mut r = Reader::new(&encoded);
     r.varint()?;

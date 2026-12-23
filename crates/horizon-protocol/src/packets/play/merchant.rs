@@ -100,9 +100,12 @@ impl Codec<Vec<NetOffer>> for Offers {
             // Written for an older client, the item and the component types are its own ids, as a slot's are;
             // a component type it lacks is left out, as a stack's patch leaves it out.
             let older = matches!(ids::active(), Some((_, ids::Way::Down)));
+            let name = crate::adapter::stand_in::cost_name(c.item)
+                .filter(|(name, _)| c.components.iter().all(|(kind, _)| kind != name));
             let components: Vec<_> = c
                 .components
                 .iter()
+                .chain(&name)
                 .filter(|(kind, value)| !older || crate::item::sendable_added(*kind, value))
                 .collect();
             w.varint(if older { older_item(c.item) } else { c.item });
@@ -249,7 +252,7 @@ mod tests {
     /// no 1.21.11 counterpart falls back to barrier (502 there).
     #[test]
     fn trade_costs_and_results_are_renumbered_for_an_older_client() {
-        let pinned_without_1_21_11_id = 12;
+        let pinned_without_1_21_11_id = 52; // cinnabar: no stand-in
         let offers = vec![
             NetOffer {
                 cost_a: NetCost {

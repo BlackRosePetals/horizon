@@ -275,6 +275,7 @@ impl Session {
             }
             _ => {}
         }
+        let _exact = super::stand_in::Exact::start();
         let Some((mapped, payload)) = translate::serverbound(self, state, id, payload)? else {
             return Ok(None);
         };

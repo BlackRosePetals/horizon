@@ -73,7 +73,7 @@ RELEASES = {
     "1.21.10": (None, True, False, [], "", False),
     "1.21.11": (None, True, False, [], "", False),
     "26.1.2": (None, True, False, [], "", False),
-    "26.2": (None, True, False, [], "", False),
+    "26.2": (None, True, False, ["data_component_type:minecraft:swing_animation=minecraft:attack_animation"], "", False),
     "26.3": (None, True, False, [], "", False),
     "26.4": (None, True, False, [], "", False),
 }
@@ -88,6 +88,8 @@ def release_args(version, versions):
                             (aliases, "--name-aliases")):
         if enabled:
             args.append(option)
+    if version == "1.20.6":  # the oldest release a Horizon server lets join
+        args.append("--lacked-names")
     for rename in RENAMES + renames:
         args += ["--rename", "minecraft:" + rename]
     for name in names.split():

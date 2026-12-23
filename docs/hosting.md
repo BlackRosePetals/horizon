@@ -313,6 +313,11 @@ clients. Horizon translates packet layouts and registry IDs for each connection.
 Compatibility is still in progress (#10404). Older clients may show a substitute for content their version
 lacks, or omit it altogether. Test your world's content with the client versions you plan to support.
 
+26.4's winter content reaches them as the closest older thing: snow bricks as snow and quartz, calcite as
+diorite and quartz, packed ice bricks as prismarine bricks, icicles as pointed dripstone, ice crystals as
+amethyst clusters and frostbites as husks. A stand-in item keeps its real English name, and stays the real
+item when a creative player moves it.
+
 ### Seeing further: `max_view_distance`
 
 Off by default (0), a Horizon setting with no vanilla equivalent. Past `view_distance`, up to

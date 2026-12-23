@@ -408,7 +408,7 @@ pub(crate) fn renumbering_up() -> bool {
 /// lacks becomes its stand-in.
 pub fn item(id: i32) -> i32 {
     match ACTIVE.get() {
-        Some((ids, Way::Down)) => {
+        Some((ids, Way::Down)) if !super::stand_in::Exact::active() => {
             down_or_substitute(ids.item, ids.substitutes.item, id).unwrap_or(-1)
         }
         _ => apply(id, |ids| ids.item),
