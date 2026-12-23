@@ -1151,6 +1151,9 @@ impl Game<'_> {
     }
     // ---- dispatch -------------------------------------------------------
 
+    /// `inline(never)`: the match's frame is tens of kilobytes, too big to be part of a
+    /// recursion (`run_leaf` calls `function` without it).
+    #[inline(never)]
     fn execute_command(&mut self, id: &str, ctx: &Context) -> R<i32> {
         match id {
             "native_mod_command" => self.run_native_command(ctx.clone()),

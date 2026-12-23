@@ -592,7 +592,13 @@ impl Game<'_> {
     pub(in crate::game) fn run_leaf(&mut self, id: &str, ctx: &Context) -> R<i32> {
         self.exec.callback = None;
         let store = self.command_source.and_then(|s| s.store);
-        let result = self.execute_command(id, ctx);
+        // Not through `execute_command`, whose frame a recursing function would keep at
+        // every level.
+        let result = if id == "function" {
+            self.cmd_function(ctx)
+        } else {
+            self.execute_command(id, ctx)
+        };
         let custom = self.exec.callback.take();
         let outcome = match (&result, custom) {
             (_, Some(c)) => c,
@@ -738,6 +744,7 @@ impl Game<'_> {
     }
 
     /// ExecuteCommand: `ctx` is the context holding the `execute` literal.
+    #[inline(never)]
     pub(in crate::game) fn run_execute(&mut self, ctx: &Context) -> R<i32> {
         // BuildContexts: a modifier may not bring the sources to this many.
         let fork_limit =
@@ -886,6 +893,7 @@ impl Game<'_> {
     /// A conditional that ends the chain runs as a command: a test per source.
     /// `CommandSourceStack.handleError`: error delivery depends on the fork flag,
     /// including a fork that yielded only one source; success feedback is unchanged.
+    #[inline(never)]
     fn run_conditional_terminal(
         &mut self,
         c: &Context,
@@ -974,6 +982,12 @@ impl Game<'_> {
     }
 
     /// The sources one modifier produces from `s`.
+    ///
+    /// `inline(never)` here and on `condition`, `run_conditional_terminal`,
+    /// `prepare_function_batch` and `test_home`: `run_execute` is on the stack
+    /// once per level of a function recursion, and their locals must not be
+    /// (`Game::run_function`'s stack budget).
+    #[inline(never)]
     fn modify(&mut self, word: &str, c: &Context, s: Source) -> R<Vec<Source>> {
         let targets = |g: &mut Self| -> R<Vec<Target>> {
             // An empty selection forks to nothing rather than failing.
@@ -1480,6 +1494,7 @@ impl Game<'_> {
 
     /// Whether the source stays for `if`/`unless` (`want`), and the count the
     /// numeric conditions report.
+    #[inline(never)]
     fn condition(&mut self, c: &Context, want: bool) -> R<(bool, i32)> {
         if c.has("function") {
             return self.condition_function(c, want);

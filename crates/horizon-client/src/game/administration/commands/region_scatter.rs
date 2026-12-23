@@ -828,6 +828,7 @@ impl Game<'_> {
     /// this game: the region that owns the blocks it reads (`block`, `blocks`, `biome`, `loaded`, `data block`),
     /// or the server thread's game for a stopwatch. A score or storage is read here, from the region's copy of the
     /// global tick's (global_scores.rs). An area two games share is refused.
+    #[inline(never)]
     pub(in crate::game) fn test_home(&self, c: &Context) -> R<Option<RegionId>> {
         if !self.other_games()
             || !self.may_send_on()
