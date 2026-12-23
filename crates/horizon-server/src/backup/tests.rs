@@ -12,6 +12,52 @@ fn names_sort_by_time() {
     assert_eq!(auto_name(t), "2026-10-14_17-46-40-auto.zip");
 }
 
+#[test]
+fn files_compressed_at_once_are_the_worlds_files_in_order() {
+    let dir = std::env::temp_dir().join(format!(
+        "horizon-server-backup-parallel-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let world = dir.join("world");
+    std::fs::create_dir_all(world.join("region")).unwrap();
+    // Sizes that finish out of order: a large first file, then small and empty ones.
+    let mut expected = Vec::new();
+    for (i, size) in [3_000_000, 0, 10, 700_000, 1, 40_000, 2, 90, 5_000, 6]
+        .into_iter()
+        .enumerate()
+    {
+        let bytes: Vec<u8> = (0..size).map(|n| (n * 31 % 251) as u8 ^ i as u8).collect();
+        let name = format!("region/r.{i}.0.mca");
+        std::fs::write(world.join(&name), &bytes).unwrap();
+        expected.push((format!("world/{name}"), bytes));
+    }
+    let mut files = Vec::new();
+    list_files(&world, "world", &mut files).unwrap();
+    // Room for every file at once, and a budget the larger files don't fit in.
+    for budget in [IN_FLIGHT, 500_000] {
+        let path = dir.join("out.zip");
+        let mut zip = ZipWriter::new(BufWriter::new(File::create(&path).unwrap()));
+        add_files(&mut zip, &files, 4, budget).unwrap();
+        zip.finish().unwrap().into_inner().unwrap();
+
+        let mut zip = ZipArchive::new(File::open(&path).unwrap()).unwrap();
+        let held: Vec<_> = (0..zip.len())
+            .map(|i| {
+                let mut entry = zip.by_index(i).unwrap();
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+                (entry.name().unwrap().into_owned(), bytes)
+            })
+            .collect();
+        assert!(
+            held == expected,
+            "names or bytes differ with {budget} in flight"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_backup_skips_links_and_special_files() {
