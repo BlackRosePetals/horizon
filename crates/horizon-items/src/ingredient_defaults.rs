@@ -120,10 +120,14 @@ pub(super) fn load_component_damage_registry(
 }
 
 /// Preserve the exact loaded prototype, including native default-component changes.
+/// Equal prototypes are one allocation: the server's, the window's and world generation's item
+/// tables each build them, and each copy holds several MiB.
 pub(super) fn component_defaults(
     defaults: &ItemDefaults,
 ) -> Result<Arc<HashMap<String, horizon_core::nbt::Compound>>> {
-    defaults
+    static SHARED: std::sync::Mutex<std::sync::Weak<HashMap<String, horizon_core::nbt::Compound>>> =
+        std::sync::Mutex::new(std::sync::Weak::new());
+    let built: HashMap<_, _> = defaults
         .entries()
         .iter()
         .map(|(id, value)| {
@@ -135,8 +139,16 @@ pub(super) fn component_defaults(
                 horizon_core::json_nbt::json_to_compound(object)?,
             ))
         })
-        .collect::<Result<_>>()
-        .map(Arc::new)
+        .collect::<Result<_>>()?;
+    let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(kept) = shared.upgrade()
+        && *kept == built
+    {
+        return Ok(kept);
+    }
+    let built = Arc::new(built);
+    *shared = Arc::downgrade(&built);
+    Ok(built)
 }
 
 /// Catalogs also need Block.getItem for block-tag ingredients, without full block facts.

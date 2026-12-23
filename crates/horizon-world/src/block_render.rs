@@ -7,13 +7,31 @@ use crate::{
     fluid::{FluidKind, FluidState},
     registry::BlockStateId,
 };
-use horizon_core::geometry::{Direction, ShapeOp, VoxelShape};
+use horizon_core::geometry::{Axis, Direction, ShapeOp, VoxelShape};
 use horizon_core::interned_table::{Interned, InternedTable};
 use std::{
     collections::{BTreeMap, HashMap},
     io,
     sync::Arc,
 };
+
+/// A shape's grid as bits: what two faces share when every join with them answers alike.
+fn grid(shape: &VoxelShape) -> Vec<u64> {
+    let (min, max) = shape.discrete_bounds();
+    let mut key: Vec<u64> = min.into_iter().chain(max).map(|v| v as u64).collect();
+    for axis in Axis::ALL {
+        let coords = shape.coordinates(axis);
+        key.push(coords.len() as u64);
+        key.extend(coords.iter().map(|v| v.to_bits()));
+    }
+    key.extend(shape.cube_coordinate_axes().map(u64::from));
+    for aabb in shape.boxes() {
+        for axis in Axis::ALL {
+            key.extend([aabb.min(axis), aabb.max(axis)].map(f64::to_bits));
+        }
+    }
+    key
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkipRendering {
@@ -111,6 +129,8 @@ impl FaceVisibility {
         // by BlockState.initCache; other empty-like shapes retain their identity.
         let mut faces = vec![VoxelShape::empty(), VoxelShape::block()];
         let mut shape_faces = HashMap::new();
+        // Thousands of states' shapes cut to a few hundred distinct faces: each is kept once.
+        let mut face_ids_by_grid = HashMap::new();
         for id in 0..registry.len() {
             let id = BlockStateId(id as u32);
             let state = registry
@@ -134,16 +154,17 @@ impl FaceVisibility {
                 {
                     for direction in Direction::ALL {
                         let face = shape
-                            .face_shape(direction)
+                            .face_shape_transient(direction)
                             .map_err(|e| invalid(e.to_string()))?;
                         ids[direction as usize] = if face.same_identity(&faces[0]) {
                             0
                         } else if face.same_identity(&faces[1]) {
                             1
                         } else {
-                            let id = faces.len() as u32;
-                            faces.push(face);
-                            id
+                            *face_ids_by_grid.entry(grid(&face)).or_insert_with(|| {
+                                faces.push(face);
+                                faces.len() as u32 - 1
+                            })
                         };
                     }
                 }

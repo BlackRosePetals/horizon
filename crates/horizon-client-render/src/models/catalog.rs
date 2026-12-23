@@ -249,14 +249,14 @@ fn bake_resolved(
         .material("particle")?
         .map(|material| sprites.insert(&material.sprite))
         .transpose()?;
-    let faces: Vec<BakedFace> = bake_block_model(model, BlockModelTransform::new(turns, lock))?
-        .into_iter()
-        .map(|quad| {
-            let layer = sprites.insert(&quad.material.sprite)?;
-            let (translucent, opaque) = face_transparency(sprites, &quad, layer);
-            Ok(BakedFace::new(quad, layer, opaque, translucent, None))
-        })
-        .collect::<Result<_>>()?;
+    let quads = bake_block_model(model, BlockModelTransform::new(turns, lock))?;
+    // Sized up front: collecting from `Result`s doubles past the end, and every state keeps these.
+    let mut faces = Vec::with_capacity(quads.len());
+    for quad in quads {
+        let layer = sprites.insert(&quad.material.sprite)?;
+        let (translucent, opaque) = face_transparency(sprites, &quad, layer);
+        faces.push(BakedFace::new(quad, layer, opaque, translucent, None));
+    }
     let cube = super::cube::cube_styles(&faces);
     Ok(BakedModel {
         ambient_occlusion: model.ambient_occlusion,
