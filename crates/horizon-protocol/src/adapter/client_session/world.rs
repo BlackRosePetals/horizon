@@ -22,10 +22,17 @@ const SILENT: &str = "minecraft:intentionally_empty";
 
 /// The pinned play packet `id` for a 26.3 client, which reads 26.4's layout but for its moves and position
 /// syncs, and takes its own block states and particles; `None` when it goes as it is.
-pub(super) fn down_for_26_3(ids: &'static Ids, id: i32, payload: &[u8]) -> Result<Option<Sent>> {
+pub(super) fn down_for_26_3(
+    ids: &'static Ids,
+    id: i32,
+    payload: &[u8],
+    biome_bits: u8,
+) -> Result<Option<Sent>> {
     use packet_ids::play::clientbound as cb;
     Ok(Some(match id {
-        cb::LEVEL_CHUNK_WITH_LIGHT => Sent::Rewritten(level_chunk(ids, payload, false)?),
+        cb::LEVEL_CHUNK_WITH_LIGHT => {
+            Sent::Rewritten(level_chunk(ids, payload, false, biome_bits)?)
+        }
         cb::LEVEL_PARTICLES => particles_26_3(ids, payload)?,
         cb::MOVE_ENTITY_POS | cb::MOVE_ENTITY_POS_ROT => {
             Sent::Rewritten(stepped_move_26_3(payload)?)
@@ -36,10 +43,15 @@ pub(super) fn down_for_26_3(ids: &'static Ids, id: i32, payload: &[u8]) -> Resul
 }
 
 /// The pinned play packet `id` in 26.2's layout; `None` when 26.2 lays it out as the pinned version does.
-pub(super) fn down(ids: &'static Ids, id: i32, payload: &[u8]) -> Result<Option<Sent>> {
+pub(super) fn down(
+    ids: &'static Ids,
+    id: i32,
+    payload: &[u8],
+    biome_bits: u8,
+) -> Result<Option<Sent>> {
     use packet_ids::play::clientbound as cb;
     Ok(Some(match id {
-        cb::LEVEL_CHUNK_WITH_LIGHT => Sent::Rewritten(level_chunk(ids, payload, true)?),
+        cb::LEVEL_CHUNK_WITH_LIGHT => Sent::Rewritten(level_chunk(ids, payload, true, biome_bits)?),
         cb::LIGHT_UPDATE => Sent::Rewritten(light_update(payload)?),
         cb::LEVEL_PARTICLES => particles(ids, payload)?,
         cb::EXPLODE => explode(ids, payload)?,
@@ -53,9 +65,14 @@ pub(super) fn down(ids: &'static Ids, id: i32, payload: &[u8]) -> Result<Option<
 }
 
 /// The column with its block states renumbered (stand-ins for states 26.2 lacks) and packed for 26.2's
-/// narrower global palette, the block entities 26.2 has, and the light masks as 26.2 sends them (`light_26_2`;
-/// a 26.3 client reads 26.4's). Biomes are the server's own registry and stay as they are.
-fn level_chunk(ids: &'static Ids, payload: &[u8], light_26_2: bool) -> Result<Vec<u8>> {
+/// narrower global palette, per-quart biomes (`biome_bits`), the block entities 26.2 has, and the light
+/// masks as 26.2 sends them (`light_26_2`; a 26.3 client reads 26.4's).
+fn level_chunk(
+    ids: &'static Ids,
+    payload: &[u8],
+    light_26_2: bool,
+    biome_bits: u8,
+) -> Result<Vec<u8>> {
     let mut p = play::LevelChunkWithLight::read(&mut Reader::new(payload))?;
     let (old_bits, new_bits) = ids.state_bits();
     let mut r = Reader::new(&p.chunk.buffer);
@@ -63,6 +80,7 @@ fn level_chunk(ids: &'static Ids, payload: &[u8], light_26_2: bool) -> Result<Ve
     while r.remaining() > 0 {
         let mut s = Section::read(&mut r, new_bits, 0)?;
         s.states = states_down(ids, &s.states, old_bits);
+        s.biomes = chunk::noise_biomes_of(&s.biomes, biome_bits);
         sections.push(s);
     }
     p.chunk.buffer = chunk::ChunkData::from_sections(&sections);
@@ -510,6 +528,7 @@ mod tests {
                 ids,
                 packet_ids::play::clientbound::LEVEL_CHUNK_WITH_LIGHT,
                 &encode(&p),
+                7,
             )
             .unwrap(),
         );
@@ -615,6 +634,7 @@ mod tests {
                 ids,
                 packet_ids::play::clientbound::LEVEL_CHUNK_WITH_LIGHT,
                 &encode(&p),
+                7,
             )
             .unwrap(),
         );
@@ -646,6 +666,7 @@ mod tests {
                 ids,
                 packet_ids::play::clientbound::LIGHT_UPDATE,
                 &encode(&p),
+                7,
             )
             .unwrap(),
         );
@@ -672,6 +693,7 @@ mod tests {
                     ids,
                     packet_ids::play::clientbound::LEVEL_PARTICLES,
                     &encode(&p),
+                    7,
                 )
                 .unwrap(),
             );
@@ -737,6 +759,7 @@ mod tests {
                 ids,
                 packet_ids::play::clientbound::LEVEL_PARTICLES,
                 &encode(&p),
+                7,
             )
             .unwrap(),
         );
@@ -799,7 +822,7 @@ mod tests {
             .unwrap();
         let e = blast(false, sound);
         let old =
-            rewritten(down(ids, packet_ids::play::clientbound::EXPLODE, &encode(&e)).unwrap());
+            rewritten(down(ids, packet_ids::play::clientbound::EXPLODE, &encode(&e), 7).unwrap());
         assert_eq!(
             old.len() + 1,
             encode(&{
@@ -823,6 +846,7 @@ mod tests {
                 ids,
                 packet_ids::play::clientbound::EXPLODE,
                 &encode(&blast(true, 0)),
+                7,
             )
             .unwrap(),
         );
@@ -843,7 +867,7 @@ mod tests {
             on_ground: true,
         };
         let pos = play::MoveEntityPos(m(Some(play::VecDelta::Linear([4096, 0, -2048])), None));
-        let old = rewritten(down(ids, cb::MOVE_ENTITY_POS, &encode(&pos)).unwrap());
+        let old = rewritten(down(ids, cb::MOVE_ENTITY_POS, &encode(&pos), 7).unwrap());
         assert_eq!(old.len(), 1 + 6 + 1);
         let back = translate::move_entity(&old, true, false).unwrap();
         assert_eq!(
@@ -853,7 +877,7 @@ mod tests {
 
         let pos_rot =
             play::MoveEntityPosRot(m(Some(play::VecDelta::Linear([1, 2, 3])), Some((10, -20))));
-        let old = rewritten(down(ids, cb::MOVE_ENTITY_POS_ROT, &encode(&pos_rot)).unwrap());
+        let old = rewritten(down(ids, cb::MOVE_ENTITY_POS_ROT, &encode(&pos_rot), 7).unwrap());
         let back = translate::move_entity(&old, true, true).unwrap();
         assert_eq!(
             play::MoveEntityPosRot::read(&mut Reader::new(&back)).unwrap(),
@@ -861,7 +885,7 @@ mod tests {
         );
 
         let rot = play::MoveEntityRot(m(None, Some((-5, 90))));
-        let old = rewritten(down(ids, cb::MOVE_ENTITY_ROT, &encode(&rot)).unwrap());
+        let old = rewritten(down(ids, cb::MOVE_ENTITY_ROT, &encode(&rot), 7).unwrap());
         assert_eq!(old, vec![7, -5i8 as u8, 90, 1]);
         let back = translate::move_entity(&old, false, true).unwrap();
         assert_eq!(
@@ -895,6 +919,7 @@ mod tests {
                 ids,
                 packet_ids::play::clientbound::ENTITY_POSITION_SYNC,
                 &encode(&p),
+                7,
             )
             .unwrap(),
         );
@@ -917,6 +942,7 @@ mod tests {
                 ids,
                 packet_ids::play::clientbound::ENTITY_POSITION_SYNC,
                 &encode(&stepped),
+                7,
             )
             .unwrap(),
         );
@@ -928,8 +954,9 @@ mod tests {
     #[test]
     fn animate_actions_take_26_2_s_numbers() {
         let ids = ids();
-        let send =
-            |action: u8| down(ids, packet_ids::play::clientbound::ANIMATE, &[5, action]).unwrap();
+        let send = |action: u8| {
+            down(ids, packet_ids::play::clientbound::ANIMATE, &[5, action], 7).unwrap()
+        };
         assert_eq!(rewritten(send(0)), vec![5, 2]);
         assert_eq!(rewritten(send(1)), vec![5, 4]);
         assert_eq!(rewritten(send(2)), vec![5, 5]);

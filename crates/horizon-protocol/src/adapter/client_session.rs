@@ -1408,13 +1408,13 @@ fn layout_then_ids(
         return Ok(Sent::Rewritten(layout_26_2::advancements(ids, payload)?));
     }
     if version.at_most(ServerVersion::V26_2) && layout_26_2::enabled() {
-        match layout_26_2::clientbound(ids, state, id, payload, biome_bits)? {
+        match layout_26_2::clientbound(ids, state, id, payload)? {
             layout_26_2::Out::Untouched => {}
             layout_26_2::Out::Rewritten(p) => return Ok(Sent::Rewritten(p)),
             layout_26_2::Out::Dropped => return Ok(Sent::Dropped),
         }
     }
-    down(version, ids, state, id, payload)
+    down(version, ids, state, id, payload, biome_bits)
 }
 
 fn registry_entry_text_down(version: ServerVersion, payload: &[u8]) -> Result<Vec<u8>> {
@@ -1762,6 +1762,7 @@ fn down(
     state: State,
     id: i32,
     payload: &[u8],
+    biome_bits: u8,
 ) -> Result<Sent> {
     use packet_ids::play::clientbound as cb;
     let tags = |registries: &mut [configuration::RegistryTags]| {
@@ -1796,9 +1797,9 @@ fn down(
     // Packets whose layout 26.2 has differently (world.rs), and the few a 26.3 client reads in its own. A
     // 26.3 client's explode is 26.4's still here: step_26_3 puts it in 26.3's layout.
     let world = if version == ServerVersion::V26_3 {
-        world::down_for_26_3(ids, id, payload)?
+        world::down_for_26_3(ids, id, payload, biome_bits)?
     } else {
-        world::down(ids, id, payload)?
+        world::down(ids, id, payload, biome_bits)?
     };
     if let Some(sent) = world {
         return Ok(sent);
@@ -2395,6 +2396,140 @@ mod tests {
         assert!(s.serverbound(old_id, w.data).is_err());
     }
 
+    /// Every older client (26.3 down to 1.20.6) reads a 26.4 chunk with two biomes per section,
+    /// a renumbered block state, light masks, and a chunk-biome update without double conversion or
+    /// bypassing block-state/light translation.
+    #[test]
+    fn every_older_client_reads_a_26_4_chunk_and_biome_update_once() {
+        use crate::chunk::{self, Paletted, Section, Strategy};
+        let values: Vec<i32> = (0..chunk::BLOCKS)
+            .map(|i| if (i >> 6) & 1 == 0 { 1 } else { 2 })
+            .collect();
+        let pinned_chest = 5543;
+        let sections = vec![Section {
+            non_empty: 4096,
+            fluids: 0,
+            states: Paletted::from_values(&vec![pinned_chest; chunk::BLOCKS], Strategy::Blocks, 16),
+            biomes: Paletted::from_values(&values, Strategy::BlockBiomes, 7),
+        }];
+        let column = chunk::ChunkData {
+            heightmaps: vec![(1, vec![0x0101; 37])],
+            buffer: chunk::ChunkData::from_sections(&sections),
+            block_entities: Vec::new(),
+        };
+        let mut w = Writer::new();
+        w.i32(3);
+        w.i32(-7);
+        chunk::ChunkData::write(&column, &mut w);
+        (0..4).for_each(|_| w.varint(0));
+        let none: Vec<Vec<u8>> = Vec::new();
+        chunk::Layers::write(&none, &mut w);
+        chunk::Layers::write(&none, &mut w);
+
+        let mut bw = Writer::new();
+        let biome_pkt = play::ChunksBiomes {
+            chunks: vec![play::ChunkBiomeData::from_biomes(
+                [3, -7],
+                &[Paletted::from_values(&values, Strategy::BlockBiomes, 7)],
+            )],
+        };
+        play::ChunksBiomes::write(&biome_pkt, &mut bw);
+
+        for version in [
+            ServerVersion::V26_3,
+            ServerVersion::V26_2,
+            ServerVersion::V26_1,
+            ServerVersion::V1_21_11,
+            ServerVersion::V1_21_8,
+            ServerVersion::V1_21_4,
+            ServerVersion::V1_21_1,
+            ServerVersion::V1_20_6,
+        ] {
+            let ids = version.ids().unwrap();
+            let s = ClientSession::new(version);
+            s.reading.store(to_u8(State::Play), Ordering::Release);
+            s.writing.store(to_u8(State::Play), Ordering::Release);
+
+            let id = packet_ids::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
+            let sent = s
+                .clientbound(&body(id, &w.data))
+                .unwrap_or_else(|e| panic!("{}: {e}", version.name()))
+                .expect("chunk packet");
+            let mut r = Reader::new(&sent);
+            assert_eq!(
+                r.varint().unwrap(),
+                version.clientbound_id_down(State::Play, id).unwrap()
+            );
+            assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (3, -7));
+            if version.at_most(ServerVersion::V1_21_4) {
+                // 1.21.4 and older use NBT heightmaps.
+                let _ = r.nbt().unwrap();
+            } else {
+                chunk::Heightmaps::read(&mut r).unwrap();
+            }
+            let buf = r.byte_array(r.remaining()).unwrap();
+            let mut sr = Reader::new(&buf);
+            assert_eq!(sr.i16().unwrap(), 4096);
+            if !version.at_most(ServerVersion::V1_21_11) {
+                assert_eq!(sr.i16().unwrap(), 0); // fluid count
+            }
+            let block_bits = if version.at_most(ServerVersion::V1_21_4) {
+                ids.state_bits().0
+            } else {
+                0
+            };
+            let blocks = if version.at_most(ServerVersion::V1_21_4) {
+                Paletted::read_prefixed(&mut sr, Strategy::Blocks, block_bits).unwrap()
+            } else {
+                Paletted::read(&mut sr, Strategy::Blocks, 0).unwrap()
+            };
+            let biomes = if version.at_most(ServerVersion::V1_21_4) {
+                Paletted::read_prefixed(&mut sr, Strategy::Biomes, 0).unwrap()
+            } else {
+                Paletted::read(&mut sr, Strategy::Biomes, 0).unwrap()
+            };
+            assert_eq!(sr.remaining(), 0, "{}", version.name());
+            let want_state = ids.block_state.down(pinned_chest).unwrap();
+            assert_eq!(blocks.palette, vec![want_state], "{}", version.name());
+            assert_eq!(biomes.bits, 1, "{}", version.name());
+            assert_eq!(biomes.palette, vec![1, 2], "{}", version.name());
+            assert_eq!(biomes.data.len(), 1, "{}", version.name());
+            // Block entities count (0), then light data: 26.3 keeps byte arrays; <=26.2 uses long arrays.
+            assert_eq!(r.varint().unwrap(), 0, "{}", version.name());
+            for _ in 0..4 {
+                assert_eq!(r.varint().unwrap(), 0, "{}", version.name());
+            }
+            assert_eq!(r.varint().unwrap(), 0, "{}", version.name());
+            assert_eq!(r.varint().unwrap(), 0, "{}", version.name());
+            assert_eq!(r.remaining(), 0, "{}", version.name());
+
+            // Also verify CHUNKS_BIOMES is converted exactly once.
+            let bid = packet_ids::play::clientbound::CHUNKS_BIOMES;
+            let bsent = s
+                .clientbound(&body(bid, &bw.data))
+                .unwrap_or_else(|e| panic!("chunks_biomes {}: {e}", version.name()))
+                .expect("chunks_biomes packet");
+            let mut br = Reader::new(&bsent);
+            assert_eq!(
+                br.varint().unwrap(),
+                version.clientbound_id_down(State::Play, bid).unwrap()
+            );
+            assert_eq!(br.varint().unwrap(), 1, "{}", version.name());
+            let _pos = br.i64().unwrap();
+            let bbuf = br.byte_array(br.remaining()).unwrap();
+            let mut bsr = Reader::new(&bbuf);
+            let bb = if version.at_most(ServerVersion::V1_21_4) {
+                Paletted::read_prefixed(&mut bsr, Strategy::Biomes, 0).unwrap()
+            } else {
+                Paletted::read(&mut bsr, Strategy::Biomes, 0).unwrap()
+            };
+            assert_eq!(bsr.remaining(), 0, "{}", version.name());
+            assert_eq!(bb.palette, vec![1, 2], "{}", version.name());
+            assert_eq!(bb.data.len(), 1, "{}", version.name());
+            assert_eq!(br.remaining(), 0, "{}", version.name());
+        }
+    }
+
     fn body(id: i32, payload: &[u8]) -> Vec<u8> {
         let mut w = Writer::new();
         w.varint(id);
@@ -2516,6 +2651,7 @@ mod tests {
             State::Play,
             packet_ids::play::clientbound::RECIPE_BOOK_ADD,
             payload,
+            7,
         )
         .unwrap()
         {
@@ -2733,6 +2869,7 @@ mod tests {
                 State::Play,
                 packet_ids::play::clientbound::PLACE_GHOST_RECIPE,
                 &w.data,
+                7,
             )
             .unwrap()
         };

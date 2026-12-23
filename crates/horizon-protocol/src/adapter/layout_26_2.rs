@@ -40,13 +40,7 @@ pub enum Out {
 }
 
 /// The pinned `payload` of packet `id` in `state`, as a 26.2 client (`ids`) reads it.
-pub fn clientbound(
-    ids: &'static Ids,
-    state: State,
-    id: i32,
-    payload: &[u8],
-    biome_bits: u8,
-) -> Result<Out> {
+pub fn clientbound(ids: &'static Ids, state: State, id: i32, payload: &[u8]) -> Result<Out> {
     use packet_ids::play::clientbound as cb;
     Ok(match (state, id) {
         (State::Configuration, packet_ids::configuration::clientbound::REGISTRY_DATA) => {
@@ -57,10 +51,6 @@ pub fn clientbound(
         (State::Play, cb::UPDATE_ADVANCEMENTS) => Out::Rewritten(advancements(ids, payload)?),
         (State::Play, cb::MAP_ITEM_DATA) => Out::Rewritten(map_item_data(ids, payload)?),
         (State::Play, cb::AWARD_STATS) => Out::Rewritten(award_stats(ids, payload)?),
-        (State::Play, cb::LEVEL_CHUNK_WITH_LIGHT) => {
-            Out::Rewritten(level_chunk(payload, biome_bits)?)
-        }
-        (State::Play, cb::CHUNKS_BIOMES) => Out::Rewritten(chunks_biomes(payload, biome_bits)?),
         _ => Out::Untouched,
     })
 }
@@ -124,39 +114,6 @@ fn respawn(payload: &[u8]) -> Result<Vec<u8>> {
     let mut w = Writer::new();
     spawn_info(&p.spawn, &mut w);
     w.i8(p.keep);
-    Ok(w.data)
-}
-
-/// 26.4 stores one biome per block. Clients through 26.2 still read one biome per quart cell.
-fn level_chunk(payload: &[u8], biome_bits: u8) -> Result<Vec<u8>> {
-    let mut p = play::LevelChunkWithLight::read(&mut Reader::new(payload))?;
-    let mut r = Reader::new(&p.chunk.buffer);
-    let mut sections = Vec::new();
-    while r.remaining() > 0 {
-        let mut section = crate::chunk::Section::read(&mut r, 0, 0)?;
-        section.biomes = crate::chunk::noise_biomes_of(&section.biomes, biome_bits);
-        sections.push(section);
-    }
-    p.chunk.buffer = crate::chunk::ChunkData::from_sections(&sections);
-    let mut w = Writer::new();
-    play::LevelChunkWithLight::write(&p, &mut w);
-    Ok(w.data)
-}
-
-fn chunks_biomes(payload: &[u8], biome_bits: u8) -> Result<Vec<u8>> {
-    let mut p = play::ChunksBiomes::read(&mut Reader::new(payload))?;
-    for chunk in &mut p.chunks {
-        let mut r = Reader::new(&chunk.buffer);
-        let mut biomes = Vec::new();
-        while r.remaining() > 0 {
-            let blocks =
-                crate::chunk::Paletted::read(&mut r, crate::chunk::Strategy::BlockBiomes, 0)?;
-            biomes.push(crate::chunk::noise_biomes_of(&blocks, biome_bits));
-        }
-        *chunk = play::ChunkBiomeData::from_biomes(chunk.pos, &biomes);
-    }
-    let mut w = Writer::new();
-    play::ChunksBiomes::write(&p, &mut w);
     Ok(w.data)
 }
 
@@ -736,34 +693,18 @@ mod tests {
     }
 
     #[test]
-    fn older_clients_receive_quart_biomes_for_changed_biome_columns() {
+    fn chunk_packets_pass_through_to_world_and_step_26_3() {
         use crate::adapter::ServerVersion;
-        use crate::chunk::{Paletted, Strategy};
-        use crate::packets::play::{ChunkBiomeData, ChunksBiomes};
-
-        let values: Vec<i32> = (0..crate::chunk::BLOCKS)
-            .map(|i| (i % 101) as i32)
-            .collect();
-        let blocks = Paletted::from_values(&values, Strategy::BlockBiomes, 7);
-        let packet = ChunksBiomes {
-            chunks: vec![ChunkBiomeData::from_biomes([3, -2], &[blocks])],
-        };
-        let mut input = Writer::new();
-        ChunksBiomes::write(&packet, &mut input);
-        let Out::Rewritten(output) = clientbound(
-            ServerVersion::V26_2.ids().unwrap(),
-            State::Play,
+        for id in [
+            packet_ids::play::clientbound::LEVEL_CHUNK_WITH_LIGHT,
             packet_ids::play::clientbound::CHUNKS_BIOMES,
-            &input.data,
-            7,
-        )
-        .unwrap() else {
-            panic!("the biome update must be rewritten")
-        };
-        let converted = ChunksBiomes::read(&mut Reader::new(&output)).unwrap();
-        let biomes = converted.chunks[0].noise_biomes(1, 7).unwrap();
-        assert_eq!(biomes[0].bits, 7);
-        assert_eq!(biomes[0].get(0), values[(2 << 8) | (2 << 4) | 2]);
+        ] {
+            assert_eq!(
+                clientbound(ServerVersion::V26_2.ids().unwrap(), State::Play, id, &[]).unwrap(),
+                Out::Untouched,
+                "packet {id}"
+            );
+        }
     }
 
     #[test]

@@ -11,7 +11,7 @@ use crate::{
     Result, State,
     adapter::{ids::down_or_substitute, pinned_ids::particle_type},
     buf::{Codec, Opt, Reader, Vec3d, Writer},
-    chunk::{self, Paletted, Section, Strategy},
+    chunk::{self, Paletted, Strategy},
     entity_data::Particle,
     ids as packet_ids,
     packets::play::{self, SoundHolder},
@@ -59,7 +59,6 @@ pub(super) fn clientbound(
     Ok(match id {
         cb::LOGIN if spawn_info => Some(spawn_info_down(payload, true)?),
         cb::RESPAWN if spawn_info => Some(spawn_info_down(payload, false)?),
-        cb::LEVEL_CHUNK_WITH_LIGHT => Some(level_chunk(payload, biome_bits)?),
         cb::CHUNKS_BIOMES => Some(chunks_biomes(payload, biome_bits)?),
         cb::EXPLODE if explode => Some(explode_down(payload)?),
         _ => None,
@@ -149,21 +148,6 @@ fn spawn_info_down(payload: &[u8], login: bool) -> Result<Vec<u8>> {
     w.bytes(&payload[seed_at..debug_at]);
     w.bool(false);
     w.bytes(&payload[debug_at..]);
-    Ok(w.data)
-}
-
-fn level_chunk(payload: &[u8], biome_bits: u8) -> Result<Vec<u8>> {
-    let mut p = play::LevelChunkWithLight::read(&mut Reader::new(payload))?;
-    let mut r = Reader::new(&p.chunk.buffer);
-    let mut sections = Vec::new();
-    while r.remaining() > 0 {
-        let mut s = Section::read(&mut r, 0, 0)?;
-        s.biomes = chunk::noise_biomes_of(&s.biomes, biome_bits);
-        sections.push(s);
-    }
-    p.chunk.buffer = chunk::ChunkData::from_sections(&sections);
-    let mut w = Writer::new();
-    play::LevelChunkWithLight::write(&p, &mut w);
     Ok(w.data)
 }
 
