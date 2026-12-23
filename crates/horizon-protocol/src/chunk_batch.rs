@@ -2,11 +2,12 @@
 //! server for, from how long its chunk batches take to arrive
 //! (`ClientPacketListener.handleChunkBatchStart` /
 //! `handleChunkBatchFinished`).
+//! The game and `horizon-bots` both pace with it.
 use std::time::{Duration, Instant};
 
 /// `ChunkBatchSizeCalculator`, timed by the monotonic clock vanilla reads
 /// through `Util.getNanos` (`System.nanoTime`).
-pub(in crate::game) struct ChunkBatchSizeCalculator {
+pub struct ChunkBatchSizeCalculator {
     /// `aggregatedNanosPerChunk`.
     aggregated_nanos_per_chunk: f64,
     /// `oldSamplesWeight`.
@@ -38,7 +39,7 @@ impl Default for ChunkBatchSizeCalculator {
 
 impl ChunkBatchSizeCalculator {
     /// `onBatchStart`.
-    pub(super) fn on_batch_start(&mut self) {
+    pub fn on_batch_start(&mut self) {
         self.on_batch_start_at(Instant::now());
     }
 
@@ -50,7 +51,7 @@ impl ChunkBatchSizeCalculator {
 
     /// The start of a poll while a batch is open: the gap since the
     /// previous poll ended is frame wait, not batch time.
-    pub(super) fn note_poll_start(&mut self) {
+    pub fn note_poll_start(&mut self) {
         self.note_poll_start_at(Instant::now());
     }
 
@@ -63,7 +64,7 @@ impl ChunkBatchSizeCalculator {
     }
 
     /// The end of a poll.
-    pub(super) fn note_poll_end(&mut self) {
+    pub fn note_poll_end(&mut self) {
         self.note_poll_end_at(Instant::now());
     }
 
@@ -73,8 +74,17 @@ impl ChunkBatchSizeCalculator {
 
     /// `onBatchFinished`: fold this batch's pace into the aggregate, clamped
     /// to a third-to-triple band around it, and answer the desired rate.
-    pub(super) fn on_batch_finished(&mut self, batch_size: i32) -> f32 {
+    pub fn on_batch_finished(&mut self, batch_size: i32) -> f32 {
         self.on_batch_finished_at(batch_size, Instant::now())
+    }
+
+    /// [`Self::on_batch_finished`] for a batch the caller timed itself (`horizon-bots`).
+    pub fn on_batch_took(&mut self, batch_size: i32, duration: Duration) -> f32 {
+        if batch_size > 0 {
+            self.finish(batch_size, duration.as_nanos() as f64);
+        }
+        self.batch_open = false;
+        self.desired_chunks_per_tick()
     }
 
     fn on_batch_finished_at(&mut self, batch_size: i32, now: Instant) -> f32 {

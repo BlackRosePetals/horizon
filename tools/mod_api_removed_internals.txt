@@ -783,3 +783,23 @@ horizon_client::game::regions::Game<'_>::answer_region_claims  kind=method  #270
 
 # Every world open hands its data preload over (`finish_open_world_with_sync`); this one is left for tests.
 horizon_client::game::Game<'_>::finish_open_world  kind=method  #25257
+
+# ChunkBatchSizeCalculator moved to horizon_protocol::chunk_batch, which horizon-bots shares.
+horizon_client::game::remote::chunk_batch  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::aggregated_nanos_per_chunk  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::batch_open  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::between_polls  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::desired_chunks_per_tick  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::finish  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::last_poll_end  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::note_poll_end  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::note_poll_end_at  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::note_poll_start  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::note_poll_start_at  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::old_samples_weight  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::on_batch_finished  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::on_batch_finished_at  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::on_batch_start  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::on_batch_start_at  #27203
+horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator::started  #27203

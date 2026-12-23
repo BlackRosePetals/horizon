@@ -87,9 +87,8 @@ use {
 
 mod abilities;
 mod chat_received;
-mod chunk_batch;
 use chat_received::QueuedChat;
-use chunk_batch::ChunkBatchSizeCalculator;
+use horizon_protocol::chunk_batch::ChunkBatchSizeCalculator;
 pub(in crate::game) mod client_level_tick;
 mod entity_section_steps;
 mod item_use;
