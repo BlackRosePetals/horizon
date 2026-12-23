@@ -2671,12 +2671,15 @@ fn configure(
     // Custom component, statistic and potion IDs need Horizon's registry check.
     // Operators may require Horizon clients without either extension.
     if brand != "horizon"
-        && (shared.config.horizon_clients_only || crate::content_identity::requires_horizon())
+        && (shared.config.horizon_clients_only
+            // A mod registered items, blocks, effects or other content.
+            || sync.content_identity.is_some()
+            || crate::content_identity::requires_horizon())
     {
         let text = if shared.config.horizon_clients_only {
             super::HORIZON_CLIENTS_ONLY_REASON
         } else {
-            crate::content_identity::MISMATCH
+            crate::content_identity::NEEDS_HORIZON
         };
         let reason = horizon_core::nbt::Tag::String(horizon_core::nbt::JavaString::from(text));
         let _ = send(c, cfg::Clientbound::Disconnect(cfg::Disconnect { reason }));

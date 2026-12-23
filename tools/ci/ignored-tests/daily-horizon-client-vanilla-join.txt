@@ -1,0 +1,1 @@
+horizon-client-lib mod_content::tests::a_vanilla_client_joins_only_worlds_whose_mods_register_nothing lib daily resources

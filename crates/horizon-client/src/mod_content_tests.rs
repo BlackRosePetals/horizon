@@ -2681,6 +2681,82 @@ fn content_root_registers_a_mod_mob_effect() {
     fs::remove_dir_all(&scratch).unwrap();
 }
 
+/// A `side = "client"` mod is in no mod list, but on a LAN host its items, blocks and effects
+/// take ids after vanilla's: a vanilla client is refused rather than sent an id it can't read.
+/// A mod that registers nothing keeps the world open to it.
+#[test]
+#[ignore = "daily"]
+fn a_vanilla_client_joins_only_worlds_whose_mods_register_nothing() {
+    let Some(base) = prepared() else {
+        return;
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let count = |ids: &horizon_protocol::registry::Builtin, registry: &str| {
+        ids.get(registry).unwrap().names.len()
+    };
+    let vanilla = horizon_protocol::registry::Builtin::load(&base.join("registries.json")).unwrap();
+    for (name, file, text, registry) in [
+        (
+            "item",
+            "data/gem/horizon/item/opal.json",
+            r#"{"template": "minecraft:diamond"}"#,
+            Some("minecraft:item"),
+        ),
+        (
+            "block",
+            "data/gem/horizon/block/opal_ore.json",
+            r#"{"template": "minecraft:stone"}"#,
+            Some("minecraft:block"),
+        ),
+        (
+            "effect",
+            "data/gem/horizon/mob_effect/shine.json",
+            r#"{"category": "beneficial", "color": 16773120}"#,
+            Some("minecraft:mob_effect"),
+        ),
+        (
+            "nothing",
+            "data/gem/tags/item/shiny.json",
+            r#"{"values": ["minecraft:diamond"]}"#,
+            None,
+        ),
+    ] {
+        // No `side` line: a client-side mod.
+        let manifest = manifest("gem", "");
+        let files = [("horizon-mod.toml", manifest.as_str()), (file, text)];
+        let m = folder_mod(&scratch.path().join(name), &files);
+        let root = resource_root_fixture(
+            &base,
+            Path::new(""),
+            std::slice::from_ref(&m),
+            &scratch.path().join(format!("{name}-cache")),
+        )
+        .unwrap();
+        if let Some(registry) = registry {
+            let ids =
+                horizon_protocol::registry::Builtin::load(&root.join("registries.json")).unwrap();
+            assert_eq!(
+                count(&ids, registry),
+                count(&vanilla, registry) + 1,
+                "{name}"
+            );
+        }
+        let sync = crate::lan::data::SyncData::load(
+            &root,
+            &horizon_world::loot::PackOverlay::NONE,
+            &horizon_world::item_defaults::read(&root).unwrap(),
+            &crate::crafting::ResolvedSources::default(),
+        )
+        .unwrap();
+        let joined = crate::lan::viewed_levels::capability::tests::vanilla_join(sync);
+        let expected = match registry {
+            Some(_) => Err(crate::content_identity::NEEDS_HORIZON.to_owned()),
+            None => Ok(()),
+        };
+        assert_eq!(joined, expected, "{name}");
+    }
+}
+
 /// A mod that adds only an item still moves the item network ids, so a game
 /// without it must fail the content check rather than show other items.
 #[test]

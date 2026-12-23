@@ -48,7 +48,7 @@ impl Capability {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::lan::{Lan, NetConfig, NetEvent, data::SyncData};
     use horizon_protocol::{
         buf::Writer,
@@ -83,12 +83,21 @@ mod tests {
     /// A client with `brand` joins a server: it sends `unasked` payloads on `horizon:levels` with
     /// its brand, and `answers` once it is asked.
     fn join(brand: &str, unasked: &[&[u8]], answers: &[&[u8]]) -> Joined {
+        join_with(SyncData::empty(), brand, unasked, answers)
+    }
+
+    /// What a vanilla client's join of a server with `sync` comes to: the reason it was refused.
+    pub(crate) fn vanilla_join(sync: SyncData) -> Result<(), String> {
+        join_with(sync, "vanilla", &[], &[]).kept.map(|_| ())
+    }
+
+    fn join_with(sync: SyncData, brand: &str, unasked: &[&[u8]], answers: &[&[u8]]) -> Joined {
         let config = NetConfig {
             announce: false,
             listen: false,
             ..NetConfig::lan(0, "Viewed levels".into(), 8)
         };
-        let lan = Lan::start_with(Arc::new(SyncData::empty()), config).unwrap();
+        let lan = Lan::start_with(Arc::new(sync), config).unwrap();
         let mut c = Connection::local(lan.connect_local().unwrap());
         c.reader
             .set_read_timeout(Some(Duration::from_secs(10)))
@@ -277,7 +286,7 @@ mod tests {
         }]));
         assert_eq!(
             join("vanilla", &[], &[]).kept,
-            Err(crate::content_identity::MISMATCH.into())
+            Err(crate::content_identity::NEEDS_HORIZON.into())
         );
     }
 

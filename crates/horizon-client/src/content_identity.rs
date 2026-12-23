@@ -28,6 +28,8 @@ pub fn decode_payload(data: &[u8]) -> horizon_protocol::Result<Option<[u8; 32]>>
 pub const MARKER: &str = "horizon-content-blocks";
 pub const MISMATCH: &str =
     "Content registry mismatch: install the same content mods as the server.";
+/// What a client other than Horizon is told: English, as it has no translation of ours.
+pub const NEEDS_HORIZON: &str = "This world uses mods that add new items, blocks or other content. Join with Horizon and the same mods.";
 
 /// Registries that a vanilla client cannot validate before reading their IDs.
 pub(crate) fn requires_horizon() -> bool {

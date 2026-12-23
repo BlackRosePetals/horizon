@@ -199,8 +199,8 @@ content is refused when it joins, with the reason.
 Every Horizon server checks loaded mods in the configuration phase (`horizon_protocol::mod_list`, channel
 `horizon:mod_list`), including when its own list is empty. Only the ids and versions of `side = "both"` mods cross
 this channel. Missing mods, extra both-side mods and version differences refuse the join, naming every id and
-version in a translated, wrapped disconnect. Client-only mods stay private and never block a join. A manifest
-with no `side` line is `client`, so a mod meant for both halves must say `side = "both"`. `side = "server"` is a mod
+version in a translated, wrapped disconnect. Client-only mods stay private, and block a join only when they
+add content (below). A manifest with no `side` line is `client`, so a mod meant for both halves must say `side = "both"`. `side = "server"` is a mod
 only the server needs: it installs and runs like any mod (in single player and on a LAN host it runs in the integrated
 server), but it is never compared at join, so players joining need not have it. A server mod is refused by name at
 load when it carries what every joining client must know: registry declarations (`data/<id>/horizon/`, or blocks,
@@ -209,8 +209,13 @@ or a required payload the server sends to clients. Assets, lang and data vanilla
 are allowed. Where a hook runs is still the hook's own side: the manifest says what a client must have, not where a
 hook runs. A vanilla or other
 non-Horizon client is refused when the server needs both-side mods, with their names and versions and an English
-fallback for clients without Horizon translations. The content registry identity check remains separate; the
-mod list does not hash package bytes. Native build inventory validation is a separate server-export concern.
+fallback for clients without Horizon translations.
+
+A mod of any side that adds blocks, items, effects, potions, fluids, entities, block entities or menus also keeps
+vanilla clients out, on LAN too, as they could not read the new ids, and so does code that registers item components
+or statistics. Tags, recipes, loot, sounds, data packs and code that registers none of these don't. A Horizon client
+joins such a world only with the same content. The content registry identity check remains separate; the mod list does
+not hash package bytes. Native build inventory validation is a separate server-export concern.
 
 A payload that breaks the format (an oversized list, a duplicate id, trailing bytes) is refused the same way a
 mismatch is: the join ends in a translated disconnect naming the decode error, never in play, and never as a
