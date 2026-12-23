@@ -1477,6 +1477,7 @@ impl Projectile {
                 self.set_thrown_item(stack);
             }
             ProjectileKind::Snowball
+            | ProjectileKind::IceBall
             | ProjectileKind::EnderPearl
             | ProjectileKind::ExperienceBottle
             | ProjectileKind::Thrown(_) => self.set_thrown_item(stack),

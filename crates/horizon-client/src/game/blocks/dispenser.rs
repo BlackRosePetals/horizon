@@ -689,6 +689,7 @@ impl Game<'_> {
             | "minecraft:blue_egg"
             | "minecraft:brown_egg"
             | "minecraft:snowball"
+            | "minecraft:ice_ball"
             | "minecraft:experience_bottle"
             | "minecraft:splash_potion"
             | "minecraft:lingering_potion"

@@ -195,6 +195,8 @@ fn a_dispensed_snowball_gains_no_can_break_but_a_dispensed_arrow_keeps_its_stack
                 .get("can_break")
                 .is_none()
         );
+        let ice_ball = dispensed(game, "minecraft:ice_ball");
+        assert!(matches!(ice_ball.kind, ProjectileKind::IceBall));
         let arrow = dispensed(game, "minecraft:arrow");
         assert!(matches!(arrow.kind, ProjectileKind::Arrow { .. }));
         assert_eq!(arrow.can_break.as_ref(), Some(&predicate));
