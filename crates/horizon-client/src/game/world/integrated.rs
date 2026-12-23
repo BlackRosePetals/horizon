@@ -716,6 +716,9 @@ impl Game<'_> {
         create: Option<&WorldOptions>,
     ) -> Result<()> {
         self.client_logging_out();
+        if let Ok(mut swaps) = horizon_client::lan::handoff::SWAPS.lock() {
+            swaps.clear();
+        }
         horizon_client::command::vanilla::set_horizon_commands(
             self.options.pregen || horizon_hooks::engine::pregen_command(),
         );

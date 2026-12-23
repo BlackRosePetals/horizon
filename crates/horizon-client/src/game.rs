@@ -1867,7 +1867,7 @@ struct Game<'a> {
     tick_scratch: TickScratch,
     tick_chunks: horizon_client::tick_chunk_membership::TickChunkMembership,
     tickets: horizon_client::ticket_levels::ChunkTickets,
-    /// The warm tier of a dedicated server's terrain (`tier_terrain`).
+    /// The warm tier of a server level's terrain (`tier_terrain`).
     terrain_tiers: horizon_client::terrain_tiers::TerrainTiers,
     random_tick_sections: horizon_client::random_tick_sections::RandomTickSections,
     /// The chunks `postprocess_chunks` runs generation's marks on, kept per level.
@@ -3793,13 +3793,14 @@ impl Game<'_> {
     /// rule skips holds none), its forced chunks and its portal tickets. A game
     /// with neither a server nor a player (the headless fixtures) ticks
     /// everywhere.
-    /// A dedicated server's terrain in two tiers (terrain_tiers.rs): the columns of its level
+    /// A server's terrain in two tiers (terrain_tiers.rs): the columns of its level
     /// that simulation can't reach (no chunk within one of them is `FULL` or better on the
     /// simulation track) pack their block words, a few a tick, and unpack when it can again.
     /// `HORIZON_TERRAIN_TIERS=0` keeps every column as it is.
     fn tier_terrain(&mut self) {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !self.is_dedicated_server()
+        let integrated = self.serving.is_some();
+        if !(integrated || self.is_dedicated_server())
             || !*ON.get_or_init(|| std::env::var("HORIZON_TERRAIN_TIERS").as_deref() != Ok("0"))
         {
             return;
@@ -3813,8 +3814,18 @@ impl Game<'_> {
                 })
             })
         };
+        // Splitscreen's players are several windows and a swap reaches one: the sections
+        // they hold are left as they are.
+        let windows = self.lan.as_ref().map_or(0, |host| {
+            host.hub
+                .guests
+                .iter()
+                .filter(|g| g.address == horizon_client::lan::conn::MEMORY_ADDRESS && !g.is_fake())
+                .count()
+        });
+        let swaps = (integrated && windows <= 1).then(|| &*horizon_client::lan::handoff::SWAPS);
         self.terrain_tiers
-            .tick(self.ticks, &mut self.world.chunks, reach);
+            .tick(self.ticks, &mut self.world.chunks, reach, swaps);
     }
     fn update_chunk_tickets(&mut self) {
         let rule = self

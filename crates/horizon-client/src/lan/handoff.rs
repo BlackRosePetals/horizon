@@ -11,14 +11,20 @@
 //! `Weak` keeps no section alive, and a server edit to an offered section
 //! moves it (`Arc::make_mut`), which the window's `Weak` no longer reaches;
 //! once taken, a section either side edits is copied for that side alone.
+//! What the server replaces with the same contents stored another way (the warm
+//! tier, `terrain_tiers`) it publishes in [`SWAPS`] for the window to take too.
 //!
 //! The server also hands its window the columns it changed in bulk (`World::edit_runs`) without sending them: ones
 //! the window doesn't hold, whose far terrain still draws them as the window last saw them (`changed`,
 //! `take_changed`).
 use crate::chunk::{Chunk, Section};
 use crate::fast_hash::FxHashMap;
+use crate::terrain_tiers::Swaps;
 use horizon_core::LevelName;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+
+/// The server's sweep publishes here; the window swaps each frame.
+pub static SWAPS: LazyLock<Mutex<Swaps>> = LazyLock::new(Mutex::default);
 
 /// Columns offered and not taken yet before the dead ones are swept.
 const SWEEP: usize = 1 << 13;

@@ -302,6 +302,7 @@ impl Game<'_> {
             self.prepare_lod();
         }
         self.apply_handoff_lod_edits();
+        self.swap_repacked_sections();
         let (uploads, unloaded) = self.advance_chunk_streaming();
         self.finish_loaded_chunks();
         self.mesh_viewed_levels();
@@ -371,6 +372,21 @@ impl Game<'_> {
                     lod.observe(&chunk, self.res.facts());
                 }
             }
+        }
+    }
+    /// The integrated handoff: the sections the single-player server packed or unpacked,
+    /// taken where this window holds the ones they replaced (`terrain_tiers`).
+    fn swap_repacked_sections(&mut self) {
+        // As above: only the owner has the integrated server.
+        if self.integrated.is_none() || self.remote.is_none() {
+            return;
+        }
+        // Not waited for: the server's sweep holds it while it packs.
+        if let Ok(mut swaps) = horizon_client::lan::handoff::SWAPS.try_lock() {
+            let dirty = self.streaming.mesh.then_some(&self.world.dirty_sections);
+            horizon_client::spans::time("swap_sections", || {
+                swaps.apply(&mut [(&mut self.world.chunks, dirty)])
+            });
         }
     }
     /// The chunk lifecycle: one streaming plan and commit. Generation,

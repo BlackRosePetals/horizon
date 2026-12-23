@@ -344,6 +344,7 @@ pub(in crate::game) struct ServerSide {
     light_queue: Queue,
     generation_queue: Queue,
     queue_bytes: usize,
+    sweep: horizon_client::terrain_tiers::TierStats,
 }
 
 impl ServerSide {
@@ -778,6 +779,7 @@ impl Game<'_> {
                 size_mb: mb(generation.1),
             },
             queue_bytes: generation.1 + light.1,
+            sweep: self.terrain_tiers.stats,
         }
     }
 
@@ -922,7 +924,7 @@ impl Game<'_> {
             far_tiles: far.map(|f| f.0),
             pressure: PressureReport::now(),
             renderer: renderer.map(|r| r.0),
-            terrain_storage: self.terrain_storage(),
+            terrain_storage: self.terrain_storage(server.as_ref().map(|s| s.sweep)),
             heap_by_tag_mb: horizon_threads::HEAP_CENSUS
                 .then(|| heap_tag_rows(horizon_threads::heap_census::census())),
             heaps: horizon_threads::HEAP_OWNER.then(heaps),
@@ -946,7 +948,7 @@ impl Game<'_> {
         report
     }
 
-    fn terrain_storage(&self) -> Value {
+    fn terrain_storage(&self, sweep: Option<horizon_client::terrain_tiers::TierStats>) -> Value {
         let w = horizon_core::paletted::warm_stats();
         let reads = w.hits + w.misses;
         serde_json::json!({
@@ -963,7 +965,8 @@ impl Game<'_> {
             "decode_mean_us": (w.misses > 0).then(|| (w.decode_ns as f64 / w.misses as f64 / 10.0).round() / 100.0),
             "decode_max_us": (w.decode_max_ns as f64 / 10.0).round() / 100.0,
             "compress_mean_us": (w.compressed + w.skipped > 0).then(|| (w.compress_ns as f64 / (w.compressed + w.skipped) as f64 / 10.0).round() / 100.0),
-            "sweep": self.terrain_tiers.stats,
+            "sweep": sweep,
+            "swaps": horizon_client::lan::handoff::SWAPS.lock().ok().map(|s| s.stats),
         })
     }
 

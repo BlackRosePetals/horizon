@@ -52,7 +52,7 @@ storage. Every reader is the same as before (`Light::get`, `copy_run`, `extend_l
 and saves). No tier, no cache, no synchronisation.
 
 **Block words, a warm tier** (`horizon-core/src/paletted/warm.rs`, `horizon-client-render/src/
-terrain_tiers.rs`). On a dedicated server, a column no chunk within one of which is `FULL` or
+terrain_tiers.rs`). On a dedicated server and in single player, a column no chunk within one of which is `FULL` or
 better on the simulation track, for 10 seconds, has its sections' block words packed with LZ4
 (only where that saves an eighth or more). The container reads the same through every method:
 
@@ -69,6 +69,16 @@ better on the simulation track, for 10 seconds, has its sections' block words pa
 The sweep runs on the server thread within 0.5 ms a tick: a pass over every column for ones to pack
 at most every 5 seconds, and a look at the packed ones for any back within reach every second.
 `HORIZON_TERRAIN_TIERS=0` turns it off.
+
+**In single player** the server thread and the window hold the same `Arc<Section>`s
+(`lan/handoff.rs`), so neither can pack one in place, and packing the server's copy alone would leave
+the window its unpacked one. The sweep packs a copy instead, takes it for its level and publishes it
+(`terrain_tiers::Swaps`); the window puts the same copy where it still holds the old section, within
+0.1 ms a frame, and unpacking goes the same way. A swap only exchanges equal contents: the old
+section is held by a `Weak`, so an edit on either side moves that side to another section, which the
+swap does not reach. At most 4,096 swaps wait (each section is held twice until then), a column
+still to be meshed waits up to 5 seconds, and with splitscreen players the sections the windows hold
+are left as they are.
 
 ## Results
 
@@ -95,6 +105,26 @@ process, averaged over the window.
   every tick, ticking or not. It now runs for mobs within a chunk of entity ticking, the only
   ones a push can reach. The remaining 1,000 to 3,600 decodes a second have not been traced.
 
+### Single player
+
+A headless game (`--headless`: the server thread and a window joined through memory, no renderer),
+new world, creative, standing at spawn, simulation distance 12, main and this change back to back on
+one Blacksmith Testbox. Columns counts a section both sides hold once.
+
+| View | Columns MB | Block MB, window / server | Allocator commit MB | RSS MB |
+|---|---|---|---|---|
+| 32 | 144.8 → 102.7 (−29 %) | 65.4 / 83.8 → 34.7 / 41.6 | 678 → 656 | 804 → 810 |
+| 64 | 545.7 → 357.5 (−34 %) | 245 / 315 → 100 / 127 | 1,078 → 1,000 | 1,441 → 1,374 (−4.6 %) |
+
+- A frame with swaps spends 0.06 to 0.07 ms on them on average and 0.15 ms at most. The sweep took
+  at most 0.8 ms in a tick.
+- RSS falls much less than the columns: the freed words lie between allocations that stay.
+- Packed sections go on being read: 2,900 decodes a second at view 32 and 15,000 at view 64, at
+  1.3 µs each, about 2 % of one core at 64. Sampled callers were the window's per-tick vault and
+  trial spawner ticks, which read their block in every loaded column, and the server's
+  `entity_inside`.
+- Meshing and frame times need a machine with a GPU and are not measured.
+
 ## Not done, and why
 
 - **Zstd** packs block words 21 % smaller than LZ4 but decodes about four times slower and is a C
@@ -103,5 +133,5 @@ process, averaged over the window.
   12 % (LZ4): another ~1 KiB a column, for a decode on every warm light read.
 - **Disk-backed cold columns** are what unloading already is: a column out of view is saved and
   dropped. Keeping a loaded column only on disk would change when it counts as loaded.
-- **The client** keeps its columns for meshing; light as rows applies there as well (meshing reads
-  light through `copy_run`), the warm tier does not. Both want measuring on a machine with a GPU.
+- **A multiplayer client** keeps its columns as they are: it has no simulation distance of its own to
+  tell which columns are read.
