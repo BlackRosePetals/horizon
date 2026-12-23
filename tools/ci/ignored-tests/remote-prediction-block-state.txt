@@ -1,0 +1,2 @@
+# Remote placement prediction previews read the prepared 26.3 resources.
+horizon-client game::block_items::item_block_state_tests::a_remote_placement_preview_carries_the_items_block_state lib daily resources

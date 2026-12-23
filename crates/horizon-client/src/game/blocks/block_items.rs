@@ -10,7 +10,7 @@ use horizon_client::{
 use horizon_core::nbt::{Compound, JavaString, Tag};
 use horizon_world::{
     level::{Behaviours, classes::Class, flags},
-    registry::BlockStateId,
+    registry::{BlockRegistry, BlockStateId},
 };
 
 /// The component patch of `stack`.
@@ -29,6 +29,47 @@ fn apply_patch(stack: &mut ItemStack, patch: Compound) {
     let mut all = components(stack);
     all.extend(patch);
     (stack.damage, stack.extra) = item_data::decode_components(Some(&Tag::Compound(all)));
+}
+
+/// `BlockItemStateProperties.updateState`: `state` with the stack's
+/// `minecraft:block_state` properties the block has set on it, or `state`
+/// itself when the stack carries none (or none it can take). Vanilla
+/// applies each property on its own and skips a value the block does not
+/// take (`updateState` falls back per property), so a bogus value for one
+/// property drops only that property, not the whole component.
+pub(super) fn item_block_state_in(
+    registry: &BlockRegistry,
+    state: BlockStateId,
+    stack: &ItemStack,
+) -> BlockStateId {
+    let Some(Tag::Compound(saved)) =
+        stack.data().and_then(|d| d.other("minecraft:block_state"))
+    else {
+        return state;
+    };
+    let Some(current) = registry.state(state) else {
+        return state;
+    };
+    // Only the properties the block has, and only where they change it.
+    let props: Vec<(String, String)> = saved
+        .iter()
+        .filter_map(|(k, v)| match v {
+            Tag::String(v) => Some((k.to_string_lossy(), v.to_string_lossy())),
+            _ => None,
+        })
+        .filter(|(k, v)| current.properties.get(k).is_some_and(|old| old != v))
+        .collect();
+    let mut new = state;
+    for (k, v) in &props {
+        let Some(mut s) = registry.state(new).cloned() else {
+            return state;
+        };
+        s.properties.insert(k.clone(), v.clone());
+        if let Ok(resolved) = registry.resolve(&s) {
+            new = resolved;
+        }
+    }
+    new
 }
 
 /// `BlockState.getCloneItemStack`'s item: the block's own item, unless the
@@ -380,37 +421,24 @@ impl Game<'_> {
         );
     }
 
+    /// `BlockItemStateProperties.updateState` (see [`item_block_state_in`]).
+    pub(super) fn item_block_state(&self, state: BlockStateId, stack: &ItemStack) -> BlockStateId {
+        item_block_state_in(self.pack.assets.registry, state, stack)
+    }
+
     pub(super) fn apply_item_block_state(
         &mut self,
         pos: [i32; 3],
         state: BlockStateId,
         stack: &ItemStack,
     ) -> Result<BlockStateId> {
-        let Some(Tag::Compound(saved)) =
-            stack.data().and_then(|d| d.other("minecraft:block_state"))
-        else {
-            return Ok(state);
-        };
-        let Some(current) = self.pack.assets.registry.state(state) else {
-            return Ok(state);
-        };
-        // Only the properties the block has.
-        let props: Vec<(String, String)> = saved
-            .iter()
-            .filter_map(|(k, v)| match v {
-                Tag::String(v) => Some((k.to_string_lossy(), v.to_string_lossy())),
-                _ => None,
-            })
-            .filter(|(k, v)| current.properties.get(k).is_some_and(|old| old != v))
-            .collect();
-        let props: Vec<(&str, &str)> = props.iter().map(|(k, v)| (&**k, &**v)).collect();
-        match self.with_props(state, &props) {
-            Some(new) if !props.is_empty() && new != state => {
-                // `level.setBlock(pos, modifiedState, 2)`: no neighbour pass.
-                self.level_set_with_flags(pos, new, flags::UPDATE_CLIENTS)?;
-                Ok(new)
-            }
-            _ => Ok(state),
+        let new = self.item_block_state(state, stack);
+        if new != state {
+            // `level.setBlock(pos, modifiedState, 2)`: no neighbour pass.
+            self.level_set_with_flags(pos, new, flags::UPDATE_CLIENTS)?;
+            Ok(new)
+        } else {
+            Ok(state)
         }
     }
 
