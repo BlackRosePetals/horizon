@@ -734,6 +734,11 @@ horizon_client_lib::debug_overlay::Displayer  kind=struct  #26116
 horizon_client_lib::vanillagen::VanillaTerrain::climate_debug_line  kind=method  #26116
 horizon_client_lib::vanillagen::VanillaTerrain::density_debug_line  kind=method  #26116
 
+# The region thread pool keeps its queue and its idle count under one lock (`Pool::state`), so a thread can end.
+horizon_client::game::region_pool::Pool::idle  kind=field  #27148
+horizon_client::game::region_pool::Pool::jobs  kind=field  #27148
+horizon_client::game::region_pool::Pool::queue  kind=field  #27148
+horizon_client::game::region_pool::Pool::started  kind=field  #27148
 # The numbers of a level's changes of hands are unique for the process, not for one split (`region_map::stamp`).
 horizon_client::game::region_map::SectionMap::changes  #26121
 horizon_client::game::region_map::SectionMap::stamp  #26121

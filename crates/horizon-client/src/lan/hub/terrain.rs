@@ -85,7 +85,7 @@ impl Hub {
             return;
         }
         if let Some(resident) = self.terrain_resident.as_mut() {
-            resident.poll();
+            resident.poll(self.guests.len());
         }
         let dimension = &self.config.dimension;
         let needs_update = {
@@ -160,7 +160,7 @@ impl Hub {
             include_far: self.far.is_some(),
         };
         let resident = self.terrain_resident.get_or_insert_with(Default::default);
-        resident.poll();
+        resident.poll(self.guests.len());
         for at @ (x, z) in columns.into_iter().take(64) {
             let Some(chunk) = world
                 .chunks

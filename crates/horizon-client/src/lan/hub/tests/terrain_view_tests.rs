@@ -964,6 +964,31 @@ fn a_corrected_blocks_entity_goes_out_after_the_acknowledgement() {
     assert!(rx.iter().all(|rx| drain(rx).is_empty()));
 }
 
+/// A region lives for hours: columns kept until its cache was full added up to a gigabyte over a
+/// server's regions.
+#[test]
+fn a_prepared_column_is_forgotten_once_unloaded_or_unused() {
+    let idle = |hub: &mut Hub, seconds, guests| {
+        let resident = hub.terrain_resident.as_mut().unwrap();
+        resident.idle(Duration::from_secs(seconds));
+        resident.poll(guests);
+        resident.kept()
+    };
+    let (mut hub, rx, mut world) = setup();
+    wait_for_chunks(&mut hub, &mut world, &rx.iter().collect::<Vec<_>>());
+    let kept = idle(&mut hub, 0, 1);
+    assert!(kept.0 > 0 && kept.1 > 0);
+    // Whoever joins a crowd a minute later is sent the same columns, not ones prepared again.
+    assert_eq!(idle(&mut hub, 60, 4), kept);
+    assert_eq!(idle(&mut hub, 0, 1), (0, 0));
+
+    let (mut hub, rx, mut world) = setup();
+    wait_for_chunks(&mut hub, &mut world, &rx.iter().collect::<Vec<_>>());
+    assert!(idle(&mut hub, 0, 4).0 > 0);
+    world.chunks.clear();
+    assert_eq!(idle(&mut hub, 0, 4), (0, 0));
+}
+
 /// Each region has a hub: encoder threads of a hub's own made a server's threads grow with its
 /// regions until the host refused more.
 #[cfg(target_os = "linux")]

@@ -38,6 +38,14 @@ const MAX_ENCODERS: usize = 4;
 const RETRY_AFTER: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 5 });
 const CACHE_BYTES: usize = 32 << 20;
 const CACHE_COLUMNS: usize = 512;
+/// How long a prepared column is kept after its last use, so that the players it is sent to share it. Kept until
+/// the cache was full, every region ended up holding [`CACHE_BYTES`] of columns nobody waited for.
+const CACHE_IDLE: Duration = Duration::from_secs(10);
+/// The same for a hub with [`CROWD`] players or more: the next to arrive there needs the same columns.
+const CACHE_IDLE_CROWD: Duration = Duration::from_secs(300);
+const CROWD: usize = 4;
+/// How often the cache is looked through for columns to forget.
+const SWEEP_EVERY: Duration = Duration::from_secs(1);
 
 pub(super) fn column((x, _, z): Pos) -> Column {
     (x >> 4, z >> 4)
@@ -659,6 +667,7 @@ struct Cached {
     encoder: TerrainEncoder,
     ready: Ready,
     include_far: bool,
+    used: Instant,
 }
 
 impl Cached {
@@ -749,6 +758,7 @@ impl Job {
                 encoder: self.encoder,
                 ready,
                 include_far: self.include_far,
+                used: Instant::now(),
             },
         )
     }
@@ -860,11 +870,14 @@ pub(in crate::lan) struct Resident {
     cache: FxHashMap<Key, Cached>,
     ordering: VecDeque<Key>,
     bytes: usize,
+    swept: Option<Instant>,
 }
 
 impl Resident {
-    pub(super) fn poll(&mut self) {
+    /// `guests`: the hub's.
+    pub(super) fn poll(&mut self, guests: usize) {
         self.pass.clear();
+        self.drop_unused(guests);
         let Some(worker) = self.worker.as_ref() else {
             return;
         };
@@ -888,6 +901,51 @@ impl Resident {
                 }
             }
         }
+    }
+
+    /// Forgets the columns that unloaded or changed since, and those not asked for lately; `guests`: the hub's.
+    fn drop_unused(&mut self, guests: usize) {
+        let now = Instant::now();
+        if self
+            .swept
+            .is_some_and(|at| now.duration_since(at) < SWEEP_EVERY)
+        {
+            return;
+        }
+        self.swept = Some(now);
+        let idle = if guests < CROWD {
+            CACHE_IDLE
+        } else {
+            CACHE_IDLE_CROWD
+        };
+        let mut bytes = 0;
+        self.cache.retain(|_, cached| {
+            let keep = cached.chunk.strong_count() > 0
+                && now.saturating_duration_since(cached.used) < idle;
+            if keep {
+                bytes += cached.bytes();
+            }
+            keep
+        });
+        if self.ordering.len() > self.cache.len() {
+            self.ordering.retain(|key| self.cache.contains_key(key));
+        }
+        self.bytes = bytes;
+    }
+
+    /// The columns kept, and their bytes.
+    #[cfg(test)]
+    pub(in crate::lan) fn kept(&self) -> (usize, usize) {
+        (self.cache.len(), self.bytes)
+    }
+
+    /// As if no column had been asked for since `ago`.
+    #[cfg(test)]
+    pub(in crate::lan) fn idle(&mut self, ago: Duration) {
+        for cached in self.cache.values_mut() {
+            cached.used -= ago;
+        }
+        self.swept = None;
     }
 
     pub(super) fn can_queue(&self) -> bool {
@@ -927,6 +985,7 @@ impl Resident {
         let chunk = ctx.world.chunks.get(&at)?;
         if let Some(cached) = self.cache.get_mut(key) {
             if cached.current(ctx, chunk, rules) {
+                cached.used = Instant::now();
                 return Some(cached.ready.clone());
             }
             self.bytes -= cached.bytes();
