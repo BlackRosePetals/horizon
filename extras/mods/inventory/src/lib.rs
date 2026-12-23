@@ -86,7 +86,12 @@ impl Hooks for HorizonInventory {
                 }
                 // Check mouse-bound sort key first if configured.
                 if prefs.sort
-                    && mouse_matches_sort_key(host, button, event.modifiers)
+                    && host.key_mapping_matches_mouse(
+                        settings::MOD_ID,
+                        settings::KEYBIND_SORT,
+                        button,
+                        event.modifiers,
+                    )
                     && sorting::sort_hovered_section(host, menu)
                 {
                     return Flow::Cancel;
@@ -137,14 +142,12 @@ impl Hooks for HorizonInventory {
         if !prefs.sort || !sorting::is_sortable_container(event.screen.menu) {
             return Flow::Continue;
         }
-        let Some((bound_key, bound_mods)) = host.mod_key(settings::MOD_ID, settings::KEYBIND_SORT)
-        else {
-            return Flow::Continue;
-        };
-        if bound_key != "key.keyboard.unknown"
-            && bound_key == event.key
-            && (event.modifiers & 0b1111) == (bound_mods.bits & 0b1111)
-        {
+        if host.key_mapping_matches(
+            settings::MOD_ID,
+            settings::KEYBIND_SORT,
+            event.key,
+            event.modifiers,
+        ) {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             state.pending_sort |= !event.repeat;
             return Flow::Cancel;
@@ -164,22 +167,4 @@ impl Hooks for HorizonInventory {
             let _ = sorting::sort_hovered_section(host, menu);
         }
     }
-}
-
-fn mouse_matches_sort_key(host: &dyn ClientHost, button: i32, modifiers: u32) -> bool {
-    let Some((bound_key, bound_mods)) = host.mod_key(settings::MOD_ID, settings::KEYBIND_SORT)
-    else {
-        return false;
-    };
-    let expected = match button {
-        0 => "key.mouse.left",
-        1 => "key.mouse.right",
-        2 => "key.mouse.middle",
-        n if n >= 3 => {
-            return bound_key == format!("key.mouse.{}", n + 1)
-                && (modifiers & 0b1111) == (bound_mods.bits & 0b1111);
-        }
-        _ => return false,
-    };
-    bound_key == expected && (modifiers & 0b1111) == (bound_mods.bits & 0b1111)
 }

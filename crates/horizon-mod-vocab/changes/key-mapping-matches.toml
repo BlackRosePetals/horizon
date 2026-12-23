@@ -1,0 +1,3 @@
+ids = ["method:prelude::ClientInputClientHost::key_mapping_matches", "method:prelude::ClientInputClientHost::key_mapping_matches_mouse"]
+why = "A mod can ask whether a screen's key or mouse event is one of its registered mappings, instead of comparing the saved binding, mouse button names and modifiers by hand (#27040)."
+migrate = "Additive. In screen_key_pressed_post or screen_mouse_button_pressed_pre call host.key_mapping_matches(mod_id, id, event.key, event.modifiers) or key_mapping_matches_mouse. consume_click and is_down are unchanged."

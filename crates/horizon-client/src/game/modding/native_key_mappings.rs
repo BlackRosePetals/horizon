@@ -129,6 +129,42 @@ impl Game<'_> {
                 .mappings
                 .is_down(mod_id, id, glfw_modifiers(self.modifiers), false)
     }
+    /// Whether a screen's key event (`key` as it names it) is mod `mod_id`'s mapping `id`.
+    pub(in crate::game) fn key_mapping_matches(
+        &self,
+        mod_id: &str,
+        id: &str,
+        key: &str,
+        modifiers: u32,
+    ) -> bool {
+        let screen_open = self.mod_mappings_screen_open();
+        self.native_input
+            .mappings
+            .matches(mod_id, id, key, modifiers, screen_open)
+    }
+    /// The same for a mouse event's `button`, GLFW's index.
+    pub(in crate::game) fn key_mapping_matches_mouse(
+        &self,
+        mod_id: &str,
+        id: &str,
+        button: i32,
+        modifiers: u32,
+    ) -> bool {
+        let button = match button {
+            0 => MouseButton::Left,
+            1 => MouseButton::Right,
+            2 => MouseButton::Middle,
+            3 => MouseButton::Back,
+            4 => MouseButton::Forward,
+            // `mouse_name` counts from 1.
+            n => match u16::try_from(n) {
+                Ok(n) if n < u16::MAX => MouseButton::Other(n),
+                _ => return false,
+            },
+        };
+        let name = horizon_client::keybinds::mouse_name(button);
+        self.key_mapping_matches(mod_id, id, &name, modifiers)
+    }
     /// `KeyMapping.consumeClick`. Behind a screen there is none: the screen released them all.
     pub(in crate::game) fn consume_click(&mut self, mod_id: &str, id: &str) -> bool {
         if self.mod_mappings_screen_open() {

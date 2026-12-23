@@ -415,6 +415,24 @@ impl ModKeys {
         let key = &self.keys[self.index(owner, id)?];
         Some((key.input.as_deref()?, key.modifiers))
     }
+    /// `isActiveAndMatches` of mod `owner`'s mapping `id`: `input` is its key or button, and its
+    /// conflict context and modifiers are active. As NeoForge's `KeyModifier.NONE` does, a `Gui`
+    /// mapping bound with no modifier wants none held.
+    pub fn matches(
+        &self,
+        owner: &str,
+        id: &str,
+        input: &str,
+        held: u32,
+        screen_open: bool,
+    ) -> bool {
+        self.index(owner, id).is_some_and(|index| {
+            let key = &self.keys[index];
+            key.input.as_deref() == Some(input)
+                && key.active(held, screen_open)
+                && (key.context != MappingContext::Gui || key.modifiers != 0 || held & 7 == 0)
+        })
+    }
     /// `isDown` of mod `owner`'s mapping `id`: held, while its conflict context
     /// and modifiers are active.
     pub fn is_down(&self, owner: &str, id: &str, held: u32, screen_open: bool) -> bool {
@@ -472,6 +490,32 @@ mod tests {
             binding("grab", "key.mouse.left", 0, MappingContext::Universal),
         ]);
         keys
+    }
+    /// A screen's own key event matches a `Gui` or `Universal` mapping, by input, context and
+    /// modifiers, and leaves its held state and clicks alone.
+    #[test]
+    fn a_screen_input_matches_the_mappings_active_there() {
+        let mut keys = ModKeys::default();
+        keys.bind([
+            binding("game", "key.keyboard.r", 0, MappingContext::InGame),
+            binding("sort", "key.keyboard.r", 0, MappingContext::Gui),
+            binding("all", "key.keyboard.r", 2, MappingContext::Gui),
+            binding("any", "key.keyboard.r", 0, MappingContext::Universal),
+            binding("mouse", "key.mouse.4", 0, MappingContext::Gui),
+            binding("unbound", "key.keyboard.unknown", 0, MappingContext::Gui),
+        ]);
+        let hits = |input: &str, held, screen_open| {
+            ["game", "sort", "all", "any", "mouse", "unbound"]
+                .into_iter()
+                .filter(|id| keys.matches("m", id, input, held, screen_open))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(hits("key.keyboard.r", 0, true), ["sort", "any"]);
+        assert_eq!(hits("key.keyboard.r", 2, true), ["all", "any"]);
+        assert_eq!(hits("key.keyboard.r", 0, false), ["game", "any"]);
+        assert_eq!(hits("key.mouse.4", 0, true), ["mouse"]);
+        assert!(hits("key.keyboard.unknown", 0, true).is_empty());
+        assert!(!keys.is_down("m", "any", 0, true) && !keys.consume_click("m", "any"));
     }
     /// A tap is one click, consumed once.
     #[test]

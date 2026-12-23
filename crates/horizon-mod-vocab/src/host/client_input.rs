@@ -73,6 +73,28 @@ pub trait ClientInputClientHost {
     #[access(ClientSetup)]
     fn consume_click(&mut self, mod_id: &str, id: &str) -> bool;
     /// Side: client.
+    /// Whether a screen's key event is mod `mod_id`'s registered mapping `id` (`KeyMapping.matches`,
+    /// NeoForge's `isActiveAndMatches`): pass the `key` and `modifiers` of the event, such as
+    /// `screen_key_pressed_post`'s. True when the mapping is bound to `key`, its conflict context is
+    /// active (`Gui` while a screen is open, `InGame` while none is, `Universal` always) and the
+    /// modifiers it is bound with are held; a `Gui` mapping bound with none wants no shift, control
+    /// or alt held. This is how a `Gui` mapping is read: `consume_click` and `is_down` answer only
+    /// with no screen open. False for an unbound mapping and an unregistered id.
+    #[access(ClientSetup)]
+    fn key_mapping_matches(&self, mod_id: &str, id: &str, key: &str, modifiers: u32) -> bool;
+    /// Side: client.
+    /// `key_mapping_matches` for a mouse event (`KeyMapping.matchesMouse`): pass the `button`
+    /// (GLFW's index: 0 left, 1 right, 2 middle) and `modifiers` of the event, such as
+    /// `screen_mouse_button_pressed_pre`'s.
+    #[access(ClientSetup)]
+    fn key_mapping_matches_mouse(
+        &self,
+        mod_id: &str,
+        id: &str,
+        button: i32,
+        modifiers: u32,
+    ) -> bool;
+    /// Side: client.
     /// Playing, with nothing over the world: keys and zoom apply.
     #[access(ClientSetup)]
     fn playing(&self) -> bool;

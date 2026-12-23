@@ -23,6 +23,10 @@ the mapping's conflict context and modifiers are active; a screen opening drops 
 button sent through the control socket counts as the window's does, and a key fires `input_key` once per press,
 repeat and release, as the window's.
 
+For a key that acts inside a screen, register it with `KeyConflictContext::Gui` and ask in the screen's own event:
+`host.key_mapping_matches(mod_id, id, event.key, event.modifiers)` in `screen_key_pressed_post`, or
+`key_mapping_matches_mouse` with the event's `button`. `consume_click` and `is_down` answer only with no screen open.
+
 `native-mods.json` is provenance and rebuild status, not game identity, authentication, announcements
 or startup input. The launcher retains it for build/status displays. The separate `horizon-server`
 supervisor may report the adjacent record as a provenance snapshot, not a query of the running engine.
