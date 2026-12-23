@@ -201,6 +201,8 @@ which runs them on main a batch of merges at a time, on the dedicated z2-mini Li
   fail on and, with `--comment`, comments on its pull request. It has 90 minutes (`--budget`), then says between
   which merges each harness broke; a later search from the same base goes on from there
   (`.local/parity-runner/bisect.json`).
+- The prebuild's Cargo runs go side by side, one lane per profile folder (`debug`, `fast`), and share the machine's
+  build jobs. Under the Mac's compile lock they go one after another.
 - On Linux `tools/compile_lock.py` is a no-op. parity-main's prebuild has 240 minutes (`PREBUILD_LIMIT`), past which
   its Cargo process group is stopped and the run fails.
 - The verdict report, `verdict-<run id>-<attempt>.json` (the run's `parity-main-verdict` artifact, uploaded best

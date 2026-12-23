@@ -470,7 +470,7 @@ class ParityRunnerTests(unittest.TestCase):
         """parity.prebuild over fake Cargo runs, one per name. Each records its arguments and, as Cargo does, writes a
         timing report named after it, except: "big" writes one of 407 bytes, "none" writes none, "fail-timings" fails
         with --timings and passes without, "slow-fail" does so after 1 s, "broken" always fails, "silent" always
-        fails without a word, "report-then-fail" writes its report, then fails with --timings (as Cargo does on a
+        fails without a word, "stale" names a report from a minute ago, "link" one that is a link, "report-then-fail" writes its report, then fails with --timings (as Cargo does on a
         build error) and passes without, "sleep" sleeps a minute, "missing" is no program at all.
 
         Returns the prebuild's result (or the exception it raised), the runs' arguments, the events (("print",
@@ -497,9 +497,15 @@ class ParityRunnerTests(unittest.TestCase):
                 reports.mkdir(parents=True, exist_ok=True)
                 if name == "big":
                     name = "x" * 400
-                (reports / "cargo-timing-20261121T000000Z.html").write_text("report " + name)
-                os.replace(reports / "cargo-timing-20261121T000000Z.html", reports / "cargo-timing.html")
-                (reports / "cargo-timing-20261121T000000Z.html").write_text("report " + name)
+                own = reports / f"cargo-timing-20261121T000000000Z-{os.getpid():x}.html"
+                if name == "link":
+                    own.symlink_to(os.environ["FAKE_CARGO_ARGV"])
+                else:
+                    own.write_text("report " + name)
+                if name == "stale":
+                    os.utime(own, (time.time() - 60, time.time() - 60))
+                (reports / "cargo-timing.html").write_text("the run that ended last")
+                print(f"      Timing report saved to {own}", file=sys.stderr)
             if name == "report-then-fail" and "--timings" in sys.argv:
                 sys.exit(1)
         """))
@@ -622,33 +628,60 @@ class ParityRunnerTests(unittest.TestCase):
         # The disk line, the text file and the cap come after the compile turn.
         self.assertEqual(events[-3:], [("released",), ("print", f"  {disk}"), ("finish",)])
 
+    @staticmethod
+    def lanes_of(*lanes):
+        """prebuild_lanes over fake Cargo runs, which name no profile: the runs with these numbers in each lane."""
+        return mock.patch.object(parity, "prebuild_lanes", side_effect=lambda commands: [
+            [(number, commands[number - 1]) for number in lane] for lane in lanes])
+
+    def test_the_prebuild_lanes_are_cargos_profile_folders(self):
+        commands = [["cargo", "test", "--no-run", "-p", "a"], ["cargo", "test", "--no-run", "--profile", "fast"],
+                    ["cargo", "build", "--profile", "dev", "-p", "a"], ["cargo", "build", "--profile", "fast", "-p", "a"]]
+        self.assertEqual(parity.prebuild_lanes(commands),
+                         [[(1, commands[0]), (3, commands[2])], [(2, commands[1]), (4, commands[3])]])
+
+    def test_lanes_side_by_side_keep_their_own_reports_and_errors(self):
+        (built, errors), runs, events, state, _ = self.prebuild_with_fake_cargo(
+            ["one", "broken", "three", "four"], patches=[self.lanes_of([1, 3], [2, 4])])
+        self.assertFalse(built, "a failure in a lane beside the first fails the prebuild")
+        self.assertEqual(errors, "error: broken\n")
+        reports = {path.name: path.read_text() for path in (state / "prebuild-timings-7-1").glob("*.html")}
+        self.assertEqual(reports, {"cargo-01.html": "report one", "cargo-03.html": "report three",
+                                   "cargo-04.html": "report four"})
+        for first, second in (("one", "three"), ("broken", "four")):
+            self.assertLess(runs.index([first, "--timings"]), runs.index([second, "--timings"]))
+        self.assertEqual(sum(event == ("released",) for event in events), 1)
+
+    @unittest.skipUnless(os.name == "posix", "process groups")
+    def test_the_limit_stops_every_lane(self):
+        started = time.monotonic()
+        stopped, runs, events, _, _ = self.prebuild_with_fake_cargo(
+            ["sleep", "sleep", "one", "two"], role="main",
+            patches=[self.lanes_of([1, 3], [2, 4]), mock.patch.object(parity, "PREBUILD_LIMIT", {"main": 3})])
+        self.assertIsInstance(stopped, SystemExit)
+        self.assertLess(time.monotonic() - started, 30, "neither lane slept its minute out")
+        self.assertEqual(runs, [["sleep", "--timings"]] * 2, "no lane started its next run")
+        self.assertEqual(sum("passed its" in line for line in self.printed(events)), 1)
+
+    @unittest.skipUnless(os.name == "posix", "process groups")
+    def test_an_end_of_the_first_lane_stops_the_others(self):
+        # What a cancelled job's signal does: an exception in the main thread, here from a program that is missing.
+        started = time.monotonic()
+        error, _, events, _, _ = self.prebuild_with_fake_cargo(
+            ["slow-fail", "sleep", "missing"], patches=[self.lanes_of([1, 3], [2])])
+        self.assertIsInstance(error, FileNotFoundError)
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertIn(("released",), events)
+
     def test_only_a_fresh_regular_report_within_the_cap_is_kept(self):
-        def stale(target, state):
-            # The clearing fails: the earlier report stays, unchanged, with a time that passes the time check (as a
-            # report from the same second would), so only its unchanged identity tells it apart.
-            os.utime(target / "cargo-timings" / "cargo-timing.html", (time.time() + 5, time.time() + 5))
-        unlink = os.unlink
-
-        def failing_unlink(path, *args, **options):
-            if "cargo-timings" in str(path):
-                raise PermissionError(path)
-            return unlink(path, *args, **options)
-
-        def link(target, state):
-            secret = state.parent / "secret.txt"
-            secret.write_text("not for the artifact")
-            (target / "cargo-timings" / "cargo-timing.html").unlink()
-            from tests.symlinks import symlink_or_skip
-            symlink_or_skip(target / "cargo-timings" / "cargo-timing.html", secret)
-
-        cases = {"an earlier report the clearing left": (stale, [mock.patch.object(parity.os, "unlink", failing_unlink)],
-                                                         "not written by this run"),
-                 "a report over the cap": (None, [mock.patch.object(parity, "PREBUILD_TIMINGS_CAP", 300)], "over 0 MB"),
-                 "a link in the report's place": (link, [], "not a regular file")}
-        for case, (prepare, patches, why) in cases.items():
-            with self.subTest(case):
-                names = ["none"] if prepare else ["big"]
-                (built, _), _, events, state, _ = self.prebuild_with_fake_cargo(names, prepare=prepare,
+        cases = {"stale": ([], "not written by this run"),
+                 "big": ([mock.patch.object(parity, "PREBUILD_TIMINGS_CAP", 300)], "over 0 MB"),
+                 "link": ([], "not a regular file")}
+        for name, (patches, why) in cases.items():
+            if name == "link" and os.name == "nt":
+                continue
+            with self.subTest(name):
+                (built, _), _, events, state, _ = self.prebuild_with_fake_cargo([name],
                                                                                 patches=patches)
                 self.assertTrue(built)
                 folder = state / "prebuild-timings-7-1"
@@ -661,7 +694,7 @@ class ParityRunnerTests(unittest.TestCase):
         open_file = os.open
 
         def swapping_open(path, *args, **options):
-            if str(path).endswith("cargo-timing.html"):
+            if Path(path).name.startswith("cargo-timing-"):
                 Path(path).with_name("other.html").write_text("another file")
                 os.replace(Path(path).with_name("other.html"), path)
             return open_file(path, *args, **options)
@@ -678,7 +711,7 @@ class ParityRunnerTests(unittest.TestCase):
         open_file = os.open
 
         def swapping_open(path, *args, **options):
-            if str(path).endswith("cargo-timing.html"):
+            if Path(path).name.startswith("cargo-timing-"):
                 os.unlink(path)
                 os.mkfifo(path)  # with no writer, a blocking open for reading waits forever
             return open_file(path, *args, **options)
