@@ -422,7 +422,7 @@ impl Launcher {
                 },
             )),
         };
-        ui::list_row(key, hovered, hover, &t)
+        ui::list_row_static(key, hovered, hover, &t)
             .a11y_name(row.name.clone())
             .child(select)
             .child(div().flex_none().opacity(dim).child(icon))

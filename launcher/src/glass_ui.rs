@@ -1240,7 +1240,8 @@ pub fn quiet_icon(
     )
 }
 
-/// A list row (`ROW`): `rounded-[12px] px-3 py-2.5`, white at 6 % under the pointer. `on_hover`
+/// An interactive list row (`ROW`): `rounded-[12px] px-3 py-2.5`, white at 6 % under the pointer.
+/// It runs an action on click, Enter or Space, so it is a Tab stop with a focus ring. `on_hover`
 /// hears the pointer come and go too, for rows that show their actions then. `held`: the row
 /// keeps its fill while the pointer is on one of its buttons or its menu is open, as CSS's
 /// `:hover` stays on a parent.
@@ -1249,6 +1250,28 @@ pub fn list_row(
     held: bool,
     on_hover: impl Fn(&bool, &mut Window, &mut App) + 'static,
     t: &Theme,
+) -> Stateful<Div> {
+    list_row_impl(id, held, on_hover, t, true)
+}
+
+/// A container list row: the same look as [`list_row`], for rows whose actions all live on child
+/// controls. It keeps the subtle hover tint that reveals those controls, but is not a Tab stop
+/// and shows no focus ring.
+pub fn list_row_static(
+    id: impl Into<SharedString>,
+    held: bool,
+    on_hover: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    t: &Theme,
+) -> Stateful<Div> {
+    list_row_impl(id, held, on_hover, t, false)
+}
+
+fn list_row_impl(
+    id: impl Into<SharedString>,
+    held: bool,
+    on_hover: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    t: &Theme,
+    interactive: bool,
 ) -> Stateful<Div> {
     let id = id.into();
     let key = id.clone();
@@ -1275,7 +1298,8 @@ pub fn list_row(
             note_hover(&key, *hovered, window);
             on_hover(hovered, window, cx);
         });
-    crate::a11y::role(a11y_id, keyboard(d, t), gpui::Role::ListItem)
+    let d = if interactive { keyboard(d, t) } else { d };
+    crate::a11y::role(a11y_id, d, gpui::Role::ListItem)
 }
 
 /// A list row's two lines: the name (14 px medium) and a note (13 px, white at 55 %).
@@ -1992,5 +2016,73 @@ mod rounded_clip_tests {
         let expected = 4000. - (4. - std::f32::consts::PI) * 14. * 14.;
         assert!((area - expected).abs() < 4., "{area} for {expected}");
         assert!(rows.iter().all(|r| bounds.intersect(r) == *r));
+    }
+}
+
+#[cfg(test)]
+mod row_focus_tests {
+    use super::*;
+    use gpui::{Context, FocusHandle, Render, TestAppContext};
+
+    struct Rows {
+        before: Option<FocusHandle>,
+        after: Option<FocusHandle>,
+        t: Theme,
+    }
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let before = self
+                .before
+                .get_or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
+                .clone();
+            let after = self
+                .after
+                .get_or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
+                .clone();
+            div()
+                .child(
+                    div()
+                        .id("before")
+                        .track_focus(&before)
+                        .tab_index(0)
+                        .tab_stop(true)
+                        .size(px(20.)),
+                )
+                .child(list_row_static("static-row", false, |_, _, _| {}, &self.t))
+                .child(
+                    div()
+                        .id("after")
+                        .track_focus(&after)
+                        .tab_index(0)
+                        .tab_stop(true)
+                        .size(px(20.)),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn a_static_list_row_is_not_a_tab_stop(cx: &mut TestAppContext) {
+        let t = Theme::for_appearance(
+            horizon_launcher::backend::Appearance::Dark,
+            Default::default(),
+            gpui::WindowAppearance::Dark,
+        );
+        let (view, visual) = cx.add_window_view(|_, _| Rows {
+            before: None,
+            after: None,
+            t,
+        });
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            let before = view.read(cx).before.clone().unwrap();
+            let after = view.read(cx).after.clone().unwrap();
+            window.focus(&before, cx);
+            window.focus_next(cx);
+            assert!(
+                after.is_focused(window),
+                "Tab must skip the static row and reach the next control"
+            );
+        });
     }
 }
