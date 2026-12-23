@@ -323,6 +323,12 @@ const DETAIL_REQUEST: usize = 512;
 /// percentile, where the median frame was 6 ms. What the budget leaves waits
 /// in `Lod::detail_backlog` for the frames after it.
 const DETAIL_BUDGET: std::time::Duration = std::time::Duration::from_millis(3);
+/// How long a drawn tile whose columns arriving chunk detail changed waits
+/// after its last mesh before the next one. Decoration delivers a batch a
+/// chunk at a time: meshed at once, a tile was meshed and uploaded again for
+/// nearly every chunk, 17 meshes a tile over a build at distance 128, a third
+/// of them for nothing. Anything else that changes a tile meshes it at once.
+const REFINE_REMESH: std::time::Duration = std::time::Duration::from_millis(500);
 /// Top solid face and optional fluid face, in absolute block coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Surface {
@@ -459,6 +465,22 @@ impl SpanSink for Spans {
     }
 }
 
+/// [`reduce_spans_into`]'s buffers, kept by each thread that reduces: a far
+/// chunk's four levels and a preview's cells allocated them again each time,
+/// more than a quarter of the bytes a far build allocated.
+#[derive(Default)]
+struct ReduceScratch {
+    events: Vec<ReduceEvent>,
+    sorted: Vec<ReduceEvent>,
+    votes: Vec<ReduceVote>,
+    rooted_votes: Vec<ReduceVote>,
+    coverage: Vec<(i16, i32)>,
+    /// A level's spans, before they are copied out at their exact size.
+    spans: Vec<Span>,
+}
+thread_local! {
+    static REDUCE: std::cell::RefCell<ReduceScratch> = Default::default();
+}
 /// Sweep-line reduction of a `width x width` footprint starting at `(x, z)`,
 /// appending merged spans directly into `out`. `sorted` is scratch for the
 /// counting sort below; it swaps buffers with `events`, so both stay reused
@@ -527,22 +549,45 @@ fn reduce_spans_into<'a>(
     // lowest span over a void is neither covered, so it is not rooted. One
     // sort answers every run start; rescanning the columns per gap would be
     // quadratic at the widest cells.
-    coverage.sort_unstable_by_key(|&(y, _)| y);
+    // Where the ends lie close together, as terrain's do, adding the changes
+    // up by height replaces the sort. A height whose changes cancel drops out
+    // of the profile, which leaves what `covered` reads there unchanged.
+    let (low, high) = coverage
+        .iter()
+        .fold((i16::MAX, i16::MIN), |(low, high), &(y, _)| {
+            (low.min(y), high.max(y))
+        });
+    let range = i32::from(high) - i32::from(low) + 1;
     let mut occupied_so_far = 0;
-    let mut kept = 0;
-    let mut index = 0;
-    while index < coverage.len() {
-        let y = coverage[index].0;
-        let mut change = 0;
-        while index < coverage.len() && coverage[index].0 == y {
-            change += coverage[index].1;
-            index += 1;
+    if coverage.len() >= 128 && (1..=512).contains(&range) {
+        let mut changes = [0i32; 512];
+        for &(y, change) in coverage.iter() {
+            changes[(i32::from(y) - i32::from(low)) as usize] += change;
         }
-        occupied_so_far += change;
-        coverage[kept] = (y, occupied_so_far);
-        kept += 1;
+        coverage.clear();
+        for (offset, &change) in changes[..range as usize].iter().enumerate() {
+            if change != 0 {
+                occupied_so_far += change;
+                coverage.push((low + offset as i16, occupied_so_far));
+            }
+        }
+    } else {
+        coverage.sort_unstable_by_key(|&(y, _)| y);
+        let mut kept = 0;
+        let mut index = 0;
+        while index < coverage.len() {
+            let y = coverage[index].0;
+            let mut change = 0;
+            while index < coverage.len() && coverage[index].0 == y {
+                change += coverage[index].1;
+                index += 1;
+            }
+            occupied_so_far += change;
+            coverage[kept] = (y, occupied_so_far);
+            kept += 1;
+        }
+        coverage.truncate(kept);
     }
-    coverage.truncate(kept);
     let covered = |y: i16| -> bool {
         let occupied = match coverage.binary_search_by_key(&y, |&(height, _)| height) {
             Ok(index) => coverage[index].1,
@@ -1356,26 +1401,20 @@ impl Column {
             return columns[z * 16 + x].clone();
         }
         let mut spans = Spans::new();
-        // Size the sweep buffers once from the footprint's span count
-        // instead of paying realloc-and-copy growth on every cell.
-        let mut total = 0usize;
-        for dz in z..z + width {
-            for dx in x..x + width {
-                total += columns[dz * 16 + dx].spans.len();
-            }
-        }
-        reduce_spans_into(
-            |dx, dz| columns[dz * 16 + dx].spans.as_slice(),
-            x,
-            z,
-            width,
-            &mut Vec::with_capacity(total * 2),
-            &mut Vec::new(),
-            &mut Vec::with_capacity(8),
-            &mut Vec::new(),
-            &mut Vec::new(),
-            &mut spans,
-        );
+        REDUCE.with_borrow_mut(|scratch| {
+            reduce_spans_into(
+                |dx, dz| columns[dz * 16 + dx].spans.as_slice(),
+                x,
+                z,
+                width,
+                &mut scratch.events,
+                &mut scratch.sorted,
+                &mut scratch.votes,
+                &mut scratch.rooted_votes,
+                &mut scratch.coverage,
+                &mut spans,
+            );
+        });
         Self {
             surface: None,
             spans,
@@ -2781,32 +2820,29 @@ impl ReducedColumns {
                 let columns = &self.columns;
                 let side = 16 / width;
                 let count = side * side;
-                let mut spans = Vec::new();
                 let mut offsets = Vec::with_capacity(count + 1);
                 offsets.push(0u32);
-                let mut events = Vec::new();
-                let mut sorted = Vec::new();
-                let mut votes = Vec::new();
-                let mut rooted_votes = Vec::new();
-                let mut coverage = Vec::new();
-                for z in 0..side {
-                    for x in 0..side {
-                        reduce_spans_into(
-                            |dx, dz| columns.spans(dz * 16 + dx),
-                            x * width,
-                            z * width,
-                            width,
-                            &mut events,
-                            &mut sorted,
-                            &mut votes,
-                            &mut rooted_votes,
-                            &mut coverage,
-                            &mut spans,
-                        );
-                        offsets.push(spans.len() as u32);
+                REDUCE.with_borrow_mut(|scratch| {
+                    scratch.spans.clear();
+                    for z in 0..side {
+                        for x in 0..side {
+                            reduce_spans_into(
+                                |dx, dz| columns.spans(dz * 16 + dx),
+                                x * width,
+                                z * width,
+                                width,
+                                &mut scratch.events,
+                                &mut scratch.sorted,
+                                &mut scratch.votes,
+                                &mut scratch.rooted_votes,
+                                &mut scratch.coverage,
+                                &mut scratch.spans,
+                            );
+                            offsets.push(scratch.spans.len() as u32);
+                        }
                     }
-                }
-                TileColumns::from_raw(spans, offsets, TileSurface::None)
+                    TileColumns::from_raw(scratch.spans.to_vec(), offsets, TileSurface::None)
+                })
             })
         })
     }
@@ -3136,6 +3172,14 @@ pub struct Lod {
     mesh_workers: usize,
     /// Tiles whose active replacement mesh has been returned and applied.
     meshed: FxHashSet<TileKey>,
+    /// Dirty tiles waiting out [`REFINE_REMESH`]: only detail changed them. With
+    /// the revision last sent for meshing, which already covers what the tile
+    /// covers: neither a removal nor the cutout waits for the detail.
+    refining: FxHashMap<TileKey, u64>,
+    /// Arriving detail is being applied: what `mark_mesh` marks may wait.
+    marking_detail: bool,
+    /// The tiles meshed within the last [`REFINE_REMESH`], and when.
+    recent_meshes: FxHashMap<TileKey, std::time::Instant>,
     /// Active tiles whose current revision has no mesh yet.
     unmeshed: FxHashSet<TileKey>,
     /// Tiles that left the selection. The renderer may only fade them out
@@ -3540,6 +3584,9 @@ impl Lod {
             outstanding_meshes: 0,
             mesh_workers: meshing_threads(cores),
             meshed: FxHashSet::default(),
+            refining: FxHashMap::default(),
+            marking_detail: false,
+            recent_meshes: FxHashMap::default(),
             unmeshed: FxHashSet::default(),
             removed_pending: FxHashSet::default(),
             stale: FxHashSet::default(),
@@ -3737,10 +3784,21 @@ impl Lod {
         if !self.active.contains(&key) {
             return;
         }
+        if !self.marking_detail {
+            self.refining.remove(&key);
+        } else if !self.dirty.contains_key(&key)
+            && self.shown_version.contains_key(&key)
+            && let Some(&sent) = self.mesh_version.get(&key)
+        {
+            self.refining.insert(key, sent);
+        }
         let version = self.next_version;
         self.next_version += 1;
         self.dirty.insert(key, version);
         self.mesh_version.insert(key, version);
+        if self.refining.contains_key(&key) {
+            return;
+        }
         self.meshed.remove(&key);
         self.unmeshed.insert(key);
     }
@@ -3926,6 +3984,7 @@ impl Lod {
                     self.meshed.remove(&node);
                     self.unmeshed.remove(&node);
                     self.dirty.remove(&node);
+                    self.refining.remove(&node);
                     self.transfer_cutout_wait(node);
                 }
             }
@@ -4174,7 +4233,7 @@ impl Lod {
         if self.keeps_observed {
             self.resample_over(key);
         }
-        self.finish_detail(key, columns);
+        self.finish_detail(key, columns, false);
     }
     /// Drops the oldest saved summaries until at most `keep` are left.
     fn trim_saved(&mut self, keep: usize) {
@@ -4392,7 +4451,9 @@ impl Lod {
             self.refresh_ready(key, existed);
         }
     }
-    fn finish_detail(&mut self, key: (i32, i32), mut columns: ReducedColumns) {
+    /// `arriving`: detail that was asked for, whose meshes may wait ([`REFINE_REMESH`]); an
+    /// observed chunk's edits may not.
+    fn finish_detail(&mut self, key: (i32, i32), mut columns: ReducedColumns, arriving: bool) {
         if let Some(visited) = self.saved.get(&key).cloned()
             && !Arc::ptr_eq(&visited, &columns.columns)
         {
@@ -4406,7 +4467,9 @@ impl Lod {
             // so `reduced[key].columns` stays canonical and coarse bits update.
             columns.columns = visited;
         }
+        self.marking_detail = arriving;
         self.apply_detail(key, &columns);
+        self.marking_detail = false;
         if self.saved.contains_key(&key) {
             self.reduced.insert(key, Arc::new(columns));
         }
@@ -4843,6 +4906,7 @@ impl Lod {
             hashes.retain(|key, _| self.active.contains(key));
         }
         self.dirty.retain(|key, _| self.active.contains(key));
+        self.refining.retain(|key, _| self.active.contains(key));
         self.meshed.retain(|key| self.active.contains(key));
         self.unmeshed.retain(|key| self.active.contains(key));
         let inactive_waiting: Vec<_> = self
@@ -4927,7 +4991,7 @@ impl Lod {
     fn apply_summary(&mut self, summary: Summary) {
         crate::spans::time("lod_detail", || match summary {
             Summary::Detail(key, _, asked) if self.refreshed_since(key, asked) => {}
-            Summary::Detail(key, columns, _) => self.finish_detail(key, columns),
+            Summary::Detail(key, columns, _) => self.finish_detail(key, columns, true),
             Summary::Observed(key, columns) => self.finish_observed(key, columns),
         });
     }
@@ -4945,7 +5009,8 @@ impl Lod {
         canceled: bool,
         meshes: &mut Vec<(TileKey, SectionMesh)>,
     ) {
-        let newest = self.mesh_version.get(&key) == Some(&version);
+        let settles = self.mesh_version.get(&key) == Some(&version)
+            || self.refining.get(&key).is_some_and(|sent| version >= *sent);
         if canceled
             || !self.active.contains(&key)
             || self
@@ -4961,9 +5026,10 @@ impl Lod {
         }
         meshes.push((key, mesh));
         self.meshed.insert(key);
-        // Only the newest revision settles the tile; an older one fills the
-        // frame and stays dirty, so the pending job still runs.
-        if newest {
+        // Only the newest revision settles the tile, or the one only detail came
+        // after; an older one fills the frame and stays dirty, so the pending
+        // job still runs.
+        if settles {
             self.mesh_cancel.remove(&key);
             self.unmeshed.remove(&key);
             self.cutout_waiting.remove(&key);
@@ -5061,11 +5127,11 @@ impl Lod {
         self.cutout_pending = Some(self.covered.clone());
         // Every active tile whose mesh clips an old/new covered column is
         // dirty now; the cutout waits for their replacement meshes, not for
-        // every later job.
+        // every later job, nor for tiles that only wait for detail.
         self.cutout_waiting.extend(
             self.dirty
                 .keys()
-                .filter(|key| self.active.contains(key))
+                .filter(|key| self.active.contains(key) && !self.refining.contains_key(key))
                 .copied(),
         );
     }
@@ -5138,6 +5204,14 @@ impl Lod {
         self.removed_pending
             .retain(|key| !self.active.contains(key));
     }
+    /// Whether a dirty tile is waiting out [`REFINE_REMESH`].
+    fn waits_to_remesh(&self, key: &TileKey) -> bool {
+        self.refining.contains_key(key)
+            && self
+                .recent_meshes
+                .get(key)
+                .is_some_and(|at| at.elapsed() < REFINE_REMESH)
+    }
     /// Queues every dirty active tile with a shared immutable snapshot. One
     /// batch used to clone all maps and serialize the whole view on one worker.
     fn dispatch_meshes(&mut self, camera: [i32; 2]) {
@@ -5157,14 +5231,25 @@ impl Lod {
             // A sample goes next unless this mesh is dispatched.
             self.mesh_turn = false;
         }
-        let mut keys: Vec<(TileKey, u64)> = self
-            .dirty
-            .iter()
-            .filter(|(key, _)| self.active.contains(key) && self.ready.contains_key(key))
-            .map(|(&key, &version)| (key, version))
-            .collect();
+        let now = std::time::Instant::now();
+        self.recent_meshes
+            .retain(|_, at| now.duration_since(*at) < REFINE_REMESH);
+        // What stays dirty without being dispatched now.
+        let mut waiting = Vec::new();
+        let mut keys = Vec::new();
+        for (&key, &version) in &self.dirty {
+            if !self.active.contains(&key) || !self.ready.contains_key(&key) {
+                continue;
+            }
+            if self.waits_to_remesh(&key) {
+                waiting.push((key, version));
+            } else {
+                keys.push((key, version));
+            }
+        }
         if keys.is_empty() {
             self.dirty.clear();
+            self.dirty.extend(waiting);
             return;
         }
         if limited {
@@ -5231,8 +5316,11 @@ impl Lod {
             }
         } else {
             self.dirty.clear();
+            self.dirty.extend(waiting);
         }
         for (key, canceled) in cancels {
+            self.refining.remove(&key);
+            self.recent_meshes.insert(key, now);
             self.mesh_cancel.insert(key, canceled);
         }
         self.outstanding_meshes += count;
@@ -5294,7 +5382,8 @@ impl Lod {
         } else if self.limited() {
             // One far job at a time; a sampled tile is meshed before the next.
             usize::from(
-                self.far_jobs_in_flight() == 0 && !(self.mesh_turn && !self.dirty.is_empty()),
+                self.far_jobs_in_flight() == 0
+                    && !(self.mesh_turn && self.dirty.keys().any(|key| !self.waits_to_remesh(key))),
             )
         } else {
             // `SAMPLE_JOBS` while the near terrain loads, the full queue
@@ -7733,7 +7822,11 @@ mod tests {
             level: 0,
         };
         lod.ready.insert(fine, TileColumns::empty());
-        lod.finish_detail((-1, -1), ReducedColumns::from_tile(TileColumns::empty()));
+        lod.finish_detail(
+            (-1, -1),
+            ReducedColumns::from_tile(TileColumns::empty()),
+            true,
+        );
         assert_eq!(
             lod.ready[&fine].surface(0).unwrap().height,
             121,
@@ -7794,7 +7887,7 @@ mod tests {
             vec![(120, 121, stone), (130, 131, stone)]
         );
         // A seed reduction arriving after the edit cannot restore old data.
-        lod.finish_detail((-1, -1), ReducedColumns::from_tile(old));
+        lod.finish_detail((-1, -1), ReducedColumns::from_tile(old), true);
         assert_eq!(lod.ready[&fine].surface(0).unwrap().height, 131);
         assert_eq!(
             reduced_spans(&lod),
@@ -8295,6 +8388,100 @@ mod tests {
         assert!(lod.limited());
         lod.dispatch_meshes([0, 0]);
         assert_eq!(lod.shared.mesh_jobs.lock().unwrap().len(), 1);
+    }
+    /// A drawn tile that only chunk detail changed waits before it is meshed
+    /// again; any other change to it, or a tile not drawn yet, does not.
+    #[test]
+    fn detail_alone_remeshes_a_drawn_tile_only_after_a_wait() {
+        let mut lod = Lod::scheduler_for_test();
+        let key = TileKey {
+            x: 0,
+            z: 0,
+            level: 1,
+        };
+        lod.active.insert(key);
+        lod.ready.insert(key, TileColumns::empty());
+        lod.sync_sample(key);
+        let jobs = |lod: &mut Lod| {
+            lod.dispatch_meshes([0, 0]);
+            std::mem::take(&mut *lod.shared.mesh_jobs.lock().unwrap()).len()
+        };
+        let detail = |lod: &mut Lod, height, arriving| {
+            let column = Column::from_surface(Some(Surface {
+                height,
+                state: BlockStateId(1),
+                water: None,
+                biome: 0,
+            }));
+            let columns = ReducedColumns::new(Arc::new(std::array::from_fn(|_| column.clone())));
+            lod.finish_detail((0, 0), columns, arriving);
+        };
+        lod.mark_mesh(key);
+        assert_eq!(jobs(&mut lod), 1);
+        // Not drawn yet: detail meshes it at once.
+        detail(&mut lod, 70, true);
+        assert_eq!(jobs(&mut lod), 1);
+        lod.shown_version.insert(key, 0);
+        detail(&mut lod, 71, true);
+        assert_eq!(jobs(&mut lod), 0);
+        std::thread::sleep(REFINE_REMESH);
+        assert_eq!(jobs(&mut lod), 1);
+        detail(&mut lod, 72, true);
+        assert_eq!(jobs(&mut lod), 0);
+        // An observed edit goes at once, and takes the waiting detail with it.
+        detail(&mut lod, 73, false);
+        assert_eq!(jobs(&mut lod), 1);
+    }
+    /// Neither the cutout nor the removal of a replaced tile waits for a drawn
+    /// tile's later detail: the mesh sent before it covers the same ground.
+    #[test]
+    fn detail_that_waits_holds_back_no_cutout_and_no_removal() {
+        let mut lod = Lod::scheduler_for_test();
+        let key = TileKey {
+            x: 0,
+            z: 0,
+            level: 1,
+        };
+        lod.active.insert(key);
+        lod.ready.insert(key, TileColumns::empty());
+        lod.sync_sample(key);
+        lod.shown_version.insert(key, 0);
+        lod.next_version = 1;
+        let detail = |lod: &mut Lod, height| {
+            let column = Column::from_surface(Some(Surface {
+                height,
+                state: BlockStateId(1),
+                water: None,
+                biome: 0,
+            }));
+            let columns = ReducedColumns::new(Arc::new(std::array::from_fn(|_| column.clone())));
+            lod.finish_detail((0, 0), columns, true);
+        };
+        // The tile's footprint changes: the cutout and the removal wait for its mesh.
+        lod.mark_mesh(key);
+        let sent = lod.mesh_version[&key];
+        lod.cutout_pending = Some(Arc::new([(1, 2)].into_iter().collect()));
+        lod.cutout_waiting.insert(key);
+        lod.removed_pending.insert(key.children()[0]);
+        lod.dispatch_meshes([0, 0]);
+        // Detail arrives while that mesh is on its way.
+        detail(&mut lod, 70);
+        lod.release_removed();
+        lod.publish_cutout_if_ready();
+        assert!(lod.removed().is_empty() && lod.take_cutout().is_none());
+        lod.accept_mesh(key, sent, SectionMesh::default(), false, &mut Vec::new());
+        // More detail once it is shown changes nothing either.
+        detail(&mut lod, 71);
+        lod.release_removed();
+        lod.publish_cutout_if_ready();
+        assert_eq!(lod.removed(), [key.children()[0]]);
+        assert!(lod.take_cutout().is_some());
+        assert!(lod.dirty.contains_key(&key), "the detail is still meshed");
+        // A cutout of other columns does not start to wait for it.
+        lod.full.insert((900, 900));
+        lod.leave_out();
+        lod.publish_cutout_if_ready();
+        assert!(lod.take_cutout().is_some());
     }
     /// Through the first load a larger machine meshes one far tile at a
     /// time, the nearest first whatever its level, and none while a sample
@@ -9338,7 +9525,7 @@ mod tests {
 
         // Same raw Arc converted a second time must still refine the coarse
         // tile and set its detail bits, sharing the canonical `saved` Arc.
-        lod.finish_detail(chunk, ReducedColumns::new(Arc::clone(&raw_v1)));
+        lod.finish_detail(chunk, ReducedColumns::new(Arc::clone(&raw_v1)), true);
         let mask = lod
             .detail_masks
             .get(&coarse)
@@ -9385,7 +9572,7 @@ mod tests {
         Arc::make_mut(&mut lod.plan.nodes).insert(wider);
         lod.ready.insert(wider, TileColumns::empty());
 
-        lod.finish_detail(chunk, ReducedColumns::new(Arc::clone(&raw_v1)));
+        lod.finish_detail(chunk, ReducedColumns::new(Arc::clone(&raw_v1)), true);
         assert!(
             !lod.detail_masks.contains_key(&wider),
             "stale response must not mark newly-ready coarse bits"
