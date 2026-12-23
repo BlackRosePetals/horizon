@@ -737,12 +737,15 @@ impl Game<'_> {
                 && stack.builtin.is_some()
                 && stack.enabled_packs().next().is_none()
                 && !conditions.has_registered()
-                && mod_api::__private::installed_code_ids().next().is_none()
                 && inputs.root == root
                 && inputs.content.same_generation(stack.content.source())
                 && inputs.conditions == conditions
                 && std::ptr::eq(inputs.registry, self.pack.assets.registry)
         });
+        // Reading items calls no mod code, so a code mod's server shares them
+        // too. Its recipe kinds do parse through mod code, so the tables built
+        // from recipes are read again.
+        let code_mods = mod_api::__private::installed_code_ids().next().is_some();
         let (items, bindings_match) = startup::time("world.items", || -> Result<_> {
             let mut items = if let Some(rest) = shared {
                 (*rest.items).clone()
@@ -777,6 +780,7 @@ impl Game<'_> {
         };
         let (recipes, stations, reload_sources) = if let Some(rest) = shared
             && bindings_match
+            && !code_mods
             && !rest.table_inputs.recipes_use_class_tags
         {
             (rest.recipes.clone(), rest.stations.clone(), None)
@@ -946,7 +950,9 @@ impl Game<'_> {
             Providers::load_with_overlay(root, &overlay)
         });
         drop(registries);
-        let painting_variants = if shared.is_some() {
+        // The startup variants carry no content overlay either; a code mod's
+        // server keeps reading them with this world's.
+        let painting_variants = if shared.is_some() && !code_mods {
             self.painting_variants.clone()
         } else {
             paintings::PaintingVariants::load_with_overlay(root, &overlay)
