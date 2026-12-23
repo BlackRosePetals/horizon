@@ -566,9 +566,9 @@ SESSIONS = {
     'world_pack': ('', {'HORIZON_SHADER_PACK': 'frame_identity_world'},
                    ['day_water', 'sun', 'night_sky', 'end_sky', 'rain_day', 'rain_night'], False),
     'world_pack_timed': ('', {'HORIZON_SHADER_PACK': 'frame_identity_world'}, ['sun', 'night_sky'], False),
-    # 🤖 Agent: The entity stage's fixture without its stage and with it (entity_gates): in SDR with the block
-    # entities drawn each frame, as by default, and with HDR on with them kept on the GPU (blockEntityCache), which
-    # draws them with a pipeline of their own.
+    # 🤖 Agent: The entity stage's fixture without its stage and with it (entity_gates): in SDR and with HDR on,
+    # the block entities at rest kept on the GPU (the block entity cache, on by default), which draws them with a
+    # pipeline of their own.
     'entity_off': ('', {'HORIZON_SHADER_PACK': 'entity_off'}, ['entities', 'items'], False),
     'entity_stage': ('', {'HORIZON_SHADER_PACK': 'entity_stage'}, ['entities', 'items'], False),
     'entity_off_hdr': ('hdr:true\nblockEntityCache:true\n',
