@@ -1,0 +1,2 @@
+# Region streaming: what each region loads.
+horizon-client game::regions::tests::a_region_loads_only_the_ticket_areas_on_its_own_ground lib daily resources

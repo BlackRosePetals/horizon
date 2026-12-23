@@ -4504,8 +4504,14 @@ impl Game<'_> {
                     // `resolve_arrivals` checks), where it then ticks without a player.
                     .map(|chunk| (chunk, 1)),
             )
-            .chain(self.portal_ticket_areas())
-            .chain(self.spawn_ticket_areas())
+            // A region has a copy of every ticket of its level: only those on its own ground are its
+            // to load. An area finishes out to its radius + 1.
+            .chain(
+                self.portal_ticket_areas()
+                    .into_iter()
+                    .chain(self.spawn_ticket_areas())
+                    .filter(|&(chunk, r)| self.streaming.holds_any(chunk, r + 1)),
+            )
             .chain(self.viewed_extra())
             // The chunk the world spawn search is waiting for after a reset, which no player has loaded.
             .chain(self.world_spawn_search_area())

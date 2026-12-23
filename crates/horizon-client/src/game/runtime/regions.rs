@@ -5081,6 +5081,30 @@ pub(super) mod tests {
 
     #[test]
     #[ignore = "daily"]
+    fn a_region_loads_only_the_ticket_areas_on_its_own_ground() {
+        crate::game::region_teleport_tests::on_server_stack(|| {
+            region_of_two_far_players(|game, spare, shared, spares| {
+                // The level's tickets, of which every region holds a copy: one by each player.
+                game.tickets.add_player_spawn((2, 0));
+                game.tickets.add_player_spawn((302, 0));
+                game.update_chunk_tickets();
+                spares.give(spare);
+                let mut other = game.region_topology().born.into_iter().next().unwrap().game;
+                assert_ne!(
+                    shared.map.owner_of_chunk((2, 0)).unwrap().id,
+                    shared.map.owner_of_chunk((302, 0)).unwrap().id
+                );
+                other.tick_lan(false);
+                let loads =
+                    |chunk| other.streaming.extra.iter().any(|&(center, _)| center == chunk);
+                assert!(loads((302, 0)), "its own player's ticket");
+                assert!(!loads((2, 0)), "the other region's");
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
     fn vanished_staff_keep_a_view_across_a_region_split() {
         use horizon_client::lan::guest::SPECTATOR;
         use mod_api::{PermissionNode, PermissionValueType};
