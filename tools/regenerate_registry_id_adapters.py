@@ -100,6 +100,13 @@ def release_args(version, versions):
                 for natural in ("false", "true"):
                     args += ["--state-alias", f"minecraft:creaking_heart[axis={axis},creaking={old}]="
                              f"minecraft:creaking_heart[axis={axis},creaking_heart_state={new},natural={natural}]"]
+    if version not in ("1.20.6", "1.21.6", "26.4"):
+        # 26.4 gave the jukebox `playlist_mode`. An older one never has it on; both states map back.
+        # 1.20.6 and 1.21.6 take their block states from the module they inherit.
+        for record in ("false", "true"):
+            for playlist in ("false", "true"):
+                args += ["--state-alias", f"minecraft:jukebox[has_record={record}]="
+                         f"minecraft:jukebox[has_record={record},playlist_mode={playlist}]"]
     return args
 
 

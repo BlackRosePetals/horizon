@@ -69,6 +69,33 @@ mod tests {
         }
     }
 
+    // The ids are the vanilla blocks reports': 26.4 gave the jukebox `playlist_mode`, first in each state.
+    #[test]
+    fn a_26_3_jukebox_keeps_its_record_state() {
+        let states = ServerVersion::V26_3.ids().unwrap().block_state;
+        assert_eq!(states.up(8633), Some(9045)); // has_record=true
+        assert_eq!(states.up(8634), Some(9047)); // has_record=false
+        for (pinned, old) in [(9044, 8633), (9045, 8633), (9046, 8634), (9047, 8634)] {
+            assert_eq!(states.down(pinned), Some(old));
+        }
+    }
+
+    // A state without a pinned counterpart reaches the player as air.
+    #[test]
+    fn every_block_of_a_server_from_26_1_on_is_shown() {
+        for version in [
+            ServerVersion::V26_3,
+            ServerVersion::V26_2,
+            ServerVersion::V26_1,
+        ] {
+            let ids = version.ids().unwrap();
+            let lost: Vec<_> = (0..ids.states.0 as i32)
+                .filter(|&state| ids.block_state.up(state).is_none())
+                .collect();
+            assert!(lost.is_empty(), "{}: {lost:?}", version.name());
+        }
+    }
+
     #[test]
     fn zombie_villager_data_moves_up_one_index() {
         let session = Session::new(ServerVersion::V26_3);
