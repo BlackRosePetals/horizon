@@ -134,10 +134,12 @@ fn what_the_camera_drops_within_reach_goes_to_the_layer_and_nothing_else_changes
     assert_eq!(bytes(&out), bytes(&model(-9.0)));
     assert_eq!(bytes(&item), bytes(&model(-9.0)));
     assert!(!game.native_shaders.ray_keeps.get());
-    // The layer's list: the two models it took, one entity's run each, merged.
+    // The layer's list: the two models it took, one entity's run each. The runs merge, but each
+    // starts with a mark of its own.
     let ray = std::mem::take(game.native_shaders.ray_only.get_mut());
     assert_eq!(bytes(&ray), bytes(&[model(5.0), model(-5.0)].concat()));
     let mut runs = EntityRuns::default();
-    runs.push(0..8, EntityKind::Entity);
+    runs.push(0..4, EntityKind::Entity);
+    runs.push(4..8, EntityKind::Entity);
     assert_eq!(*game.native_shaders.ray_runs.get_mut(), runs);
 }

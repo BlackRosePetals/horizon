@@ -74,6 +74,7 @@ fn own_player_frame(game: &mut Game<'_>) -> Vec<Vertex> {
         remote.entity_id = 4321;
     }
     game.camera_type = horizon_client::camera::CameraType::ThirdPersonBack;
+    game.view.detached = true;
     game.tick_player_model();
     game.prepare_entity_culling(glam::DVec3::ZERO);
     let mut out = Vec::new();

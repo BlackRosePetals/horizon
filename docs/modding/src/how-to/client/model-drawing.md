@@ -302,11 +302,11 @@ before the post (and queues the flames and the shadow after it): tracked in aris
 renderer has the same order, the renderer in the model's place, so it changes with arismoko/horizon#3915 too.
 
 `draw` starts at the entity's feet, turned with its body (+z the way it faces, +x its left, +y up,
-in blocks), and keeps what each hook draws. Setting `canceled` in a pre hook skips everything else
-of that entity this frame: its model (or its type's registered renderer), its layers, its name tag,
-shadow, flames, leash and glowing outline, and the post hooks. A mod that draws one entity's model of
+in blocks), and keeps what each hook draws. Setting `canceled` in a pre hook skips the entity's own
+drawing this frame: its model (or its type's registered renderer), its layers, its name tag, leash and
+glowing outline, and the post hooks. Its shadow and its flames while it burns stay, as in NeoForge. A mod that draws one entity's model of
 its own draws it in `render_living_pre` and cancels; one that draws every entity of a type registers
-a renderer for the type instead; one that wants the name tag or the shadow then draws them itself, or doesn't cancel.
+a renderer for the type instead; one that wants the name tag then draws it itself, or doesn't cancel.
 Canceling only `render_living_pre` of a player still asks its `render_player_post`. An entity the
 frame culls gets neither hook. The game asks once a frame whether any mod listens to the four (and
 to `render_worn_equipment`), and with none builds nothing for them.
