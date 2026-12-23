@@ -2332,6 +2332,10 @@ impl Streaming {
         self.own_changes += u64::from(self.own.is_some() != own.is_some());
         self.own = own;
     }
+    /// Columns left [`Streaming::lent`]: they may be wanted here again.
+    pub fn rescan_generation(&mut self) {
+        self.generation_scan.invalidate();
+    }
     /// Another streamer for the same terrain, for a part of the level that ticks on a thread of its own (a
     /// resident region): it generates, saves and lights with the same generator and save folder and takes its
     /// jobs from the same worker pool, with the settings this one has. It holds nothing and has no area yet.

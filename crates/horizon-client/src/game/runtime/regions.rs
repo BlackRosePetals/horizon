@@ -2273,6 +2273,13 @@ impl Game<'_> {
             }
         }
         self.stock_spares();
+        // Ground a region gave up is the server's to load again, for a join, a portal trip or a forced chunk there.
+        if set.shared.map.take_vacated() {
+            self.streaming.lent = None;
+            let shared = &set.shared;
+            Arc::make_mut(&mut set.lent).retain(|&c| !shared.server_owns(c));
+            self.streaming.rescan_generation();
+        }
         self.streaming.lent = Some(Arc::clone(&set.lent));
         // The server's own streamer keeps to what no resident region owns; a region's streamer loads, lights and
         // saves its own.

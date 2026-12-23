@@ -12,7 +12,7 @@
 use super::regions::MERGE_RADIUS;
 use horizon_core::fast_hash::{FxHashMap, FxHashSet};
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// A section's key: its chunk coordinates shifted by [`super::regions::SECTION_SHIFT`].
 pub(super) type Section = (i32, i32);
@@ -80,6 +80,8 @@ impl Shard {
 /// The owner of every owned section of one level.
 pub(super) struct SectionMap {
     shards: Vec<RwLock<Shard>>,
+    /// Whether a section was given up since [`Self::take_vacated`] last asked.
+    vacated: AtomicBool,
 }
 
 /// Counts the times a section of any level changed hands, and the maps made: a level split again gets a new map,
@@ -102,6 +104,7 @@ impl Default for SectionMap {
         };
         Self {
             shards: (0..SHARDS).map(shard).collect(),
+            vacated: AtomicBool::new(false),
         }
     }
 }
@@ -225,7 +228,13 @@ impl SectionMap {
         if shard.owners.get(&section).is_some_and(|o| o.id == id) {
             shard.owners.remove(&section);
             shard.vacate(section, stamp());
+            self.vacated.store(true, Ordering::Release);
         }
+    }
+
+    /// Whether any region gave up a section since the last call.
+    pub fn take_vacated(&self) -> bool {
+        self.vacated.swap(false, Ordering::AcqRel)
     }
 
     /// Everything `id` owns, taken out of the map (a region that is gone, or the region a merge absorbed).
@@ -241,6 +250,7 @@ impl SectionMap {
             for section in gone {
                 shard.owners.remove(&section);
                 shard.vacate(section, stamp());
+                self.vacated.store(true, Ordering::Release);
             }
         }
     }

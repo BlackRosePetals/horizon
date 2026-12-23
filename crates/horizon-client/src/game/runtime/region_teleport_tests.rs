@@ -330,6 +330,17 @@ impl Bot {
         self.seen.lock().unwrap().position
     }
 
+    /// Whether the client was sent the 7x7 chunks round where it stands.
+    fn has_terrain(&self) -> bool {
+        self.position().is_some_and(|at| self.has_terrain_at(at))
+    }
+
+    fn has_terrain_at(&self, at: [f64; 3]) -> bool {
+        let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
+        let seen = self.seen.lock().unwrap();
+        (cx - 3..=cx + 3).all(|x| (cz - 3..=cz + 3).all(|z| seen.chunks.contains(&(x, z))))
+    }
+
     fn dimension(&self) -> String {
         self.seen.lock().unwrap().dimension.clone()
     }
@@ -984,9 +995,7 @@ fn bots_exploring_in_separate_regions_load_their_terrain_without_landing() {
         until(&mut game, "Charlie in a region of their own", 240, |g| {
             regions_of(g, Dim::Overworld) == before + 1
                 && find(g, "Charlie").is_some_and(|h| h.region.is_some())
-                && (-3..=3).all(|x| {
-                    (-3..=3).all(|z| charlie.seen.lock().unwrap().chunks.contains(&(x, z)))
-                })
+                && charlie.has_terrain()
         });
         assert!(
             regions_of(&game, Dim::Overworld) >= 2,
