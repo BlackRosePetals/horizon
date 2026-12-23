@@ -842,7 +842,7 @@ pub enum GrowingPlantDirection {
 struct CreativeTabFile {
     title: String,
     icon: CreativeTabIconFile,
-    items: Vec<String>,
+    items: Vec<CreativeTabIconFile>,
     before: Option<String>,
     after: Option<String>,
 }
@@ -860,6 +860,69 @@ struct CreativeTabIconStack {
     id: String,
     #[serde(default)]
     components: BTreeMap<String, serde_json::Value>,
+}
+
+/// Where a creative-tab stack sits, so a refusal can name the icon or the item.
+#[derive(Clone, Copy)]
+enum CreativeTabSlot {
+    Icon,
+    Item(usize),
+}
+
+/// One creative-tab stack: a plain item id, or an id with components.
+fn creative_tab_entry(
+    name: &str,
+    entry: CreativeTabIconFile,
+    slot: CreativeTabSlot,
+) -> Result<(String, Option<horizon_core::nbt::Tag>), String> {
+    let id_like = |s: &str| {
+        s.split_once(':')
+            .is_some_and(|(n, p)| !n.is_empty() && !p.is_empty())
+    };
+    match entry {
+        CreativeTabIconFile::Item(id) if id_like(&id) => Ok((id, None)),
+        CreativeTabIconFile::Item(_) => Err(match slot {
+            CreativeTabSlot::Icon => {
+                format!("{name}: icon and items are item ids (namespace:path)")
+            }
+            CreativeTabSlot::Item(_) => {
+                format!("{name}: items are item ids (namespace:path)")
+            }
+        }),
+        CreativeTabIconFile::Stack(stack) => {
+            let id_field = match slot {
+                CreativeTabSlot::Icon => "icon.id".to_string(),
+                CreativeTabSlot::Item(i) => format!("items[{i}].id"),
+            };
+            if !namespaced_id(&stack.id) {
+                return Err(format!(
+                    "{name}: {id_field} must be a valid item id (namespace:path)"
+                ));
+            }
+            let components_field = match slot {
+                CreativeTabSlot::Icon => "icon".to_string(),
+                CreativeTabSlot::Item(i) => format!("items[{i}]"),
+            };
+            check_components(&stack.components, &[])
+                .map_err(|e| format!("{name}: {components_field}: {e}"))?;
+            let components = if stack.components.is_empty() {
+                None
+            } else {
+                let fields = stack
+                    .components
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value));
+                let convert_field = match slot {
+                    CreativeTabSlot::Icon => "icon.components".to_string(),
+                    CreativeTabSlot::Item(i) => format!("items[{i}].components"),
+                };
+                let map = horizon_core::json_nbt::json_fields_to_compound(fields, 1)
+                    .map_err(|e| format!("{name}: {convert_field}: {e}"))?;
+                Some(horizon_core::nbt::Tag::Compound(map))
+            };
+            Ok((stack.id, components))
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, PartialEq, horizon_mod_api_macros::Wire)]
@@ -1000,6 +1063,14 @@ pub struct FluidModel {
     pub overlay: Option<String>,
 }
 
+/// One item listed on a creative tab: a plain id, or a stack with components.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CreativeTabItem {
+    pub id: String,
+    /// The stack's components compound, absent for an item-id-only entry.
+    pub components: Option<horizon_core::nbt::Tag>,
+}
+
 /// A creative inventory tab the mod adds (`data/<id>/horizon/creative_tab/`):
 /// its title, the item on its button, and its items in order. Items no mod
 /// or vanilla registers are left out when the game loads.
@@ -1011,7 +1082,7 @@ pub struct CreativeTab {
     pub icon: String,
     /// The icon stack's components compound, absent for an item-id-only icon.
     pub icon_components: Option<horizon_core::nbt::Tag>,
-    pub items: Vec<String>,
+    pub items: Vec<CreativeTabItem>,
     /// An optional custom tab this one precedes.
     pub before: Option<String>,
     /// An optional custom tab this one follows.
@@ -2123,41 +2194,13 @@ impl Content {
                     "{name}: expected a valid creative tab id (namespace:path)"
                 ));
             }
-            let id_like = |s: &str| {
-                s.split_once(':')
-                    .is_some_and(|(n, p)| !n.is_empty() && !p.is_empty())
-            };
-            let (icon, icon_components) = match file.icon {
-                CreativeTabIconFile::Item(id) if id_like(&id) => (id, None),
-                CreativeTabIconFile::Item(_) => {
-                    return Err(format!(
-                        "{name}: icon and items are item ids (namespace:path)"
-                    ));
-                }
-                CreativeTabIconFile::Stack(stack) => {
-                    if !namespaced_id(&stack.id) {
-                        return Err(format!(
-                            "{name}: icon.id must be a valid item id (namespace:path)"
-                        ));
-                    }
-                    check_components(&stack.components, &[])
-                        .map_err(|e| format!("{name}: icon: {e}"))?;
-                    let components = if stack.components.is_empty() {
-                        None
-                    } else {
-                        let fields = stack
-                            .components
-                            .iter()
-                            .map(|(key, value)| (key.as_str(), value));
-                        let map = horizon_core::json_nbt::json_fields_to_compound(fields, 1)
-                            .map_err(|e| format!("{name}: icon.components: {e}"))?;
-                        Some(horizon_core::nbt::Tag::Compound(map))
-                    };
-                    (stack.id, components)
-                }
-            };
-            if !file.items.iter().all(|i| id_like(i)) {
-                return Err(format!("{name}: items are item ids (namespace:path)"));
+            let (icon, icon_components) =
+                creative_tab_entry(&name, file.icon, CreativeTabSlot::Icon)?;
+            let mut items = Vec::with_capacity(file.items.len());
+            for (index, entry) in file.items.into_iter().enumerate() {
+                let (id, components) =
+                    creative_tab_entry(&name, entry, CreativeTabSlot::Item(index))?;
+                items.push(CreativeTabItem { id, components });
             }
             for (field, anchor) in [("before", &file.before), ("after", &file.after)] {
                 if let Some(anchor) = anchor
@@ -2173,7 +2216,7 @@ impl Content {
                 title: file.title,
                 icon,
                 icon_components,
-                items: file.items,
+                items,
                 before: file.before,
                 after: file.after,
             });
@@ -5183,12 +5226,23 @@ capabilities = ["registries"]
                 title: "Ruby Gems".into(),
                 icon: "ruby:ruby".into(),
                 icon_components: None,
-                items: vec!["ruby:ruby".into(), "minecraft:diamond".into()],
+                items: vec![
+                    CreativeTabItem {
+                        id: "ruby:ruby".into(),
+                        components: None,
+                    },
+                    CreativeTabItem {
+                        id: "minecraft:diamond".into(),
+                        components: None,
+                    },
+                ],
                 before: None,
                 after: None,
             }]
         );
         let e = tab(r#"{"title": "Gems", "icon": "ruby", "items": []}"#).unwrap_err();
+        assert!(e.contains("item ids"), "{e}");
+        let e = tab(r#"{"title": "Gems", "icon": "ruby:ruby", "items": ["ruby"]}"#).unwrap_err();
         assert!(e.contains("item ids"), "{e}");
     }
 
@@ -5232,6 +5286,75 @@ capabilities = ["registries"]
             (r#""icon":"ruby:ruby","after":"ruby:missing""#, "undeclared"),
         ] {
             assert!(tab(fields).unwrap_err().contains(error), "{fields}");
+        }
+    }
+
+    #[test]
+    fn creative_tab_items_accept_component_stacks() {
+        let tab = |json: &str| {
+            let files: &[(&str, &[u8])] =
+                &[("data/ruby/horizon/creative_tab/gems.json", json.as_bytes())];
+            hmod("tab-item-stacks", MANIFEST_TEXT, files)
+        };
+        let named = horizon_core::nbt::Tag::Compound(BTreeMap::from([(
+            "minecraft:custom_name".into(),
+            horizon_core::nbt::Tag::Compound(BTreeMap::from([(
+                "text".into(),
+                horizon_core::nbt::Tag::String("Gems".into()),
+            )])),
+        )]));
+        let content = tab(
+            r#"{"title":"Gems","icon":{"id":"ruby:ruby","components":{"minecraft:custom_name":{"text":"Gems"}}},"items":["ruby:ruby",{"id":"ruby:ruby","components":{"minecraft:custom_name":{"text":"Gems"}}},{"id":"minecraft:diamond"},{"id":"minecraft:diamond","components":{}},"ruby:ruby"]}"#,
+        )
+        .unwrap();
+        let tab_info = &content.creative_tabs[0];
+        assert_eq!(tab_info.icon_components.as_ref(), Some(&named));
+        assert_eq!(
+            tab_info.items,
+            [
+                CreativeTabItem {
+                    id: "ruby:ruby".into(),
+                    components: None,
+                },
+                CreativeTabItem {
+                    id: "ruby:ruby".into(),
+                    components: Some(named.clone()),
+                },
+                CreativeTabItem {
+                    id: "minecraft:diamond".into(),
+                    components: None,
+                },
+                CreativeTabItem {
+                    id: "minecraft:diamond".into(),
+                    components: None,
+                },
+                CreativeTabItem {
+                    id: "ruby:ruby".into(),
+                    components: None,
+                },
+            ]
+        );
+        assert_eq!(tab_info.items[1].components, tab_info.icon_components);
+
+        for (json, error) in [
+            (
+                r#"{"title":"Gems","icon":"ruby:ruby","items":[{"id":"ruby:ruby","components":{"custom_name":"Gems"}}]}"#,
+                "items[0]",
+            ),
+            (
+                r#"{"title":"Gems","icon":"ruby:ruby","items":[{"id":"ruby:ruby","components":{"custom_name":"Gems"}}]}"#,
+                "component \"custom_name\"",
+            ),
+            (
+                r#"{"title":"Gems","icon":"ruby:ruby","items":["ruby:ruby",{"id":"not namespaced"}]}"#,
+                "items[1].id",
+            ),
+            (
+                r#"{"title":"Gems","icon":"ruby:ruby","items":["ruby"]}"#,
+                "item ids",
+            ),
+        ] {
+            assert!(tab(json).unwrap_err().contains(error), "{json}");
         }
     }
 

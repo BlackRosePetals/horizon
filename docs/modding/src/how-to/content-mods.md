@@ -707,7 +707,7 @@ own, a core and an arm to each joined side.
 Content-only, native, and Wasm mods all declare new creative inventory tabs in
 `data/<id>/horizon/creative_tab/*.json`. A file such as `creative_tab/gems.json`
 defines `<id>:gems`. It supplies a title, the item on the tab's button, and the
-item IDs to display in order. Items the game doesn't have are left out.
+items to display in order. Items the game doesn't have are left out.
 
 ```json
 { "title": "Ruby", "icon": "ruby:ruby", "items": ["ruby:ruby", "ruby:ruby_block"] }
@@ -731,6 +731,35 @@ listed in `items` or its defaults elsewhere.
   "before": "gem_tools:extras"
 }
 ```
+
+Each `items` entry may be a plain item ID or the same `{id, components}`
+object as the icon. An object with no `components`, or an empty map, is the
+plain item. Mix both forms in one list: a plain item and a variant of that
+item can both appear, and duplicates stay in file order. Items the game
+doesn't have are left out, whether the entry is a plain ID or an object.
+
+```json
+{
+  "title": "Ruby Gems",
+  "icon": "ruby:ruby",
+  "items": [
+    "ruby:ruby",
+    {
+      "id": "minecraft:potion",
+      "components": {
+        "minecraft:potion_contents": { "potion": "ruby:haste" },
+        "minecraft:custom_name": { "text": "Ruby Haste" }
+      }
+    },
+    "ruby:ruby_block"
+  ]
+}
+```
+
+Object `items` entries are an addition to content API `0.2`. Object entries
+need a build with this reader; older builds cannot read them, and an older
+`0.2` reader rejects the package's content. Keep the string form while older
+readers are supported.
 
 Custom tabs appear after vanilla's tabs, ten to a page. The buttons above the
 inventory turn the pages. Use `before` or `after` (or both) to name another

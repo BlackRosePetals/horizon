@@ -1088,7 +1088,10 @@ fn creative_tabs_keep_vanilla_items_missing_from_search() {
             "minecraft:written_book",
             "minecraft:knowledge_book",
         ]
-        .map(str::to_owned)
+        .map(|id| horizon_mod_package::content::CreativeTabItem {
+            id: id.into(),
+            components: None,
+        })
         .into(),
         before: None,
         after: None,
@@ -1096,7 +1099,7 @@ fn creative_tabs_keep_vanilla_items_missing_from_search() {
     let plan = Plan {
         blocks: Vec::new(),
         items: Vec::new(),
-        vanilla_items: tab.items.iter().cloned().collect(),
+        vanilla_items: tab.items.iter().map(|item| item.id.clone()).collect(),
         effects: Vec::new(),
         potions: Vec::new(),
         fluids: Vec::new(),
@@ -1127,6 +1130,91 @@ fn creative_tabs_keep_vanilla_items_missing_from_search() {
             "{count:1,id:\"minecraft:written_book\"}",
             "{count:1,id:\"minecraft:knowledge_book\"}",
         ])
+    );
+}
+
+#[test]
+fn creative_tab_item_variants_emit_component_stacks() {
+    let named = Tag::Compound(BTreeMap::from([(
+        "minecraft:custom_name".into(),
+        Tag::Compound(BTreeMap::from([(
+            "text".into(),
+            Tag::String("Named".into()),
+        )])),
+    )]));
+    let tab = horizon_mod_package::content::CreativeTab {
+        id: "test:variants".into(),
+        title: "Variants".into(),
+        icon: "minecraft:barrier".into(),
+        icon_components: None,
+        items: vec![
+            horizon_mod_package::content::CreativeTabItem {
+                id: "minecraft:barrier".into(),
+                components: None,
+            },
+            horizon_mod_package::content::CreativeTabItem {
+                id: "minecraft:barrier".into(),
+                components: Some(named.clone()),
+            },
+            horizon_mod_package::content::CreativeTabItem {
+                id: "minecraft:missing".into(),
+                components: None,
+            },
+            horizon_mod_package::content::CreativeTabItem {
+                id: "minecraft:missing".into(),
+                components: Some(named.clone()),
+            },
+            horizon_mod_package::content::CreativeTabItem {
+                id: "minecraft:barrier".into(),
+                components: None,
+            },
+        ],
+        before: None,
+        after: None,
+    };
+    let plan = Plan {
+        blocks: Vec::new(),
+        items: Vec::new(),
+        vanilla_items: BTreeSet::from(["minecraft:barrier".into()]),
+        effects: Vec::new(),
+        potions: Vec::new(),
+        fluids: Vec::new(),
+        entity_types: Vec::new(),
+        block_entity_types: Vec::new(),
+        block_entity_factories: BTreeMap::new(),
+        menu_types: Vec::new(),
+        vanilla_contexts: BTreeMap::new(),
+        warnings: Vec::new(),
+        states: 0,
+        defaults: BTreeMap::new(),
+        sounds: BTreeMap::new(),
+        tabs: vec![&tab],
+        names: BTreeMap::new(),
+        stew_effects: BTreeMap::new(),
+    };
+    let mut doc: J = serde_json::from_str(
+        r#"{"tabs":[{"type":"SEARCH","items":["{count:1,id:\"minecraft:stone\"}"]}]}"#,
+    )
+    .unwrap();
+    plan.creative_tabs(&mut doc).unwrap();
+    let doc: serde_json::Value = serde_json::to_value(doc).unwrap();
+    let items = doc["tabs"][1]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0], r#"{count:1,id:"minecraft:barrier"}"#);
+    assert_eq!(items[2], r#"{count:1,id:"minecraft:barrier"}"#);
+    let variant = items[1].as_str().unwrap();
+    let (tag, consumed) = nbt::parse_snbt(variant).unwrap();
+    assert_eq!(consumed, variant.len());
+    assert_eq!(
+        tag.get("id"),
+        Some(&Tag::String("minecraft:barrier".into()))
+    );
+    assert_eq!(tag.get("count"), Some(&Tag::Int(1)));
+    assert_eq!(
+        tag.get("components")
+            .and_then(|components| components.get("minecraft:custom_name"))
+            .and_then(|name| name.get("text")),
+        Some(&Tag::String("Named".into()))
     );
 }
 

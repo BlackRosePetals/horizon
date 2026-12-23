@@ -2764,6 +2764,13 @@ impl<'a> Plan<'a> {
             return Err("no tabs".into());
         };
         let stack = |id: &str| J::Str(format!("{{count:1,id:\"{id}\"}}"));
+        let stack_entry = |id: &str, components: Option<&Tag>| match components {
+            None => stack(id),
+            Some(components) => J::Str(format!(
+                "{{count:1,id:\"{id}\",components:{}}}",
+                horizon_world::snbt_text::to_snbt(components)
+            )),
+        };
         // Blocks' items are among `items` already.
         let new: Vec<&str> = self.items.iter().map(|i| i.rename.to.as_str()).collect();
         let search = tabs
@@ -2782,23 +2789,13 @@ impl<'a> Plan<'a> {
             row.set("column", J::Num((slot % 5).into()));
             row.set("page", J::Num((1 + i / 10).into()));
             row.set("title", J::Str(tab.title.clone()));
-            let icon = tab.icon_components.as_ref().map_or_else(
-                || stack(&tab.icon),
-                |components| {
-                    J::Str(format!(
-                        "{{count:1,id:\"{}\",components:{}}}",
-                        tab.icon,
-                        horizon_world::snbt_text::to_snbt(components)
-                    ))
-                },
-            );
-            row.set("icon", icon);
+            row.set("icon", stack_entry(&tab.icon, tab.icon_components.as_ref()));
             row.set("visible", J::Bool(true));
             let items = tab
                 .items
                 .iter()
-                .filter(|id| known(id))
-                .map(|id| stack(id))
+                .filter(|item| known(&item.id))
+                .map(|item| stack_entry(&item.id, item.components.as_ref()))
                 .collect();
             row.set("items", J::Arr(items));
             tabs.push(row);
