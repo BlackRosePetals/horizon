@@ -523,12 +523,10 @@ fn hover_indexing_and_tall_recipe_slicing() {
     let slices = pages.cached(&tight);
     for i in 0..3 {
         let y = wells.extra_input_pos(i).1;
-        assert!(
-            slices
-                .slices
-                .iter()
-                .any(|slice| { slice.offset <= y && y + SLOT + FLUID_TEXT <= slice.offset + 30.0 })
-        );
+        assert!(slices
+            .slices
+            .iter()
+            .any(|slice| { slice.offset <= y && y + SLOT + FLUID_TEXT <= slice.offset + 30.0 }));
     }
     drop(slices);
 
@@ -544,4 +542,164 @@ fn hover_indexing_and_tall_recipe_slicing() {
     drop(cached_short);
     // Pointer below the viewport (over the search box) must not hit anything.
     assert!(pages.hover_at(&short, (4.0, bottom + 2.0)).is_none());
+}
+
+fn grid_shown(width: usize, height: usize, inputs: usize, results: usize) -> Shown {
+    Shown {
+        layout: BrowserLayout::Grid,
+        width,
+        height,
+        slots: vec![Vec::new(); inputs + results],
+        chances: vec![None; results],
+        fluid_inputs: Vec::new(),
+        fluid_outputs: Vec::new(),
+        extra_inputs: Vec::new(),
+        extra_outputs: Vec::new(),
+        note: String::new(),
+        action: None,
+    }
+}
+
+fn empty_view(width: u32, height: u32, slots: usize) -> BrowserRecipe {
+    BrowserRecipe {
+        layout: BrowserLayout::Grid,
+        width,
+        height,
+        slots: vec![Vec::new(); slots],
+        results: Vec::new(),
+        fluid_inputs: Vec::new(),
+        fluid_outputs: Vec::new(),
+        extra_inputs: Vec::new(),
+        extra_outputs: Vec::new(),
+        note: String::new(),
+        action: None,
+    }
+}
+
+fn pages_of(recipes: Vec<Shown>) -> Pages {
+    Pages {
+        title: "Test".into(),
+        tabs: Vec::new(),
+        tab: 0,
+        recipes,
+        page: 0,
+        since: Instant::now(),
+        cache: RefCell::new(None),
+    }
+}
+
+/// A 9 x 9 view keeps all 81 slots, and the grid block fits the 162 px panel.
+#[test]
+fn a_nine_by_nine_keeps_all_eighty_one_slots() {
+    let page = RecipePage::new("Grid", Vec::new(), 0, vec![empty_view(9, 9, 81)]).unwrap();
+    assert_eq!(
+        (
+            page.recipes[0].width,
+            page.recipes[0].height,
+            page.recipes[0].slots.len()
+        ),
+        (9, 9, 81)
+    );
+    let shown = grid_shown(9, 9, 81, 1);
+    let slots = shown.slot_layout(RECIPE_PANEL);
+    let mut kept = 0;
+    for k in 0..81 {
+        assert!(slots.slot_pos(k).is_some(), "slot {k} truncated");
+        kept += 1;
+    }
+    assert_eq!(kept, 81);
+    let (last_x, _) = slots.slot_pos(80).unwrap();
+    assert!(last_x + slots.cell <= RECIPE_PANEL);
+    assert_eq!(9.0 * slots.cell, RECIPE_PANEL);
+}
+
+/// Grids at or under 3 x 3 keep the old 18 px cells and positions.
+#[test]
+fn a_three_by_three_keeps_the_old_cell_positions() {
+    let shown = grid_shown(3, 3, 9, 1);
+    let slots = shown.slot_layout(RECIPE_PANEL);
+    assert_eq!(slots.cell, SLOT);
+    assert_eq!(slots.slot_pos(0), Some((0.0, 0.0)));
+    assert_eq!(slots.slot_pos(1), Some((18.0, 0.0)));
+    assert_eq!(slots.slot_pos(2), Some((36.0, 0.0)));
+    assert_eq!(slots.slot_pos(3), Some((0.0, 18.0)));
+    assert_eq!(slots.slot_pos(8), Some((36.0, 36.0)));
+    assert_eq!(slots.slot_pos(9), Some((86.0, 18.0)));
+}
+
+/// A 12 x 12 view clamps to 9 x 9 and 81 slots without panicking.
+#[test]
+fn a_twelve_by_twelve_clamps_to_the_cap() {
+    let page = RecipePage::new("Grid", Vec::new(), 0, vec![empty_view(12, 12, 144)]).unwrap();
+    let r = &page.recipes[0];
+    assert_eq!((r.width, r.height, r.slots.len()), (9, 9, 81));
+}
+
+/// Sparse grids pad missing cells so empty slots keep their places.
+#[test]
+fn a_sparse_grid_pads_empty_cells() {
+    let page = RecipePage::new("Grid", Vec::new(), 0, vec![empty_view(9, 9, 3)]).unwrap();
+    assert_eq!(page.recipes[0].slots.len(), 81);
+}
+
+/// After a tall 9 x 9, a 1 x 1 recipe uses its own shorter height.
+#[test]
+fn cycling_from_nine_by_nine_to_one_by_one_shrinks_height() {
+    let layout = test_layout(9, 400.0);
+    let large = pages_of(vec![grid_shown(9, 9, 81, 1)]);
+    let small = pages_of(vec![grid_shown(1, 1, 1, 1)]);
+    let large_h = large.cached(&layout).heights[0];
+    let small_h = small.cached(&layout).heights[0];
+    assert!(small_h < large_h, "{small_h} should shrink from {large_h}");
+    let mixed = pages_of(vec![grid_shown(9, 9, 81, 1), grid_shown(1, 1, 1, 1)]);
+    let cached = mixed.cached(&layout);
+    assert_eq!(cached.heights[1], small_h);
+    assert!(cached.heights[1] < cached.heights[0]);
+}
+
+/// Hovering the bottom-right cell of a 9 x 9 hits that slot, including when
+/// cells shrink to fit a panel narrower than 162 px.
+#[test]
+fn hovering_a_nine_by_nine_corner_hits_that_cell() {
+    mod_platform::__private::part_tests::install_parts_fixture(&[]).unwrap();
+    mod_api::__private::resolve_items(["minecraft:stone"]).unwrap();
+    let stone = BrowserStack {
+        item: mod_api::__private::item_key("minecraft:stone").unwrap(),
+        count: 1,
+        components: String::new(),
+    };
+    let stone_item = ItemStack {
+        stack_id: horizon_core::provenance::StackId::NONE,
+        item: "minecraft:stone".into(),
+        count: 1,
+        damage: 0,
+        extra: None,
+    };
+    let mut shown = grid_shown(9, 9, 81, 1);
+    shown.slots = (0..82)
+        .map(|_| vec![(stone.clone(), stone_item.clone())])
+        .collect();
+    let pages = pages_of(vec![shown]);
+
+    let wide = test_layout(9, 400.0);
+    let top = pages.cached(&wide).top;
+    let slots = pages.recipes[0].slot_layout(wide.width());
+    let (sx, sy) = slots.slot_pos(80).unwrap();
+    match pages.hover_at(&wide, (sx + slots.cell / 2.0, top + sy + slots.cell / 2.0)) {
+        Some(RecipeHover::Slot { slot: 80, .. }) => {}
+        _ => panic!("expected corner slot 80"),
+    }
+
+    let narrow = test_layout(8, 400.0);
+    let top = pages.cached(&narrow).top;
+    let slots = pages.recipes[0].slot_layout(narrow.width());
+    assert!(slots.cell < SLOT, "narrow panel should shrink 9-wide cells");
+    let (sx, sy) = slots.slot_pos(80).unwrap();
+    match pages.hover_at(
+        &narrow,
+        (sx + slots.cell / 2.0, top + sy + slots.cell / 2.0),
+    ) {
+        Some(RecipeHover::Slot { slot: 80, .. }) => {}
+        _ => panic!("expected scaled corner slot 80"),
+    }
 }
