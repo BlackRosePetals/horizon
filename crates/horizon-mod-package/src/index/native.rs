@@ -252,11 +252,14 @@ pub fn legacy_format(path: &Path) -> bool {
     })
 }
 
-/// The manifest id of the flat `.hmod` at `path` when its manifest declares the removed `[[inject]]`
-/// ([`crate::manifest::INJECT_REMOVED`]), which no read of the package accepts any more. It lets
-/// the on/off list, keyed by that id, say whether the player still wants it. An id a manifest could
-/// not have ([`crate::manifest::valid_mod_id`]) gives none: it would be written into that list.
-pub fn retired_inject(path: &Path) -> Option<String> {
+/// The mod id `path`'s manifest declares, whether or not the rest of the file can be read: the on/off
+/// list is keyed by it. None when the file, its manifest or the id can't be read.
+pub fn declared_id(path: &Path) -> Option<String> {
+    let id = manifest_table(path)?.get("id")?.as_str()?.to_owned();
+    crate::manifest::valid_mod_id(&id).then_some(id)
+}
+
+fn manifest_table(path: &Path) -> Option<toml::Table> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
     let mut text = String::new();
     zip.by_name(crate::manifest::MANIFEST)
@@ -264,12 +267,17 @@ pub fn retired_inject(path: &Path) -> Option<String> {
         .take(crate::manifest::MAX_MANIFEST + 1)
         .read_to_string(&mut text)
         .ok()?;
-    let table = toml::from_str::<toml::Table>(&text).ok()?;
-    if !table.contains_key("inject") {
-        return None;
-    }
-    let id = table.get("id")?.as_str()?;
-    crate::manifest::valid_mod_id(id).then(|| id.to_owned())
+    toml::from_str(&text).ok()
+}
+
+/// The manifest id of the flat `.hmod` at `path` when its manifest declares the removed `[[inject]]`
+/// ([`crate::manifest::INJECT_REMOVED`]), which no read of the package accepts any more. It lets
+/// the on/off list, keyed by that id, say whether the player still wants it. An id a manifest could
+/// not have ([`crate::manifest::valid_mod_id`]) gives none: it would be written into that list.
+pub fn retired_inject(path: &Path) -> Option<String> {
+    manifest_table(path)?
+        .contains_key("inject")
+        .then(|| declared_id(path))?
 }
 
 /// A flat native mod and its checked, archive-relative files.

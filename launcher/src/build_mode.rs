@@ -713,6 +713,7 @@ impl Launcher {
                                     .filter(|id| mine && !self.stop_names(id))
                                     .map(|id| self.switch_off_button(id, cx)),
                             )
+                            .children(self.remove_unreadable_buttons(mine, cx))
                             .children(self.refusal_button(e, cx))
                             .children(self.install_tools_button(e, cx))
                             .child(
@@ -870,6 +871,51 @@ impl Launcher {
             this.instance_mods_changed();
             cx.notify();
         }))
+    }
+
+    /// A button per unreadable mod of the selected instance, taking its file out. An update's
+    /// downloaded copies are not the instance's: none for them.
+    fn remove_unreadable_buttons(&self, mine: bool, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let Some(instance) = self.selected_instance().filter(|_| mine) else {
+            return Vec::new();
+        };
+        self.native_unreadable
+            .iter()
+            .filter(|(_, path)| path.starts_with(&instance.home) && path.exists())
+            .map(|(_, path)| {
+                // By file name: two broken files can give the same mod id.
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let path = path.clone();
+                button(
+                    SharedString::from(format!("native-remove-{name}")),
+                    trf("Remove {name}", &[("name", &name)]),
+                    Kind::Primary,
+                    &self.theme,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.remove_unreadable(&path);
+                    cx.notify();
+                }))
+            })
+            .collect()
+    }
+
+    /// Takes the unreadable mod at `path` out of the selected instance, with what tracks it.
+    pub(super) fn remove_unreadable(&mut self, path: &std::path::Path) {
+        let home = self.mods.home();
+        // Read again: the player may have replaced the file since the card was drawn.
+        let still_broken = native_status::unreadable_files(&home)
+            .iter()
+            .any(|(_, broken)| broken == path);
+        if still_broken {
+            self.mods.message = remove_mod_file(&home, path).err().map(Err);
+        }
+        if !still_broken || !path.exists() {
+            self.native_error = None;
+            self.native_unreadable.clear();
+        }
+        self.mods.reload_installed();
+        self.instance_mods_changed();
     }
 
     /// The choice when the build would switch off mods that worlds were saved with (the error
@@ -1531,6 +1577,26 @@ fn failed_update(
 ) -> bool {
     failed
         .is_some_and(|(instance, base, _)| instance == id && to.is_some() && base.as_deref() == to)
+}
+
+/// Takes the mod file at `path` out of `home`, with what tracks that file and nothing else. A
+/// file nothing installed goes to the trash, so a wrong click can be undone.
+fn remove_mod_file(home: &std::path::Path, path: &std::path::Path) -> Result<(), String> {
+    use horizon_launcher::{browser, desktop_seams, github_mods};
+    let _lock = browser::try_lock_home(home)
+        .ok_or_else(|| tr("Wait for the current operation to finish.").to_string())?;
+    let is_it = |file: &str| home.join(file) == path;
+    let list = browser::installed::Installed::load(home)?;
+    if let Some(entry) = list.entries.iter().find(|e| is_it(&e.file)) {
+        return browser::installed::remove_file(home, &entry.file).map(drop);
+    }
+    let from_github = native_status::untracked(home)
+        .into_iter()
+        .find(|row| is_it(&row.file) && row.origin.is_some());
+    match from_github {
+        Some(row) => github_mods::remove_installed(home, &row),
+        None => desktop_seams::to_trash(path),
+    }
 }
 
 #[cfg(test)]

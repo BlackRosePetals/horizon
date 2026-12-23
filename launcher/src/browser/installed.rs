@@ -600,6 +600,11 @@ pub fn remove(home: &Path, name: &str) -> Result<Entry, String> {
     remove_matching(home, |e| e.project == name || e.slug == name, name)
 }
 
+/// [`remove`] for the entry whose file is exactly `file`, never another that shares a name.
+pub fn remove_file(home: &Path, file: &str) -> Result<Entry, String> {
+    remove_matching(home, |e| e.file == file, file)
+}
+
 /// Removes the entry `source` owns for `project`: never another source's entry that happens
 /// to share its name or slug (a browser resource pack and a Horizon dependency called `lib`).
 pub fn remove_owned(home: &Path, source: SourceId, project: &str) -> Result<Entry, String> {

@@ -208,6 +208,7 @@ impl Launcher {
             native_done: None,
             native_error: None,
             native_failed_mods: Vec::new(),
+            native_unreadable: Vec::new(),
             native_worlds: None,
             pending_consent: None,
             consent_error: None,

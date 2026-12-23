@@ -260,9 +260,8 @@ pub fn unconsented_enabled(settings: &backend::Settings, home: &Path) -> Vec<Str
 /// The native mods turned on in game folder `home`, read from their `.hmod`s as a build that
 /// holds them reads them ([`Rules::Built`](horizon_platform::mod_package::manifest::Rules::Built)):
 /// a mod an older build compiled still matches that build; a new build checks it under every
-/// rule. One that can't be read always counts, with its file name and no version, so it needs a
-/// build (which says why): the on/off list is keyed by the manifest id, which an unreadable file can't give. One that
-/// declares the removed `[[inject]]` gives its id ([`retired_inject`]) and counts only when on. One
+/// rule. One that can't be read has no version and needs a
+/// build (which says why), unless it is switched off ([`broken_on`]). One
 /// in the format from before the SDK never counts: no build can take it
 /// (`native_mods::stage_installed`).
 fn enabled_entries(home: &Path) -> Vec<(Mod, String)> {
@@ -341,19 +340,39 @@ fn read_enabled(home: &Path, list: &str) -> (Vec<(Mod, String)>, bool) {
                 out.push(((id.clone(), String::new(), None), id));
             }
             Err(_) if legacy_format(&path) => {}
-            Err(_) => match retired_inject(&path) {
-                Some(id) if java::is_enabled_in(list, &id) => {
+            Err(_) => {
+                if let Some(id) = broken_on(&path, list) {
                     out.push(((id.clone(), String::new(), None), id));
                 }
-                Some(_) => {}
-                None => {
-                    let id = stem(&path);
-                    out.push(((id.clone(), String::new(), None), id));
-                }
-            },
+            }
         }
     }
     (out, opened)
+}
+
+/// What an `.hmod` that can't be read counts as: its manifest's id while that is on, nothing while
+/// it is off (a mod switched off never holds up a build), and its file name when it gives no id.
+fn broken_on(path: &Path, list: &str) -> Option<String> {
+    match declared_id(path) {
+        Some(id) => java::is_enabled_in(list, &id).then_some(id),
+        None => Some(stem(path)),
+    }
+}
+
+/// The mod id an `.hmod`'s manifest declares, even when the file can't otherwise be read.
+pub(crate) fn declared_id(path: &Path) -> Option<String> {
+    horizon_platform::mod_package::index::native::declared_id(path)
+}
+
+/// The files behind [`unreadable_enabled`], each with the name it gives there. Reads every bundle.
+pub fn unreadable_files(home: &Path) -> Vec<(String, std::path::PathBuf)> {
+    use horizon_platform::mod_package::{index::native::Bundle, manifest::Rules};
+    let list = java::mods_list(home);
+    hmods(home)
+        .into_iter()
+        .filter(|path| Bundle::read_with(path, Rules::Built).is_err() && !legacy_format(path))
+        .filter_map(|path| Some((broken_on(&path, &list)?, path)))
+        .collect()
 }
 
 /// [`enabled`], read from the files again whatever is known of them.
@@ -1435,6 +1454,32 @@ capabilities = ['registries']
         );
         assert!(files[0].switch, "the Mods page can turn it off");
         assert_eq!(files[0].note(), None);
+    }
+
+    /// A mod that can't be read holds up a build only while it is on, when its manifest still
+    /// says which mod it is.
+    #[test]
+    fn a_switched_off_mod_that_cant_be_read_holds_up_no_build() {
+        let home = tempfile::tempdir().unwrap();
+        write_hmod(home.path(), "good", "'good'", false);
+        write_hmod_rows(
+            home.path(),
+            "stale-1.0",
+            "'stale'",
+            "[[native.mixin]]\nid = 'x'\n",
+        );
+        java::set_enabled(home.path(), "good", true).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let stage = || native_mods::stage_installed(home.path(), out.path().join("mods"));
+
+        assert!(unreadable_enabled(home.path()).is_empty());
+        assert!(unreadable_files(home.path()).is_empty());
+        stage().unwrap();
+
+        java::set_enabled(home.path(), "stale", true).unwrap();
+        assert_eq!(unreadable_enabled(home.path()), ["stale"]);
+        assert_eq!(unreadable_files(home.path()).len(), 1);
+        assert!(stage().unwrap_err().contains("stale-1.0.hmod"));
     }
 
     #[test]

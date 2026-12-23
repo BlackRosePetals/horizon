@@ -505,17 +505,8 @@ impl Launcher {
                                     self.pending_consent =
                                         Some(PendingConsent::build(named, home.clone()));
                                     no_consent = true;
-                                } else if !unreadable.is_empty() {
-                                    let error = trf(
-                                        "These native mods can't be read, so they can't be \
-                                         allowed: {mods}. Remove or reinstall them, then \
-                                         build again.",
-                                        &[("mods", &unreadable.join(", "))],
-                                    )
-                                    .to_string();
-                                    self.native_log_preflight(&error);
-                                    self.native_error = Some(error);
-                                    no_consent = true;
+                                } else if let Some(id) = self.native_for.clone() {
+                                    no_consent = self.refuse_unreadable(&id, home);
                                 }
                             }
                         }

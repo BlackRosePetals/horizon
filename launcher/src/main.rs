@@ -424,6 +424,8 @@ struct Launcher {
     /// The mods that stopped the last build (`native_mods::Failed::Mods`): their rows say Failed,
     /// the others keep their own state.
     native_failed_mods: Vec<String>,
+    /// The unreadable mods a build was refused for, with their files: the card removes them.
+    native_unreadable: Vec<(String, std::path::PathBuf)>,
     /// Mods the last build would have switched off that worlds were saved with: the choice
     /// between staying and backing those worlds up first, shown with `native_error`.
     native_worlds: Option<native_mods::AtStake>,
