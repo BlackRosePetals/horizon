@@ -608,6 +608,34 @@ impl Game<'_> {
                         retry_rider = Some(m.id);
                         break;
                     }
+                    // In the tick list but past the simulation distance: `ServerLevel.tick`
+                    // runs `checkDespawn`, then `inEntityTickingRange` skips the tick (#20587).
+                    // It reads no local difficulty, only whether the world is peaceful.
+                    if !resuming && !ticking(bx, bz) {
+                        // The next ticking mob samples its chunk again, as after
+                        // any change of chunk.
+                        cached_difficulty = None;
+                        let peaceful = self.world.health_rules.difficulty
+                            == horizon_world::food::Difficulty::Peaceful;
+                        if horizon_client::mobs::ai::despawn_check(
+                            m,
+                            &base,
+                            nearest_player,
+                            peaceful,
+                        ) {
+                            keep[slot] = true;
+                        } else {
+                            keep[slot] = false;
+                            died.remove(&m.id);
+                            player_credit.remove(&m.id);
+                            village.mark(slot, &snapshot[slot], &snapshot[slot]);
+                            snapshot[slot].alive = false;
+                            snapshot[slot].removed = true;
+                        }
+                        m.despawn = mod_api::Despawn::default();
+                        cursor += 1;
+                        continue;
+                    }
                     // getCurrentDifficultyAt(blockPosition()): the mob's own chunk,
                     // not the local player's (a server thread has no player).
                     let chunk_key = (bx >> 4, bz >> 4);
@@ -640,28 +668,6 @@ impl Game<'_> {
                             difficulty
                         }
                     };
-                    // In the tick list but past the simulation distance: `ServerLevel.tick`
-                    // runs `checkDespawn`, then `inEntityTickingRange` skips the tick (#20587).
-                    if !resuming && !ticking(bx, bz) {
-                        let w = MobWorld {
-                            others: snapshot.as_slice(),
-                            difficulty,
-                            nearest_player,
-                            ..base.clone()
-                        };
-                        if horizon_client::mobs::ai::despawn_check(m, &w) {
-                            keep[slot] = true;
-                        } else {
-                            keep[slot] = false;
-                            died.remove(&m.id);
-                            village.mark(slot, &snapshot[slot], &snapshot[slot]);
-                            snapshot[slot].alive = false;
-                            snapshot[slot].removed = true;
-                        }
-                        m.despawn = mod_api::Despawn::default();
-                        cursor += 1;
-                        continue;
-                    }
                     horizon_client::mobs::apply_mob_pushes(m, &mut pushes);
                     if !resuming && let Some((id, _)) = mobs[i].last_hurt_mob {
                         // LivingEntity.baseTick: lastHurtMob is a live object,

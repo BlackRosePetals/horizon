@@ -577,21 +577,46 @@ mod tests {
             {
                 let mut w = game.mob_world_base(&[]);
                 w.nearest_player = Some(far);
-                assert!(ai::despawn_check(&mut mob, &w));
+                assert!(ai::despawn_check(
+                    &mut mob,
+                    &w,
+                    w.nearest_player,
+                    w.difficulty.effective == 0.0
+                ));
                 w.nearest_player = None;
-                assert!(ai::despawn_check(&mut mob, &w));
+                assert!(ai::despawn_check(
+                    &mut mob,
+                    &w,
+                    w.nearest_player,
+                    w.difficulty.effective == 0.0
+                ));
                 // By its distance from the loader: near it the idle time starts again, past
                 // 128 blocks it goes, and a player near it keeps it.
                 let mut probe = mob.clone();
                 probe.position = Vec3::new(328.5, f64::from(floor + 81), -311.5);
                 probe.ai.no_action_time = 1;
-                assert!(ai::despawn_check(&mut probe, &w));
+                assert!(ai::despawn_check(
+                    &mut probe,
+                    &w,
+                    w.nearest_player,
+                    w.difficulty.effective == 0.0
+                ));
                 assert_eq!(probe.ai.no_action_time, 0);
                 probe.position.y = f64::from(floor + 50 + 129);
-                assert!(!ai::despawn_check(&mut probe, &w));
+                assert!(!ai::despawn_check(
+                    &mut probe,
+                    &w,
+                    w.nearest_player,
+                    w.difficulty.effective == 0.0
+                ));
                 probe.removed = false;
                 w.nearest_player = Some(probe.position);
-                assert!(ai::despawn_check(&mut probe, &w));
+                assert!(ai::despawn_check(
+                    &mut probe,
+                    &w,
+                    w.nearest_player,
+                    w.difficulty.effective == 0.0
+                ));
             }
             let original = game.mobs[0].position;
             game.mobs[0].position.x = 22.0 * 16.0 + 1.0;
@@ -624,7 +649,12 @@ mod tests {
             {
                 let mut w = game.mob_world_base(&[]);
                 w.nearest_player = Some(far);
-                assert!(!ai::despawn_check(&mut mob, &w));
+                assert!(!ai::despawn_check(
+                    &mut mob,
+                    &w,
+                    w.nearest_player,
+                    w.difficulty.effective == 0.0
+                ));
             }
             game.mobs.clear();
             advance(game, 100);

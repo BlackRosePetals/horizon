@@ -190,6 +190,7 @@ fn distant_zombie_kept(
     view: i32,
     simulation: i32,
     persistent: bool,
+    peaceful: bool,
 ) -> Option<(bool, bool)> {
     // Needs the prepared game resources.
     std::env::var_os("HORIZON_TEST_RESOURCES")?;
@@ -228,6 +229,11 @@ fn distant_zombie_kept(
     assert!(!game.entity_ticking_area()(pos_x as i32, 8));
     let listed = game.entity_tick_list_area()(pos_x as i32, 8);
 
+    if peaceful {
+        assert!(game.run_command("difficulty peaceful"));
+        // The command discards nothing by itself: the tick's check does.
+        assert!(game.mobs.iter().any(|m| m.id == mob_id));
+    }
     game.tick_creature_entities().unwrap();
 
     Some((game.mobs.iter().any(|m| m.id == mob_id), listed))
@@ -237,7 +243,7 @@ fn distant_zombie_kept(
 /// the tick list, so its mobs are never checked for despawning (#16553).
 #[test]
 fn hostile_mobs_in_non_entity_ticking_chunks_do_not_despawn() {
-    let Some((kept, listed)) = distant_zombie_kept(20, 4, 4, false) else {
+    let Some((kept, listed)) = distant_zombie_kept(20, 4, 4, false, false) else {
         return;
     };
     assert!(!listed);
@@ -253,7 +259,7 @@ fn hostile_mobs_in_non_entity_ticking_chunks_do_not_despawn() {
 /// a persistent one stays (#20587).
 #[test]
 fn mobs_past_the_simulation_distance_are_still_checked_for_despawning() {
-    let Some((kept, listed)) = distant_zombie_kept(20, 24, 4, false) else {
+    let Some((kept, listed)) = distant_zombie_kept(20, 24, 4, false, false) else {
         return;
     };
     assert!(listed);
@@ -261,6 +267,13 @@ fn mobs_past_the_simulation_distance_are_still_checked_for_despawning() {
         !kept,
         "a zombie past 128 blocks despawns in the tick list (#20587)"
     );
-    let (kept, _) = distant_zombie_kept(20, 24, 4, true).unwrap();
+    let (kept, _) = distant_zombie_kept(20, 24, 4, true, false).unwrap();
     assert!(kept, "a persistent zombie stays");
+    let (kept, _) = distant_zombie_kept(5, 24, 4, false, false).unwrap();
+    assert!(kept, "a zombie within 128 blocks stays");
+    let (kept, _) = distant_zombie_kept(5, 24, 4, false, true).unwrap();
+    assert!(
+        !kept,
+        "peaceful removes it past the simulation distance too"
+    );
 }

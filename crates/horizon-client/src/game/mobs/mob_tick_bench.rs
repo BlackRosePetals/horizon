@@ -21,6 +21,7 @@ use horizon_client::{
     chunk::Chunk,
     mobs::{Mob, MobType},
     motion::PlayerMotion,
+    ticket_levels::Sources,
 };
 use horizon_core::{geometry::Vec3, random::RandomSource};
 use serde_json::{Value, json};
@@ -54,6 +55,10 @@ pub struct BenchConfig {
     /// The `spawn_mobs` gamerule: natural spawning attempts on or off. The
     /// `spawn_natural` scan itself runs either way, as in vanilla.
     pub spawning: bool,
+    /// Percent of the fixture mobs standing past the simulation distance: in
+    /// loaded chunks inside the view distance, so only checked for despawning.
+    /// Zero leaves the level without tickets, where everything ticks.
+    pub idle_percent: usize,
 }
 
 /// The outcome of [`run`]: the report JSON and whether every repeat ended
@@ -83,6 +88,11 @@ const POND: (i32, i32, i32, i32) = (28, 52, 28, 52);
 /// Entity ids for spawned mobs restart here every repeat; the fixture mobs
 /// take the low ids, so nothing collides.
 const FIRST_SPAWN_ID: u32 = 1_000_000;
+/// The server distances of a run with idle mobs, and the chunk its idle mobs
+/// start at, east of the player: past the simulation distance, inside the view.
+const SIMULATION_DISTANCE: i32 = 6;
+const VIEW_DISTANCE: i32 = 12;
+const IDLE_CHUNK: i32 = 9;
 
 /// Phases reported per tick, slowest first in the printed table. `total` is
 /// the wall time of the whole bench tick (blocks, items and mobs), measured
@@ -196,9 +206,10 @@ fn placements(game: &Game<'_>, seed: i64, mobs: usize) -> Result<Vec<Placement>,
 /// The fixed world: lit empty chunks from -8..=8, a stone floor at y=63 over
 /// -64..64, a grass patch (random-tickable) and the pond. Built once; the
 /// mob tick does not change these blocks, so repeats reuse them.
-fn build_world(game: &mut Game<'_>) -> Result<(), String> {
-    for x in -8..=8 {
-        for z in -8..=8 {
+fn build_world(game: &mut Game<'_>, idle: bool) -> Result<(), String> {
+    let reach = if idle { VIEW_DISTANCE } else { 8 };
+    for x in -reach..=reach {
+        for z in -reach..=reach {
             let mut chunk = Chunk::empty(x, z);
             chunk.lit = true;
             game.world.chunks.insert((x, z), Arc::new(chunk));
@@ -252,7 +263,7 @@ fn reset_fixture(
     config: &BenchConfig,
     placements: &[Placement],
 ) -> Result<(), String> {
-    build_world(game)?;
+    build_world(game, config.idle_percent > 0)?;
     game.world.revision = 0;
     game.mobs.clear();
     game.dropped.clear();
@@ -292,12 +303,24 @@ fn reset_fixture(
         PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5))
             .map_err(|e| format!("player: {e:?}"))?,
     );
-    game.tickets.update(None);
+    game.tickets
+        .update((config.idle_percent > 0).then(|| Sources {
+            players: vec![(0, 0)],
+            view_distance: VIEW_DISTANCE,
+            simulation_distance: SIMULATION_DISTANCE,
+            ..Sources::default()
+        }));
     for (index, placement) in placements.iter().enumerate() {
+        let mut position = placement.position;
+        // Spread evenly through the join order, so idle and ticking mobs
+        // interleave as they do in a level.
+        if (index * 37) % 100 < config.idle_percent {
+            position.x = f64::from(IDLE_CHUNK * 16) + (position.x + 64.0) * 0.375;
+        }
         let mut mob = Mob::new(
             (index + 1) as u32,
             placement.kind.clone(),
-            placement.position,
+            position,
             placement.yaw,
         );
         // Persistent, so the count a repeat ends with is the fixture's plus
@@ -378,6 +401,9 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
     if config.mobs == 0 || config.ticks == 0 || config.repeats == 0 {
         return Err("--mobs, --ticks and --repeats must be positive".into());
     }
+    if config.idle_percent > 100 {
+        return Err("--idle is a percentage".into());
+    }
     std::fs::create_dir_all(&config.work_dir)
         .map_err(|e| format!("work dir {}: {e}", config.work_dir.display()))?;
     // The game over the loaded resources, built the way the `with_game` test
@@ -446,7 +472,7 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
         config.work_dir.clone(),
         horizon_client::save::LevelShape::OVERWORLD,
     ));
-    build_world(&mut game)?;
+    build_world(&mut game, config.idle_percent > 0)?;
     let placements = placements(&game, config.seed, config.mobs)?;
 
     horizon_client::spans::enable(true);
@@ -522,6 +548,7 @@ pub fn run(config: &BenchConfig) -> Result<BenchOutcome, String> {
         "warmup_ticks": config.warmup_ticks,
         "repeats": config.repeats,
         "spawning": config.spawning,
+        "idle_percent": config.idle_percent,
         "deterministic": deterministic,
         "repeat_hash": expected.as_ref().map(|(hash, _)| hash.clone()),
         "repeat_entities": expected.as_ref().map(|(_, count)| *count),

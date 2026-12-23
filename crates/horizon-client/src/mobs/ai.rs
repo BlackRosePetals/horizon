@@ -1205,7 +1205,7 @@ pub fn tick_until_consumption(
         return TickProgress::Complete(false);
     }
     // ServerLevel.tick checks despawning before ticking the entity.
-    if !check_despawn(m, w) {
+    if !check_despawn(m, w, w.nearest_player, w.difficulty.effective == 0.0) {
         m.removed = true;
         return TickProgress::Complete(false);
     }
@@ -3911,12 +3911,19 @@ fn species_ai_step(
     }
 }
 /// `Entity.checkDespawn` alone, for a mob outside the entity-ticking
-/// chunks. Returns false when the mob is gone.
-pub fn despawn_check(m: &mut Mob, w: &MobWorld) -> bool {
+/// chunks. Returns false when the mob is gone. `nearest_player` and `peaceful`
+/// are the mob's own, so the caller builds it no view; `w` gives only the
+/// chunk loaders.
+pub fn despawn_check(
+    m: &mut Mob,
+    w: &MobWorld,
+    nearest_player: Option<Vec3>,
+    peaceful: bool,
+) -> bool {
     if m.removed {
         return false;
     }
-    if !check_despawn(m, w) {
+    if !check_despawn(m, w, nearest_player, peaceful) {
         m.removed = true;
         return false;
     }
@@ -3938,8 +3945,8 @@ pub fn requires_custom_persistence(m: &Mob) -> bool {
             && (super::sulfur_cube::has_body(m) || m.extra.scratch[3] != 0)
 }
 /// Mob.checkDespawn, before the tick. Returns false when the mob is discarded.
-fn check_despawn(m: &mut Mob, w: &MobWorld) -> bool {
-    let mut distance = w.nearest_player.map(|p| m.distance_sqr(p));
+fn check_despawn(m: &mut Mob, w: &MobWorld, nearest_player: Option<Vec3>, peaceful: bool) -> bool {
+    let mut distance = nearest_player.map(|p| m.distance_sqr(p));
     // A loader block counts as a player for how far a monster is: for the idle roll as for the
     // hard distance. AI still sees only real players.
     if m.kind.category == "monster"
@@ -3947,7 +3954,7 @@ fn check_despawn(m: &mut Mob, w: &MobWorld) -> bool {
     {
         distance = Some(distance.map_or(loader, |d| d.min(loader)));
     }
-    check_despawn_distance(m, w.difficulty.effective == 0.0, distance)
+    check_despawn_distance(m, peaceful, distance)
 }
 #[cfg(test)]
 pub(super) fn check_despawn_at(m: &mut Mob, peaceful: bool, nearest_player: Option<Vec3>) -> bool {
@@ -5058,7 +5065,12 @@ mod despawn_tests {
                 let kind = std::sync::Arc::new(types.types[id].clone());
                 let mut m = Mob::new(1, kind, Vec3::new(0.0, 64.0, 0.0), 0.0);
                 m.custom_name = name.map(str::to_owned);
-                despawn_check(&mut m, &far)
+                despawn_check(
+                    &mut m,
+                    &far,
+                    far.nearest_player,
+                    far.difficulty.effective == 0.0,
+                )
             };
             for fish in ["minecraft:cod", "minecraft:salmon", "minecraft:axolotl"] {
                 assert!(checked(fish, Some("Bubbles")), "{fish} keeps its name");
