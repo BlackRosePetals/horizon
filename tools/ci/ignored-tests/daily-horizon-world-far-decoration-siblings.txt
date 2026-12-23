@@ -1,0 +1,5 @@
+# Far decoration threads sharing one generator level (perf(worldgen): far decoration threads share one generator level).
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+horizon-client-lib vanillagen::lod::tests::far_tiles_from_threads_sharing_one_level_equal_those_of_separate_generators lib daily resources
+horizon-world worldgen::generator::sibling_tests::siblings_decorate_what_separately_built_generators_do lib daily resources
+horizon-world worldgen::generator::sibling_tests::siblings_share_caches_and_keep_their_structure_starts lib daily resources
