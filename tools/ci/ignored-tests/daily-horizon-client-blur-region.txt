@@ -1,0 +1,1 @@
+horizon-client game::sync_background_tests::blur_region_takes_the_given_or_the_players_strength lib daily resources

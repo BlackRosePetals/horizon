@@ -99,6 +99,34 @@ fn blur_behind_marks_the_drawn_vertices_and_asks_for_the_menu_blur() {
     });
 }
 
+/// `DrawContext::blur_region`: it draws its quads at the mod's or the player's strength, and
+/// refuses what would blur nothing.
+#[test]
+#[ignore = "daily"]
+fn blur_region_takes_the_given_or_the_players_strength() {
+    with_client_game(|game| {
+        let mut batch = horizon_client::hud::HudBatch::scratch([800, 600]);
+        let rect = [10.0, 10.0, 40.0, 20.0];
+        game.settings.menu_blur = 0;
+        assert!(!game.native_blur_region(&mut batch, rect, 4.0, None));
+        assert!(!game.native_blur_region(&mut batch, rect, 4.0, Some(0.5)));
+        assert!(!game.native_blur_region(&mut batch, rect, f32::NAN, Some(5.0)));
+        assert!(!game.native_blur_region(&mut batch, [0.0, 0.0, 0.0, 9.0], 0.0, Some(5.0)));
+        assert!(!game.native_blur_region(
+            &mut batch,
+            [-1.5e20, -1.5e20, 3.0e20, 3.0e20],
+            1.5e20,
+            Some(5.0)
+        ));
+        assert!(batch.vertices.is_empty());
+        assert!(game.native_blur_region(&mut batch, rect, 4.0, Some(5.0)));
+        game.settings.menu_blur = 7;
+        assert!(game.native_blur_region(&mut batch, rect, 4.0, None));
+        assert_eq!(batch.vertices.len(), 12);
+        assert_eq!(game.menu_blur(), None, "the rest of the screen stays sharp");
+    });
+}
+
 mod claims {
     use super::*;
     #[derive(Default)]

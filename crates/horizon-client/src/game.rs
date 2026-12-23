@@ -2295,6 +2295,8 @@ struct Game<'a> {
     rendered_mobs: std::cell::Cell<usize>,
     /// Whether a native mod requested background blur for this frame (`apply_screen_blur`).
     screen_blur_requested: std::cell::Cell<bool>,
+    /// This frame's `DrawContext::blur_region` calls, which are capped.
+    blur_regions: native_hooks::BlurRegions,
     /// `ServerChunkCache.lastSpawnState` of each level: its spawnable chunks
     /// and each `MobCategory`'s count.
     spawn_counts: HashMap<Dim, (i32, [i32; 8])>,
@@ -8769,6 +8771,7 @@ impl Game<'_> {
         else {
             return Ok(false);
         };
+        self.blur_regions.begin_frame();
         // A pack reload covers the frame with its progress (`LoadingOverlay`)
         // until its fade-out finishes, unless a mod hides it in
         // `reload_overlay`: then the frame below draws the world or screen as
@@ -12401,6 +12404,7 @@ impl<'a> Game<'a> {
             dynamic_resolution: Default::default(),
             rendered_mobs: Default::default(),
             screen_blur_requested: Default::default(),
+            blur_regions: Default::default(),
             spawn_counts: HashMap::new(),
             spawn_policies: HashMap::new(),
             passages: Default::default(),

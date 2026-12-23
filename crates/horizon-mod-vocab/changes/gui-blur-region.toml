@@ -1,0 +1,2 @@
+ids = ["method:DrawContext::blur_region"]
+why = "Mods can frost a panel: DrawContext::blur_region blurs a rounded rectangle of what was drawn before it, in HUD overlays and screens, at the player's menu blur or a strength of the mod's."

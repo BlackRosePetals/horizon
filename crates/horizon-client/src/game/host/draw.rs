@@ -280,6 +280,11 @@ impl DrawContext for GameDrawContext<'_, '_> {
     fn blur_behind(&mut self) {
         self.game.native_blur_behind(&mut *self.surface)
     }
+    fn blur_region(&mut self, rect: [f32; 4], corner_radius: f32, strength: Option<f32>) -> bool {
+        let rect = self.translated_rect(rect);
+        self.game
+            .native_blur_region(&mut *self.surface, rect, corner_radius, strength)
+    }
     fn tiled_sprite(&mut self, sprite: &str, rect: [f32; 4], size: f32, argb: u32) -> bool {
         let rect = self.translated_rect(rect);
         self.game

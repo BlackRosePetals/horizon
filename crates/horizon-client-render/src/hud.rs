@@ -2505,6 +2505,9 @@ pub enum Blend {
     /// A baked GUI item material, with `Lighting.Entry.ITEMS_3D` when true
     /// and `ITEMS_FLAT` when false.
     ItemModel(bool),
+    /// [`HudBatch::blur_region`]: not drawn with the batch. The renderer blurs what was drawn
+    /// before it under these quads, by the strength whose bits this holds.
+    Region(u32),
 }
 
 /// The blend selected by `GuiGraphicsExtractor.fill` and `textHighlight`.
@@ -2767,7 +2770,11 @@ impl HudBatch {
             return;
         }
         match self.blends.last_mut() {
-            Some((last, b)) if last.end == range.start && *b == blend => last.end = range.end,
+            Some((last, b))
+                if last.end == range.start && *b == blend && !matches!(blend, Blend::Region(_)) =>
+            {
+                last.end = range.end
+            }
             _ => self.blends.push((range, blend)),
         }
     }
@@ -2789,6 +2796,53 @@ impl HudBatch {
             );
         }
         self.fill_with(atlas, [x, y, w, h], rgba(0, 0, 255, 255), GuiFill::Additive);
+    }
+    /// Blurs what is drawn so far under `rect` (`[x, y, w, h]`), its corners rounded by
+    /// `corner_radius`, by `strength` framebuffer pixels (`menuBackgroundBlurriness`'s unit).
+    /// Draws nothing for a rectangle without area.
+    pub fn blur_region(&mut self, rect: [f32; 4], corner_radius: f32, strength: f32) {
+        let [x, y, w, h] = rect;
+        if !(w > 0.0 && h > 0.0) {
+            return;
+        }
+        let half = [w / 2.0, h / 2.0];
+        let radius = corner_radius.clamp(0.0, half[0].min(half[1]));
+        let start = self.vertices.len();
+        // `uv` is the offset from the centre and `glint_uv` the half size, so a pose that
+        // moves or scales the quad, or a clip that cuts it, keeps its corners.
+        for [sx, sy] in [
+            [-1.0, -1.0],
+            [1.0, -1.0],
+            [1.0, 1.0],
+            [-1.0, -1.0],
+            [1.0, 1.0],
+            [-1.0, 1.0],
+        ] {
+            let offset = [sx * half[0], sy * half[1]];
+            self.vertices.push(HudVertex {
+                pos: [x + half[0] + offset[0], y + half[1] + offset[1]],
+                uv: offset,
+                color: u32::MAX,
+                depth: radius,
+                glint_uv: half,
+                cit_tint: u32::MAX,
+                text: 0,
+            });
+        }
+        self.blend_since(start, Blend::Region(strength.to_bits()));
+    }
+    /// The [`Self::blur_region`] runs of `vertices`, in order, each with its strength.
+    pub(crate) fn blur_regions(
+        &self,
+        vertices: std::ops::Range<u32>,
+    ) -> impl Iterator<Item = (std::ops::Range<u32>, f32)> + '_ {
+        self.blends.iter().filter_map(move |(run, blend)| {
+            let Blend::Region(strength) = *blend else {
+                return None;
+            };
+            let run = run.start.max(vertices.start)..run.end.min(vertices.end);
+            (!run.is_empty()).then(|| (run, f32::from_bits(strength)))
+        })
     }
     /// The vertex ranges in order, each with its blend.
     pub fn runs(&self) -> Vec<(std::ops::Range<u32>, Blend)> {
@@ -4813,6 +4867,10 @@ impl HudRenderer {
             None,
         );
     }
+    /// The prepared vertices and the zoom they are drawn at, for the renderer's region blur.
+    pub(crate) fn prepared_vertices(&self) -> (&wgpu::Buffer, f32) {
+        (&self.buffer, self.zoom)
+    }
     /// Draw part of the prepared batch, preserving its blend/depth runs.
     pub fn draw_range(
         &self,
@@ -4895,6 +4953,7 @@ impl HudRenderer {
                     pass.set_scissor_rect(0, 0, size[0], size[1]);
                 }
                 let pipeline = match blend {
+                    Blend::Region(_) => continue,
                     Blend::Picture(id) => {
                         self.draw_picture(&mut pass, *id, range.clone(), coverage.is_some());
                         continue;
@@ -5044,6 +5103,37 @@ mod tests {
         assert!(result.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
     }
     use super::*;
+
+    #[test]
+    fn consecutive_blur_calls_keep_separate_snapshots() {
+        let mut hud = HudBatch::scratch([640, 480]);
+        hud.blur_region([5.0, 5.0, 40.0, 40.0], 0.0, 5.0);
+        hud.blur_region([5.0, 5.0, 40.0, 40.0], 0.0, 5.0);
+        assert_eq!(
+            hud.blur_regions(0..u32::MAX).collect::<Vec<_>>(),
+            [(0..6, 5.0), (6..12, 5.0)]
+        );
+    }
+
+    #[test]
+    fn a_blur_region_is_clipped_and_appended_with_its_corners() {
+        let mut hud = HudBatch::scratch([640, 480]);
+        hud.blur_region([0.0, 0.0, 40.0, 20.0], 99.0, 5.0);
+        let mut other = HudBatch::scratch([640, 480]);
+        other.blur_region([0.0, 0.0, 40.0, 20.0], 4.0, 8.0);
+        other.clip_since(0, 20.0, 0.0, 40.0, 20.0);
+        hud.append(&mut other);
+        let regions: Vec<_> = hud.blur_regions(0..u32::MAX).collect();
+        assert_eq!(regions, [(0..6, 5.0), (6..12, 8.0)]);
+        assert_eq!(hud.vertices[0].depth, 10.0, "the radius fits the height");
+        // The cut quad's left edge is at the rectangle's centre.
+        let cut = &hud.vertices[6..];
+        assert!(
+            cut.iter()
+                .all(|v| v.pos[0] >= 20.0 && v.glint_uv == [20.0, 10.0])
+        );
+        assert!(cut.iter().all(|v| v.uv[0] == v.pos[0] - 20.0));
+    }
 
     #[test]
     fn an_appended_batch_keeps_its_scenes_apart() {

@@ -2580,6 +2580,7 @@ pub struct Renderer {
     pub hud: HudRenderer,
     /// Vanilla's menu background blur, made on first use.
     menu_blur: Option<crate::menu_blur::MenuBlur>,
+    region_blur: Option<crate::menu_blur::MenuBlur>,
     /// `post_effect` chains, made on first use.
     post_effects: Option<crate::post_chain::PostEffects>,
     /// Where a screenshot's frame is drawn when the swapchain cannot be read back.
@@ -5972,6 +5973,7 @@ impl Renderer {
             pack_lava_layers: Vec::new(),
             hud,
             menu_blur: None,
+            region_blur: None,
             post_effects: None,
             readback: readback::Readback::default(),
             info,
@@ -10288,6 +10290,7 @@ impl Renderer {
             )
             && !frame.title
             && frame.menu_blur.is_none()
+            && frame.hud.blur_regions(0..u32::MAX).next().is_none()
             && self.pack_post.as_ref().is_none_or(|p| p.1.is_none())
             && (self.executor.is_none() || frame_gen::native_pack_allowed())
             && (self.surface.is_none()
@@ -10306,8 +10309,10 @@ impl Renderer {
                 && self.output.frame.format != self.config.format.remove_srgb_suffix()
             {
                 Some("the float frame HDR was started with")
-            } else if frame.menu_blur.is_some() {
-                None // Transient: the pause menu's blur.
+            } else if frame.menu_blur.is_some()
+                || frame.hud.blur_regions(0..u32::MAX).next().is_some()
+            {
+                None // Transient: the pause menu's blur, or a mod's region blur.
             } else if self.pack_post.as_ref().is_some_and(|p| p.1.is_some()) {
                 Some("a shaders/ pack's own post passes")
             } else if self.executor.is_some() && !frame_gen::native_pack_allowed() {
@@ -16663,6 +16668,103 @@ impl Renderer {
     }
 }
 impl Renderer {
+    /// Draws `range` of the HUD batch, blurring at each [`HudBatch::blur_region`] in it what
+    /// was drawn before it.
+    ///
+    /// [`HudBatch::blur_region`]: crate::hud::HudBatch::blur_region
+    fn draw_hud_range(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        surfaces: &HudSurfaces<'_>,
+        range: std::ops::Range<u32>,
+        mut timing: Option<&mut pack_timing::PassTiming>,
+    ) {
+        let hud = surfaces.hud;
+        let size = [self.config.width, self.config.height];
+        let mut drawn = range.start;
+        for (run, strength) in hud.blur_regions(range.clone()) {
+            self.hud.draw_range(
+                encoder,
+                surfaces.hud_target,
+                surfaces.coverage,
+                self.depth.as_ref().expect(WINDOW_DEPTH),
+                hud,
+                size,
+                drawn..run.start,
+                timing.as_deref_mut(),
+            );
+            drawn = run.end;
+            if !self.config.usage.contains(wgpu::TextureUsages::COPY_SRC) {
+                continue;
+            }
+            let (vertices, zoom) = self.hud.prepared_vertices();
+            let pixels_per_gui = hud.scale * zoom;
+            let bounds = hud.vertices[run.start as usize..run.end as usize]
+                .iter()
+                .fold(
+                    [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+                    |[x0, y0, x1, y1], v| {
+                        let [x, y] = v.pos.map(|p| p * pixels_per_gui);
+                        [x0.min(x), y0.min(y), x1.max(x), y1.max(y)]
+                    },
+                );
+            // An offscreen region cannot affect a pixel, so do not composite or allocate.
+            if bounds[2] <= 0.0
+                || bounds[3] <= 0.0
+                || bounds[0] >= size[0] as f32
+                || bounds[1] >= size[1] as f32
+            {
+                continue;
+            }
+            let format = self.output.frame.overlay_format;
+            let device = &self.device;
+            let half = blur_at_half_size(&self.info);
+            let blur = self
+                .region_blur
+                .get_or_insert_with(|| crate::menu_blur::MenuBlur::new(device, format, half));
+            // No room for the targets (#13624): the panel draws over a sharp frame.
+            if !blur.ready(device, size) {
+                continue;
+            }
+            let region = crate::menu_blur::Region {
+                target: surfaces.view_target,
+                size,
+                bounds,
+                strength,
+                vertices,
+                range: run,
+                pixels_per_gui,
+            };
+            match self.hdr.as_ref().filter(|_| surfaces.layered) {
+                // As the menu blur: the picture so far, the HUD over the world's light,
+                // becomes the world, and the HUD starts again over it.
+                Some(hdr) => {
+                    let (_, source) = blur.source(device, size);
+                    hdr.composite(encoder, &source, timing.as_deref_mut());
+                    blur.copy_source(device, &self.queue, encoder, surfaces.view_target, size);
+                    blur.region(device, &self.queue, encoder, &region, timing.as_deref_mut());
+                    hdr.hud_backdrop(encoder, timing.as_deref_mut());
+                    if let Some(view) = surfaces.coverage {
+                        hud_coverage::clear(encoder, view);
+                    }
+                }
+                None => {
+                    blur.copy_region(device, encoder, surfaces.target_texture, &region);
+                    blur.region(device, &self.queue, encoder, &region, timing.as_deref_mut());
+                }
+            }
+        }
+        self.hud.draw_range(
+            encoder,
+            surfaces.hud_target,
+            surfaces.coverage,
+            self.depth.as_ref().expect(WINDOW_DEPTH),
+            hud,
+            size,
+            drawn..range.end,
+            timing,
+        );
+    }
     /// What draws over the world, on the real frame and frame generation's made one:
     /// the hand, entity outlines, post effects, screen effects, the debug crosshair and
     /// the HUD. Returns the world icon's readback, taken on the real frame.
@@ -16911,10 +17013,7 @@ impl Renderer {
         if menu_blur.is_some() {
             let format = self.output.frame.overlay_format;
             let device = &self.device;
-            let half = is_software(self.info.device_type)
-                || (self.info.device_type == wgpu::DeviceType::IntegratedGpu
-                    && !(self.info.backend == wgpu::Backend::Metal
-                        && self.info.name.starts_with("Apple")));
+            let half = blur_at_half_size(&self.info);
             let size = [self.config.width, self.config.height];
             let blur = self
                 .menu_blur
@@ -16924,23 +17023,22 @@ impl Renderer {
             }
         }
         let blur_at = menu_blur.map_or(0, |_| frame.hud.blur_at);
-        self.hud.draw_range(
-            encoder,
+        let surfaces = HudSurfaces {
+            hud: frame.hud,
             hud_target,
-            coverage.as_ref(),
-            self.depth.as_ref().expect(WINDOW_DEPTH),
-            frame.hud,
-            [self.config.width, self.config.height],
-            0..blur_at,
-            timing.as_mut(),
-        );
+            coverage: coverage.as_ref(),
+            view_target,
+            target_texture,
+            layered,
+        };
+        if let Some(blur) = &mut self.region_blur {
+            blur.begin_regions();
+        }
+        self.draw_hud_range(encoder, &surfaces, 0..blur_at, timing.as_mut());
         if let Some(radius) = menu_blur {
             let format = self.output.frame.overlay_format;
             let device = &self.device;
-            let half = is_software(self.info.device_type)
-                || (self.info.device_type == wgpu::DeviceType::IntegratedGpu
-                    && !(self.info.backend == wgpu::Backend::Metal
-                        && self.info.name.starts_with("Apple")));
+            let half = blur_at_half_size(&self.info);
             let blur = self
                 .menu_blur
                 .get_or_insert_with(|| crate::menu_blur::MenuBlur::new(device, format, half));
@@ -16981,21 +17079,33 @@ impl Renderer {
         {
             blur.release();
         }
-        self.hud.draw_range(
-            encoder,
-            hud_target,
-            coverage.as_ref(),
-            self.depth.as_ref().expect(WINDOW_DEPTH),
-            frame.hud,
-            [self.config.width, self.config.height],
-            blur_at..frame.hud.vertices.len() as u32,
-            timing.as_mut(),
-        );
+        if frame.hud.blur_regions(0..u32::MAX).next().is_none()
+            && let Some(blur) = &mut self.region_blur
+        {
+            blur.release();
+        }
+        let rest = blur_at..frame.hud.vertices.len() as u32;
+        self.draw_hud_range(encoder, &surfaces, rest, timing.as_mut());
         if overlay.real {
             self.own_timing = timing;
         }
         readback
     }
+}
+/// Whether the blur is slow enough on this adapter to run at half size (`menu_blur`).
+fn blur_at_half_size(info: &wgpu::AdapterInfo) -> bool {
+    is_software(info.device_type)
+        || (info.device_type == wgpu::DeviceType::IntegratedGpu
+            && !(info.backend == wgpu::Backend::Metal && info.name.starts_with("Apple")))
+}
+/// Where [`Renderer::draw_hud_range`] draws, and what its region blurs read.
+struct HudSurfaces<'a> {
+    hud: &'a crate::hud::HudBatch,
+    hud_target: &'a wgpu::TextureView,
+    coverage: Option<&'a wgpu::TextureView>,
+    view_target: &'a wgpu::TextureView,
+    target_texture: &'a wgpu::Texture,
+    layered: bool,
 }
 /// Window frames are drawn only once their depth is made (`remake_depth`).
 const WINDOW_DEPTH: &str = "the window's depth is made before its frames";
