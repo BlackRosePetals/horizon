@@ -89,6 +89,21 @@ fn run_in(
     rules: Rules,
     setup: impl FnOnce(&mut Projectile),
 ) -> Vec<Projectile> {
+    run_in_tree(cells, ticks, shared_fire, rules, setup, &[], &[], &[])
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect()
+}
+fn run_in_tree(
+    cells: &[([i32; 3], u32)],
+    ticks: usize,
+    shared_fire: bool,
+    rules: Rules,
+    setup: impl FnOnce(&mut Projectile),
+    targets: &[(Who, Aabb)],
+    owner_who: &[Who],
+    owner_boxes: &[Aabb],
+) -> Vec<(Projectile, Hit)> {
     let mut definitions = vec![("air", None), ("stone", None)];
     for level in 0..16 {
         definitions.push(("water", Some(("level", level.to_string()))));
@@ -201,17 +216,25 @@ fn run_in(
     let mut result = Vec::new();
     for _ in 0..ticks {
         p.arrow.as_mut().unwrap().events.clear();
-        if rules.server {
-            let targets = if rules.skip_unread && !reads_targets(&p) {
-                &[]
-            } else {
-                rules.targets
-            };
-            tick(&mut p, &scene, targets);
+        // run_in hands no targets of its own: the rules' targets are the tick's.
+        let targets = if rules.skip_unread && !reads_targets(&p) {
+            &[]
+        } else if targets.is_empty() {
+            rules.targets
         } else {
-            tick_client(&mut p, &scene);
-        }
-        result.push(p.clone());
+            targets
+        };
+        let hit = if rules.server {
+            // An empty tree (run_in) keeps the legacy owner-box tick.
+            if owner_who.is_empty() && owner_boxes.is_empty() {
+                tick(&mut p, &scene, targets).1
+            } else {
+                tick_tree(&mut p, &scene, targets, owner_who, owner_boxes).1
+            }
+        } else {
+            tick_client(&mut p, &scene).1
+        };
+        result.push((p.clone(), hit));
     }
     result
 }
@@ -694,6 +717,49 @@ fn an_arrow_bounces_back_off_the_world_border() {
     let p = &run_in(&[], 1, false, client, |_| {})[0];
     assert_eq!(p.position, Vec3::new(at_border, 18.7, 0.5));
     assert!(p.velocity.x > 0.0);
+}
+
+/// `Projectile.checkLeftOwner` sweeps the owner's whole root-vehicle tree:
+/// an arrow fired past its owner (box centred x=-3, clear of the swept box)
+/// towards a fellow passenger (box centred x=3, inside the sweep) has not
+/// left the tree on the first tick and does not hit the fellow passenger,
+/// though it has left the owner's own box; once the sweep clears the fellow
+/// passenger too, it has left.
+#[test]
+fn an_arrow_sweeping_a_fellow_passenger_has_not_left_the_tree() {
+    let body = |x: f64| Aabb::new(Vec3::new(x - 0.3, 17.0, 0.2), Vec3::new(x + 0.3, 18.8, 0.8));
+    let owner = Who::Mob(1);
+    let fellow = Who::Mob(2);
+    let targets = [(owner, body(-3.0)), (fellow, body(3.0))];
+    let tree_who = [owner, fellow];
+    let tree_boxes = [body(-3.0), body(3.0)];
+    let server = Rules {
+        server: true,
+        ..CLIENT
+    };
+    let steps = run_in_tree(
+        &[],
+        4,
+        false,
+        server,
+        |p| {
+            p.owner = Some(owner);
+            p.position = Vec3::new(0.5, 18.0, 0.5);
+            p.velocity = Vec3::new(3.0, 0.0, 0.0);
+        },
+        &targets,
+        &tree_who,
+        &tree_boxes,
+    );
+    assert!(
+        !steps[0].0.left_owner,
+        "the sweep reaches the fellow passenger"
+    );
+    assert_eq!(steps[0].1, Hit::None, "the fellow passenger is not hit yet");
+    assert!(
+        steps[3].0.left_owner,
+        "clear of the whole tree by tick four"
+    );
 }
 
 /// A stuck arrow's tick reads no box (`reads_targets` is false): handed none on those ticks, an arrow stuck in

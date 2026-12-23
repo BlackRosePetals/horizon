@@ -29,9 +29,11 @@ import static dev.horizonlab.parity.VanillaRegistryCollisionScanOracle.*;
  * candles). Pickup: the INTANGIBLE_PROJECTILE ammo the constructor sees, `setOwner`, and
  * `playerTouch` by a player (creative or not, with room in the inventory or not).
  * Entities: a box in the way that takes the arrow's damage or refuses it (`onHitEntity`'s
- * REVERSE deflection). Firing weapon: the bow or crossbow the arrow was shot from
- * (`getWeaponItem`), sticking in stone; the hit-block event names it. No rain; sounds,
- * particles, game events, the damage dealt and dropped pickups are recorded in order. */
+ * REVERSE deflection), and the owner's root-vehicle tree (`Projectile.canHitEntity` refuses
+ * every same-root entity until `checkLeftOwner` clears the whole tree; the hurt label names
+ * the member hit and the state records `leftOwner`). Firing weapon: the bow or crossbow the
+ * arrow was shot from (`getWeaponItem`), sticking in stone; the hit-block event names it. No
+ * rain; sounds, particles, game events, the damage dealt and dropped pickups are recorded in order. */
 public final class VanillaArrowOracle {
     static final class Border extends WorldBorder {
         @Override public boolean isInsideCloseToBorder(Entity e,AABB b){return false;}
@@ -58,13 +60,13 @@ public final class VanillaArrowOracle {
     /** The entity in the way (allocated without a constructor): a box at a position that
      * takes the arrow's damage or refuses it (a raised shield), recording what it was dealt. */
     static final class Target extends Entity {
-        boolean takes;List<String> events;
+        boolean takes;String label;List<String> events;
         Target(){super(null,null);}
         @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder entityData){}
         @Override protected void readAdditionalSaveData(net.minecraft.world.level.storage.ValueInput input){}
         @Override protected void addAdditionalSaveData(net.minecraft.world.level.storage.ValueOutput output){}
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,net.minecraft.world.damagesource.DamageSource source,float damage){
-            events.add(String.format("hurt %08x",Float.floatToIntBits(damage)));return takes;
+            events.add(String.format("hurt %s %08x",label,Float.floatToIntBits(damage)));return takes;
         }
         @Override public boolean isPickable(){return true;}
         // Untagged: neither DEFLECTS_PROJECTILES nor REDIRECTABLE_PROJECTILE.
@@ -83,9 +85,11 @@ public final class VanillaArrowOracle {
         @Override public BlockState getBlockState(BlockPos p){var c=chunks.get(key(p.getX()>>4,p.getZ()>>4));return c==null?Blocks.AIR.defaultBlockState():c.getBlockState(p);}
         @Override public FluidState getFluidState(BlockPos p){return getBlockState(p).getFluidState();}
         @Override public List<VoxelShape> getEntityCollisions(Entity e,AABB b){return List.of();}
-        Target target;
+        List<Target> targets=new ArrayList<>();
         @Override public List<Entity> getEntities(Entity e,AABB b,java.util.function.Predicate<? super Entity> p){
-            return target!=null&&target.getBoundingBox().intersects(b)&&p.test(target)?List.of(target):List.of();
+            List<Entity> found=new ArrayList<>();
+            for(var t:targets)if(t.getBoundingBox().intersects(b)&&p.test(t))found.add(t);
+            return found;
         }
         @Override public WorldBorder getWorldBorder(){return border;}
         @Override public net.minecraft.util.RandomSource getRandom(){return rng;}
@@ -151,6 +155,11 @@ public final class VanillaArrowOracle {
         return player;
     }
     static Field field(Class<?> c,String n)throws Exception{var f=c.getDeclaredField(n);f.setAccessible(true);return f;}
+    /** `Entity.vehicle` / `Entity.passengers` by name, falling back to the declared field of the type. */
+    static Field entityField(String n,Class<?> type)throws Exception{
+        try{return field(Entity.class,n);}
+        catch(NoSuchFieldException e){for(var f:Entity.class.getDeclaredFields())if(type.isAssignableFrom(f.getType())){f.setAccessible(true);return f;}throw e;}
+    }
     static long seed(JsonElement v){return Long.parseLong(v.getAsString());}
     public static void main(String[] args)throws Exception{
         net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();Path dir=Path.of(args[1]);
@@ -169,7 +178,7 @@ public final class VanillaArrowOracle {
         var description=JsonParser.parseString(Files.readString(dir.resolve("scene.json"))).getAsJsonObject();
         var trace=new Trace();trace.out=new PrintWriter(OutputStream.nullOutputStream());trace.fail=-1;
         var level=(Level)allocate.invoke(unsafe,Level.class);level.chunks=VanillaSceneCollisionOracle.scene(description,trace);level.border=new Border();
-        level.rng=net.minecraft.util.RandomSource.create(0);level.events=new ArrayList<>();
+        level.rng=net.minecraft.util.RandomSource.create(0);level.events=new ArrayList<>();level.targets=new ArrayList<>();
         field(net.minecraft.world.level.Level.class,"random").set(level,level.rng);
         level.rules=new net.minecraft.world.level.gamerules.GameRules(net.minecraft.world.flag.FeatureFlagSet.of());
         level.sources=(Sources)allocate.invoke(unsafe,Sources.class);
@@ -179,6 +188,11 @@ public final class VanillaArrowOracle {
         field(net.minecraft.server.MinecraftServer.class,"debugSubscribers").set(server,new net.minecraft.util.debug.ServerDebugSubscribers(server));
         var random=field(Entity.class,"random");var inGroundTime=field(AbstractArrow.class,"inGroundTime");var life=field(AbstractArrow.class,"life");var lastState=field(AbstractArrow.class,"lastState");
         var first=field(Entity.class,"firstTick");
+        var vehicleField=entityField("vehicle",Entity.class);var passengersField=entityField("passengers",java.util.List.class);
+        Field leftOwnerField;
+        try{leftOwnerField=field(net.minecraft.world.entity.projectile.Projectile.class,"leftOwner");}
+        catch(NoSuchFieldException e){leftOwnerField=null;for(var lf:net.minecraft.world.entity.projectile.Projectile.class.getDeclaredFields())if(lf.getType()==boolean.class&&lf.getName().toLowerCase().contains("left")){lf.setAccessible(true);leftOwnerField=lf;}}
+        if(leftOwnerField==null)throw new AssertionError("no leftOwner field");
         var inGround=AbstractArrow.class.getDeclaredMethod("isInGround");inGround.setAccessible(true);
         try(var out=new PrintWriter(Files.newBufferedWriter(dir.resolve(args[0]+".txt")));var lines=Files.lines(dir.resolve("inputs.txt"))){
             for(var line:(Iterable<String>)lines::iterator){
@@ -202,7 +216,7 @@ public final class VanillaArrowOracle {
                     }
                     a.weapon=stack;
                 }
-                String touched="-";level.target=null;
+                String touched="-";level.targets.clear();
                 for(var value:row.getAsJsonArray("ops")){
                     var op=value.getAsJsonObject();
                     switch(op.get("mode").getAsString()){
@@ -242,11 +256,41 @@ public final class VanillaArrowOracle {
                         }
                         // A player-sized box standing at the position.
                         case "target"->{
-                            var t=(Target)allocate.invoke(unsafe,Target.class);t.takes=op.get("takes").getAsBoolean();t.events=level.events;
+                            var t=(Target)allocate.invoke(unsafe,Target.class);t.takes=op.get("takes").getAsBoolean();t.label="2";t.events=level.events;
                             var at=VanillaSceneCollisionOracle.vector(op.get("position"));
                             field(Entity.class,"level").set(t,level);field(Entity.class,"position").set(t,at);
                             field(Entity.class,"bb").set(t,EntityDimensions.scalable(0.6F,1.8F).makeBoundingBox(at));
-                            level.target=t;
+                            passengersField.set(t,com.google.common.collect.ImmutableList.of());
+                            level.targets.add(t);
+                        }
+                        // The owner's root-vehicle tree: every member carries its
+                        // fixture id as its hurt label, `mount` links vehicle and
+                        // passengers the way startRiding would, and the arrow's
+                        // owner stays set for the flight (Projectile.canHitEntity
+                        // and checkLeftOwner read it).
+                        case "tree"->{
+                            Map<String,Target> byId=new java.util.HashMap<>();
+                            for(var member:op.getAsJsonArray("members")){
+                                var m=member.getAsJsonObject();
+                                var t=(Target)allocate.invoke(unsafe,Target.class);
+                                t.label=m.get("id").getAsString();t.takes=m.get("takes").getAsBoolean();t.events=level.events;
+                                var at=VanillaSceneCollisionOracle.vector(m.get("position"));
+                                field(Entity.class,"level").set(t,level);field(Entity.class,"position").set(t,at);
+                                field(Entity.class,"bb").set(t,EntityDimensions.scalable(0.6F,1.8F).makeBoundingBox(at));
+                                byId.put(t.label,t);level.targets.add(t);
+                            }
+                            // `passengers` is an ImmutableList in 26.3 (startRiding
+                            // replaces it): collect each vehicle's riders, then set.
+                            Map<String,List<Target>> riders=new java.util.HashMap<>();
+                            for(var member:op.getAsJsonArray("members")){
+                                var m=member.getAsJsonObject();
+                                if(m.get("mount").isJsonNull())continue;
+                                var rider=byId.get(m.get("id").getAsString());var vehicle=byId.get(m.get("mount").getAsString());
+                                vehicleField.set(rider,vehicle);
+                                riders.computeIfAbsent(vehicle.label,k->new ArrayList<>()).add(rider);
+                            }
+                            for(var entry:byId.entrySet())passengersField.set(entry.getValue(),com.google.common.collect.ImmutableList.copyOf(riders.getOrDefault(entry.getKey(),List.of())));
+                            a.setOwner(byId.get(op.get("owner").getAsString()));
                         }
                         // ArrowItem.asProjectile (dispensers) sets pickup directly.
                         case "pickup"->a.pickup=AbstractArrow.Pickup.byOrdinal(op.get("value").getAsInt());
@@ -259,9 +303,9 @@ public final class VanillaArrowOracle {
                         default->throw new AssertionError(op);
                     }
                     var state=(BlockState)lastState.get(a);
-                    out.printf("arrow %s %s %08x %08x %s %d %d %d %s %d %s %s %s %016x %016x %s %s %016x %s%n",bits(a.position()),bits(a.getDeltaMovement()),Float.floatToIntBits(a.getXRot()),Float.floatToIntBits(a.getYRot()),
+                    out.printf("arrow %s %s %08x %08x %s %d %d %d %s %d %s %s %s %016x %016x %s %s %s %016x %s%n",bits(a.position()),bits(a.getDeltaMovement()),Float.floatToIntBits(a.getXRot()),Float.floatToIntBits(a.getYRot()),
                         inGround.invoke(a),inGroundTime.getInt(a),life.getInt(a),a.shakeTime,state==null?"none":Block.getId(state),a.getRemainingFireTicks(),a.isInWater(),a.isUnderWater(),first.getBoolean(a),
-                        Double.doubleToLongBits(a.getFluidHeight(net.minecraft.tags.FluidTags.WATER)),Double.doubleToLongBits(a.getFluidHeight(net.minecraft.tags.FluidTags.LAVA)),a.isRemoved(),a.isCritArrow(),Double.doubleToLongBits(a.fallDistance),bits(new Vec3(a.xo,a.yo,a.zo)));
+                        Double.doubleToLongBits(a.getFluidHeight(net.minecraft.tags.FluidTags.WATER)),Double.doubleToLongBits(a.getFluidHeight(net.minecraft.tags.FluidTags.LAVA)),a.isRemoved(),a.isCritArrow(),leftOwnerField.getBoolean(a),Double.doubleToLongBits(a.fallDistance),bits(new Vec3(a.xo,a.yo,a.zo)));
                     out.println("events "+String.join(" | ",level.events));level.events.clear();
                     out.printf("pickup %d %s %s%n",a.pickup.ordinal(),a.getPickupItemStackOrigin().has(net.minecraft.core.component.DataComponents.INTANGIBLE_PROJECTILE),touched);touched="-";
                 }

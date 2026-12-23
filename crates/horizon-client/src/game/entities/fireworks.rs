@@ -407,21 +407,15 @@ impl Game<'_> {
                 self.projectile_shoot_event(r.owner, r.guest, at);
                 r.has_been_shot = true;
             }
-            // Projectile.tick: whether it has left its owner, before it moves.
-            let owner = self.rocket_owner(&r);
+            // Projectile.tick: whether it has left its owner's root-vehicle
+            // tree, before it moves (`checkLeftOwner`); until then none of
+            // the tree can be hit (`Projectile.canHitEntity`).
+            let mut ridden = Vec::new();
             if !r.left_owner {
-                let h = 0.125;
-                let reach = Aabb::new(
-                    Vec3::new(r.position.x - h, r.position.y, r.position.z - h),
-                    Vec3::new(r.position.x + h, r.position.y + 2.0 * h, r.position.z + h),
-                )
-                .expand_towards(r.velocity)
-                .inflate(Vec3::new(1.0, 1.0, 1.0));
-                r.left_owner = owner.is_none_or(|o| {
-                    !targets
-                        .iter()
-                        .any(|(who, b)| *who == o && b.intersects(reach))
-                });
+                let owner = self.rocket_owner(&r);
+                let (who, boxes) = self.thrown_ridden(owner, &targets);
+                r.left_owner = super::potions::thrown_left_owner(&boxes, r.position, r.velocity);
+                ridden = who;
             }
             // Entity.baseTick (updateFluidInteraction): water resets the fall,
             // entering it after the first tick splashes, currents push it; lava
@@ -454,7 +448,7 @@ impl Game<'_> {
             } else if r.fire_ticks > 0 {
                 r.fire_ticks -= 1;
             }
-            let skip = owner.filter(|_| !r.left_owner);
+            let skip: &[Who] = if r.left_owner { &[] } else { &ridden };
             let mut hit = ProjectileHit::None;
             if r.attached
                 && let Some(conn) = r.guest
@@ -757,7 +751,7 @@ impl Game<'_> {
         targets: &[(Who, Aabb)],
         r: &Rocket,
         motion: Vec3,
-        skip: Option<Who>,
+        skip: &[Who],
     ) -> ProjectileHit {
         let from = r.position;
         let mut to = from.add_vector(motion);
@@ -774,7 +768,7 @@ impl Game<'_> {
         let margin = (f64::from(r.life - 1) / 20.0).clamp(0.0, 0.3);
         targets
             .iter()
-            .filter(|(who, _)| Some(*who) != skip)
+            .filter(|(who, _)| !skip.contains(who))
             .filter_map(|(who, b)| {
                 let at = b
                     .inflate(Vec3::new(margin, margin, margin))

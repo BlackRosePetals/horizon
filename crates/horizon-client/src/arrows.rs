@@ -768,14 +768,33 @@ pub fn reads_targets(p: &Projectile) -> bool {
 }
 /// One arrow tick: whether to keep it and what it hit. An arrow that hit an
 /// entity stops there and is not kept: the game hands it to
-/// `finish_entity_hit` once it has hurt the entity.
+/// `finish_entity_hit` once it has hurt the entity. With no tree handed in
+/// (`tick`), the owner's own box alone keeps it from having left them.
 pub fn tick(p: &mut Projectile, scene: &ArrowScene, targets: &[(Who, Aabb)]) -> (bool, Hit) {
     horizon_threads::work::set_chunk(
         horizon_core::jmath::floor_i32(p.position.x) >> 4,
         horizon_core::jmath::floor_i32(p.position.z) >> 4,
     );
     horizon_threads::work::set_entity(horizon_threads::work::entity_id(p.entity_type()));
-    tick_with(p, scene, targets, true, false)
+    let (who, boxes) = legacy_owner_tree(p, targets);
+    tick_with(p, scene, targets, &who, &boxes, true, false)
+}
+/// `tick` with the owner's root-vehicle tree (`Projectile.checkLeftOwner`
+/// sweeps every box in it; `canHitEntity` refuses all of it until the arrow
+/// has left): `owner_who` skipped, `owner_boxes` swept.
+pub fn tick_tree(
+    p: &mut Projectile,
+    scene: &ArrowScene,
+    targets: &[(Who, Aabb)],
+    owner_who: &[Who],
+    owner_boxes: &[Aabb],
+) -> (bool, Hit) {
+    horizon_threads::work::set_chunk(
+        horizon_core::jmath::floor_i32(p.position.x) >> 4,
+        horizon_core::jmath::floor_i32(p.position.z) >> 4,
+    );
+    horizon_threads::work::set_entity(horizon_threads::work::entity_id(p.entity_type()));
+    tick_with(p, scene, targets, owner_who, owner_boxes, true, false)
 }
 /// One arrow tick whose hit is canceled (`ProjectileImpactEvent`): the arrow
 /// flies through its full movement: not stuck, nothing hurt, no hit.
@@ -784,12 +803,44 @@ pub fn tick_through(
     scene: &ArrowScene,
     targets: &[(Who, Aabb)],
 ) -> (bool, Hit) {
-    tick_with(p, scene, targets, false, false)
+    let (who, boxes) = legacy_owner_tree(p, targets);
+    tick_with(p, scene, targets, &who, &boxes, false, false)
+}
+/// `tick_through` with the owner's root-vehicle tree.
+pub fn tick_through_tree(
+    p: &mut Projectile,
+    scene: &ArrowScene,
+    targets: &[(Who, Aabb)],
+    owner_who: &[Who],
+    owner_boxes: &[Aabb],
+) -> (bool, Hit) {
+    tick_with(p, scene, targets, owner_who, owner_boxes, false, false)
+}
+/// The tree a caller with no vehicle graph can hand in: the collision owner
+/// (the owner, or the vehicle it rode when shot) and its box among the
+/// targets.
+fn legacy_owner_tree(p: &Projectile, targets: &[(Who, Aabb)]) -> (Vec<Who>, Vec<Aabb>) {
+    let mut who = Vec::new();
+    if let Some(owner) = p.owner {
+        who.push(owner);
+    }
+    let collision = p.collision_owner();
+    if let Some(owner) = collision
+        && !who.contains(&owner)
+    {
+        who.push(owner);
+    }
+    let boxes = targets
+        .iter()
+        .filter(|(w, _)| Some(*w) == collision)
+        .map(|(_, b)| *b)
+        .collect();
+    (who, boxes)
 }
 /// Simulate a remote arrow without server-only despawn or block reactions.
 /// Entity hits remain authoritative on the server.
 pub fn tick_client(p: &mut Projectile, scene: &ArrowScene) -> (bool, Hit) {
-    let out = tick_with(p, scene, &[], true, true);
+    let out = tick_with(p, scene, &[], &[], &[], true, true);
     // `Entity.playSound` passes no player to `Level.playSound`, and
     // `ClientLevel.playSeededSound` plays only for its own player: the server's
     // sound packets carry the hit and splash. The sounds' draws still happened.
@@ -802,6 +853,8 @@ fn tick_with(
     p: &mut Projectile,
     scene: &ArrowScene,
     targets: &[(Who, Aabb)],
+    owner_who: &[Who],
+    owner_boxes: &[Aabb],
     impact: bool,
     client: bool,
 ) -> (bool, Hit) {
@@ -818,6 +871,8 @@ fn tick_with(
         st: &mut st,
         scene,
         client,
+        owner_who,
+        owner_boxes,
     }
     .tick(targets, impact);
     p.stuck = st.in_ground;
@@ -873,6 +928,8 @@ pub fn finish_entity_hit(p: &mut Projectile, scene: &ArrowScene, outcome: Entity
         st: &mut st,
         scene,
         client: false,
+        owner_who: &[],
+        owner_boxes: &[],
     };
     match outcome {
         EntityHit::Hurt | EntityHit::Refused if trident => ticker.trident_bounce(),
@@ -904,6 +961,10 @@ struct Ticker<'p, 's, 'a, 'r> {
     st: &'s mut ArrowState,
     scene: &'s ArrowScene<'a, 'r>,
     client: bool,
+    /// The owner's root-vehicle tree: refused as a hit until `left_owner`,
+    /// and its boxes swept for `checkLeftOwner`.
+    owner_who: &'s [Who],
+    owner_boxes: &'s [Aabb],
 }
 impl Ticker<'_, '_, '_, '_> {
     fn position(&self) -> Vec3 {
@@ -1030,7 +1091,7 @@ impl Ticker<'_, '_, '_, '_> {
         let x_rot = atan2_degrees(movement.y, movement.horizontal_distance());
         self.p.pitch = lerp_rotation(self.p.pitch, x_rot);
         self.p.yaw = lerp_rotation(self.p.yaw, y_rot);
-        self.check_left_owner(targets);
+        self.check_left_owner();
         let mut hit = Hit::None;
         let end = Vec3::new(
             original.x + movement.x,
@@ -1097,20 +1158,18 @@ impl Ticker<'_, '_, '_, '_> {
         let v = self.p.velocity;
         self.p.velocity = Vec3::new(v.x + 0.0, v.y + y, v.z + 0.0);
     }
-    /// `Projectile.checkLeftOwner`: out of the owner's box once the arrow's
-    /// box, swept by its motion and grown by 1, no longer touches it.
-    fn check_left_owner(&mut self, targets: &[(Who, Aabb)]) {
+    /// `Projectile.checkLeftOwner`
+    /// (`isOutsideOwnerCollisionRange`): out of the owner's root-vehicle
+    /// tree once the arrow's box, swept by its motion and grown by 1, touches
+    /// none of its boxes; true at once with no owner (an empty tree).
+    fn check_left_owner(&mut self) {
         if self.p.left_owner {
             return;
         }
-        let owner = targets
-            .iter()
-            .find(|(who, _)| Some(*who) == self.p.collision_owner())
-            .map(|(_, b)| *b);
         let swept = bounds(self.p.position)
             .expand_towards(self.p.velocity)
             .inflate(Vec3::new(1.0, 1.0, 1.0));
-        self.p.left_owner = owner.is_none_or(|b| !swept.intersects(b));
+        self.p.left_owner = !self.owner_boxes.iter().any(|b| swept.intersects(*b));
     }
     /// `AbstractArrow.shouldFall`.
     fn should_fall(&self) -> bool {
@@ -1157,6 +1216,7 @@ impl Ticker<'_, '_, '_, '_> {
         let scene = self.scene;
         for (who, b) in targets {
             if !b.intersects(area)
+                || (!self.p.left_owner && self.owner_who.contains(who))
                 || !self.p.can_hit_entity(*who, |owner, target| {
                     scene.can_harm_player.can_harm_player(owner, target)
                 })

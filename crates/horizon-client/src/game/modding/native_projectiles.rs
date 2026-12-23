@@ -461,7 +461,12 @@ impl Game<'_> {
         let rain = self.arrow_rain();
         let scene = self.arrow_scene(&rain);
         let (keep, _) = if p.arrow.is_some() {
-            horizon_client::arrows::tick_through(&mut p, &scene, &targets)
+            if p.left_owner {
+                horizon_client::arrows::tick_through_tree(&mut p, &scene, &targets, &[], &[])
+            } else {
+                let (who, boxes) = self.thrown_ridden(p.collision_owner(), &targets);
+                horizon_client::arrows::tick_through_tree(&mut p, &scene, &targets, &who, &boxes)
+            }
         } else {
             let w = self.mob_world_base(&[]);
             p.tick_through(&ProjWorld {

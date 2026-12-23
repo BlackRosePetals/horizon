@@ -107,8 +107,17 @@ pub fn main() -> Result<()> {
             }
             arrow.arrow.as_mut().unwrap().fired_from_weapon = Some(weapon);
         }
-        // The entity in the way: its box and whether it takes the damage.
-        let mut target: Option<(Aabb, bool)> = None;
+        // The entities in the way: their boxes, whether they take the damage,
+        // and (for the owner-tree cases) who rides whom. The legacy `target`
+        // op is the single member 2 with no mount and no owner.
+        struct Member {
+            id: u32,
+            bounds: Aabb,
+            takes: bool,
+            mount: Option<u32>,
+        }
+        let mut members: Vec<Member> = Vec::new();
+        let mut tree_owner: Option<u32> = None;
         for op in f["ops"].as_array().unwrap() {
             let mut events = Vec::new();
             let mut touched = "-".to_string();
@@ -134,13 +143,47 @@ pub fn main() -> Result<()> {
                             can_harm_player: &(),
                             border: None,
                         };
-                        let targets: Vec<_> = target.iter().map(|t| (Who::Mob(2), t.0)).collect();
-                        let (_, hit) = arrows::tick(&mut arrow, &view, &targets);
-                        if let (Hit::Entity { .. }, Some((_, takes))) = (hit, target) {
+                        let targets: Vec<_> =
+                            members.iter().map(|m| (Who::Mob(m.id), m.bounds)).collect();
+                        // With a tree, hand the ticker the owner's same-root
+                        // members (`Entity.getRootVehicle` over the fixture's
+                        // mount links, cycle-safe) the way the game's
+                        // `thrown_ridden` does; without one, `tick` keeps the
+                        // legacy owner-box walk.
+                        let hit = if let Some(owner_id) = tree_owner {
+                            let root = |mut id: u32| {
+                                let mut seen = Vec::new();
+                                loop {
+                                    if seen.contains(&id) {
+                                        break id;
+                                    }
+                                    seen.push(id);
+                                    match members.iter().find(|m| m.id == id).and_then(|m| m.mount)
+                                    {
+                                        Some(mount) => id = mount,
+                                        None => break id,
+                                    }
+                                }
+                            };
+                            let owner_root = root(owner_id);
+                            let tree: Vec<&Member> = members
+                                .iter()
+                                .filter(|m| root(m.id) == owner_root)
+                                .collect();
+                            let owner_who: Vec<Who> = tree.iter().map(|m| Who::Mob(m.id)).collect();
+                            let owner_boxes: Vec<Aabb> = tree.iter().map(|m| m.bounds).collect();
+                            arrows::tick_tree(&mut arrow, &view, &targets, &owner_who, &owner_boxes)
+                                .1
+                        } else {
+                            arrows::tick(&mut arrow, &view, &targets).1
+                        };
+                        if let Hit::Entity { who, .. } = hit
+                            && let Some(m) = members.iter().find(|m| Who::Mob(m.id) == who)
+                        {
                             let damage = arrow.arrow_damage();
                             let events = arrow.arrow.as_ref().unwrap().events.len();
-                            hurt = Some((events, damage));
-                            let outcome = if takes {
+                            hurt = Some((events, damage, m.id));
+                            let outcome = if m.takes {
                                 EntityHit::Hurt
                             } else {
                                 EntityHit::Refused
@@ -153,10 +196,10 @@ pub fn main() -> Result<()> {
                     let raised = std::mem::take(&mut a.events);
                     let count = raised.len();
                     for (i, event) in raised.into_iter().map(Some).chain([None]).enumerate() {
-                        if let Some((at, damage)) = hurt
+                        if let Some((at, damage, id)) = hurt
                             && at == i
                         {
-                            events.push(format!("hurt {:08x}", damage.to_bits()));
+                            events.push(format!("hurt {id} {:08x}", damage.to_bits()));
                         }
                         let Some(event) = event else {
                             debug_assert_eq!(i, count);
@@ -274,7 +317,40 @@ pub fn main() -> Result<()> {
                         Vec3::new(at.x - w, at.y, at.z - w),
                         Vec3::new(at.x + w, at.y + h, at.z + w),
                     );
-                    target = Some((b, op["takes"].as_bool().unwrap()));
+                    members.push(Member {
+                        id: 2,
+                        bounds: b,
+                        takes: op["takes"].as_bool().unwrap(),
+                        mount: None,
+                    });
+                }
+                // The owner's root-vehicle tree: members with their mount
+                // links, and the arrow's owner kept for the flight.
+                "tree" => {
+                    members.clear();
+                    for mem in op["members"].as_array().unwrap() {
+                        let at = vector(&mem["position"]);
+                        let w = f64::from(0.6f32) / 2.0;
+                        let h = f64::from(1.8f32);
+                        let b = Aabb::new(
+                            Vec3::new(at.x - w, at.y, at.z - w),
+                            Vec3::new(at.x + w, at.y + h, at.z + w),
+                        );
+                        members.push(Member {
+                            id: mem["id"].as_u64().unwrap() as u32,
+                            bounds: b,
+                            takes: mem["takes"].as_bool().unwrap(),
+                            mount: mem["mount"].as_u64().map(|n| n as u32),
+                        });
+                    }
+                    let owner_id = op["owner"].as_u64().unwrap() as u32;
+                    tree_owner = Some(owner_id);
+                    arrow.owner = Some(Who::Mob(owner_id));
+                    arrow
+                        .arrow
+                        .as_mut()
+                        .unwrap()
+                        .set_owner(Some(Who::Mob(owner_id)));
                 }
                 "block" => {
                     let p = &op["position"];
@@ -344,7 +420,7 @@ pub fn main() -> Result<()> {
             let a = arrow.arrow.as_ref().unwrap();
             writeln!(
                 out,
-                "arrow {} {} {:08x} {:08x} {} {} {} {} {} {} {} {} {} {:016x} {:016x} {} {} {:016x} {}",
+                "arrow {} {} {:08x} {:08x} {} {} {} {} {} {} {} {} {} {:016x} {:016x} {} {} {} {:016x} {}",
                 bits(arrow.position),
                 bits(arrow.velocity),
                 arrow.pitch.to_bits(),
@@ -362,6 +438,7 @@ pub fn main() -> Result<()> {
                 a.fluids.fluid_height(&Tags, LAVA).to_bits(),
                 a.removed,
                 arrow.critical(),
+                arrow.left_owner,
                 a.fall_distance.to_bits(),
                 bits(arrow.previous)
             )?;

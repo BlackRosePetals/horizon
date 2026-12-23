@@ -481,6 +481,12 @@ impl Game<'_> {
             g.player_hit(victim, "minecraft:trident", Some(direct), damage)
         });
     }
+    /// `ServerPlayer.canHarmPlayer` of the guest `conn` with itself.
+    fn may_harm_self(&self, conn: u32) -> bool {
+        let guest = self.lan.as_ref().and_then(|host| host.hub.guest(conn));
+        let team = guest.and_then(|g| self.score.board.players_team(&g.name));
+        self.player_may_harm(team, team)
+    }
     /// The connection of the guest whose entity id is `id`.
     fn trident_guest_conn(&self, id: u32) -> Option<u32> {
         self.lan
@@ -842,8 +848,12 @@ impl Game<'_> {
             let stuck_tick = t.in_ground && !t.no_physics;
             // AbstractArrow.tick checks this before moving, and only its
             // flight branch reaches Projectile.tick (a stuck arrow does not).
+            // `AbstractArrow.canHitEntity`: the owner's whole vehicle tree
+            // is refused until the trident has left it, as the arrows are.
+            let mut owner_tree: Vec<Who> = Vec::new();
             if !stuck_tick && !t.left_owner {
-                let (_, _, owner_boxes) = self.thrown_ridden(owner_who, &targets);
+                let (tree, owner_boxes) = self.thrown_ridden(owner_who, &targets);
+                owner_tree = tree;
                 let swept = Aabb::new(
                     t.position.add_vector(Vec3::new(-HALF, 0.0, -HALF)),
                     t.position.add_vector(Vec3::new(HALF, 0.5, HALF)),
@@ -915,6 +925,9 @@ impl Game<'_> {
                 let grow = Vec3::new(margin, margin, margin);
                 if !t.dealt_damage {
                     for m in self.mobs.iter().filter(|m| m.alive()) {
+                        if !t.left_owner && owner_tree.contains(&Who::Mob(m.id)) {
+                            continue;
+                        }
                         if let Some(d) =
                             segment_box(from, clipped, m.bounds().inflate(grow))
                             && hit_mob.is_none_or(|(_, best)| d < best)
@@ -923,14 +936,15 @@ impl Game<'_> {
                         }
                     }
                 }
-                // The other players of a served world are targets too (their own
-                // trident passes its thrower).
+                // The players of a served world are targets too, the thrower
+                // once the trident has left them and if they can harm
+                // themselves (`canHarmPlayer`).
                 if !t.dealt_damage {
                     for (who, b) in self.lan_projectile_targets() {
                         if let Who::Mob(id) = who
-                            && self
-                                .trident_guest_conn(id)
-                                .is_some_and(|c| Some(c) != t.guest)
+                            && let Some(conn) = self.trident_guest_conn(id)
+                            && (Some(conn) != t.guest || self.may_harm_self(conn))
+                            && (t.left_owner || !owner_tree.contains(&who))
                             && let Some(d) = segment_box(from, clipped, b.inflate(grow))
                             && hit_mob.is_none_or(|(_, best)| d < best)
                         {
@@ -953,6 +967,7 @@ impl Game<'_> {
                         )
                     {
                         if let Who::Mob(id) = who
+                            && (t.left_owner || !owner_tree.contains(&who))
                             && let Some(d) = segment_box(from, clipped, b.inflate(grow))
                             && hit_mob.is_none_or(|(_, best)| d < best)
                         {
@@ -2322,6 +2337,42 @@ mod tests {
                 12.0,
                 "a Piercing trident passes the shield"
             );
+        });
+    }
+
+    /// `Projectile.canHitEntity`: a trident falling back on the guest who threw
+    /// it hits them once it has left them, and never before.
+    #[test]
+    #[ignore = "daily"]
+    fn a_guests_trident_hits_its_thrower_only_after_leaving_them() {
+        use horizon_core::geometry::Vec3;
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+            );
+            game.tickets.update(None);
+            // The other guest stands away from the flight.
+            let hub = &mut game.lan.as_mut().unwrap().hub;
+            hub.update_guest(13, |g| g.position = [12.0, 64.0, 12.0])
+                .unwrap();
+            hub.update_guest(12, |g| {
+                g.loaded = true;
+                g.load_timeout = 0;
+            })
+            .unwrap();
+            for (left_owner, health) in [(false, 20.0), (true, 12.0)] {
+                let mut t = super::ThrownTrident::remote(90, Vec3::new(3.0, 66.5, 5.0), 0.0, 0.0);
+                t.velocity = Vec3::new(0.0, -1.0, 0.0);
+                t.owner_uuid = Some(horizon_client::lan::playerdata::uuid_ints(12));
+                t.guest = Some(12);
+                t.left_owner = left_owner;
+                game.tridents.clear();
+                game.tridents.push(t);
+                game.tick_tridents();
+                let thrower = game.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                assert_eq!(thrower.health, health, "left: {left_owner}");
+            }
         });
     }
 

@@ -69,6 +69,54 @@ fn rocket_hits_report_geometry_and_cancellation_skips_the_explosion() {
     }
 }
 
+/// `Projectile.canHitEntity` / `checkLeftOwner` over the owner's root-vehicle
+/// tree: a rocket fired by a rider (owner pig 72 riding vehicle pig 70, with
+/// fellow passenger pig 73 on the same vehicle) meets none of the tree until
+/// its swept box has cleared every box in it, then hits the owner first.
+#[test]
+#[ignore = "daily"]
+fn a_rider_rocket_misses_the_whole_vehicle_tree_until_it_leaves_it() {
+    with_probe(Action::Allow, true, |game, observed| {
+        let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+        let pig = |id, x, mount| {
+            let mut m = Mob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
+            m.extra.mount = mount;
+            m
+        };
+        game.mobs.push(pig(70, 4.0, None));
+        game.mobs.push(pig(72, 2.0, Some(70)));
+        game.mobs.push(pig(73, 3.0, Some(70)));
+        let mut r = Rocket::remote(71, Vec3::new(0.5, 64.5, 0.5), Vec3::new(5.0, 0.0, 0.0));
+        r.angled = true;
+        r.owner = Some(Who::Mob(72));
+        r.lifetime = 100;
+        r.explosions.push(FireworkExplosion::default());
+        game.rockets.push(r);
+        // Through the owner (its box starts at x=1.55), the fellow
+        // passenger (2.55) and the vehicle (3.55) in one pass: no hit,
+        // and still inside the tree.
+        game.tick_rockets();
+        assert!(observed.hits.lock().unwrap().is_empty());
+        assert_eq!(game.rockets.len(), 1);
+        assert!(!game.rockets[0].left_owner);
+        assert!(game.mobs.iter().all(|m| m.health == 10.0));
+        // Clear of every box in the tree: left, though nothing was met.
+        game.rockets[0].position = Vec3::new(8.0, 64.5, 0.5);
+        game.rockets[0].velocity = Vec3::new(2.0, 0.0, 0.0);
+        game.tick_rockets();
+        assert!(game.rockets[0].left_owner);
+        // Back on the same line, the tree can be hit now: the owner first.
+        game.rockets[0].position = Vec3::new(0.5, 64.5, 0.5);
+        game.rockets[0].velocity = Vec3::new(2.0, 0.0, 0.0);
+        game.tick_rockets();
+        let hits = observed.hits.lock().unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].entity, Some(72));
+        assert!(game.rockets.is_empty());
+        assert!(game.mobs[1].health < 10.0);
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn rockets_skip_misses_deflections_and_a_closed_gate_but_keep_lifetime_expiry() {

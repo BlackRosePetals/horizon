@@ -841,8 +841,8 @@ impl Projectile {
     /// Projectile.checkLeftOwner: the owner is left once this projectile's box at the given
     /// position, widened along its motion and inflated by one block, meets no box of its owner
     /// (here the target box of the owner or of its vehicle). Vanilla runs it in Projectile.tick
-    /// after the move, so it governs the next tick's search; the shulker bullet's runs before its
-    /// search, and the call below keeps Horizon's later tick for it.
+    /// after the move, so it governs the next tick's search; a shulker bullet's and a llama's spit's
+    /// runs before theirs.
     fn refresh_left_owner(&mut self, w: &impl ProjectileWorld, at: Vec3) {
         if self.left_owner {
             return;
@@ -1823,6 +1823,9 @@ impl Projectile {
     /// `ShulkerBullet.tick`.
     fn tick_bullet(&mut self, w: &impl ProjectileWorld, impact: bool) -> (bool, Hit) {
         let target = self.target_box(w);
+        // `ShulkerBullet.tick` runs `Projectile.tick` first: before it steers,
+        // and the hit search below already uses the answer.
+        self.refresh_left_owner(w, self.position);
         let ProjectileKind::ShulkerBullet { delta, .. } = &mut self.kind else {
             return (false, Hit::None);
         };
@@ -1858,7 +1861,6 @@ impl Projectile {
                 }
             }
         }
-        self.refresh_left_owner(w, from);
         if impact && let Some((who, at, _)) = best {
             self.position = at;
             return (false, Hit::Entity { who, at });
@@ -2267,6 +2269,11 @@ impl Projectile {
         if self.turns_with_update_rotation() {
             self.turn_towards_movement();
         }
+        // `LlamaSpit.tick` runs `Projectile.tick` before its hit search, which
+        // already uses the answer.
+        if self.kind == ProjectileKind::LlamaSpit {
+            self.refresh_left_owner(w, self.position);
+        }
         let from = self.position;
         let to = Vec3::new(
             from.x + self.velocity.x,
@@ -2290,19 +2297,22 @@ impl Projectile {
                 }
             }
         }
-        // Projectile.tick's checkLeftOwner runs after the move, at the position it ends at (the
-        // hit's location on a hit): the owner is left for the next tick's search once the widened
-        // box there meets none of the owner's.
-        let end_at = if impact {
-            match (&best, &block) {
-                (Some((_, at, _)), _) => *at,
-                (None, Some((at, _, _))) => *at,
-                (None, None) => to,
-            }
-        } else {
-            to
-        };
-        self.refresh_left_owner(w, end_at);
+        if self.kind != ProjectileKind::LlamaSpit {
+            // Projectile.tick's checkLeftOwner runs after the move, at the position it ends at (the
+            // hit's location on a hit): the owner is left for the next tick's search once the widened
+            // box there meets none of the owner's. A LlamaSpit already had its tick-start check
+            // above, before its hit search.
+            let end_at = if impact {
+                match (&best, &block) {
+                    (Some((_, at, _)), _) => *at,
+                    (None, Some((at, _, _))) => *at,
+                    (None, None) => to,
+                }
+            } else {
+                to
+            };
+            self.refresh_left_owner(w, end_at);
+        }
         // `AbstractHurtingProjectile.tick` turns the projectile
         // (`rotateTowardsMovement(0.2F)`) before it handles a hit, so a hit
         // that leaves it alive (a breeze's deflection, a dragon fireball's own
@@ -3339,6 +3349,44 @@ mod tests {
         let w = Wall(vec![(Who::Mob(7), boxed(0.4)), (Who::Mob(8), boxed(0.8))]);
         let result = p.tick(&w);
         (p, result)
+    }
+
+    /// `Projectile.isOutsideOwnerCollisionRange` in the non-arrow paths
+    /// (`tick_inner`, `tick_bullet`): the owner is left only once the box
+    /// swept by this tick's motion, grown by 1, clears the owner's box —
+    /// a position already outside it (the old point test) is not enough.
+    /// The anchors differ by kind, as in vanilla: a throwable checks after
+    /// its move (end box swept onward by the motion, reaching x≈7.6 here,
+    /// so the x=8 box is clear and the x=4 one is not), while a shulker
+    /// bullet checks before steering (start box swept to x≈4.6, inside
+    /// the same two outcomes at these boxes).
+    #[test]
+    fn a_thrown_or_bullet_projectile_leaves_its_owner_by_the_swept_box() {
+        let owner = Who::Mob(7);
+        let near = Aabb::new(Vec3::new(4.0, 59.0, 0.0), Vec3::new(4.6, 61.0, 1.0));
+        let clear = Aabb::new(Vec3::new(8.0, 59.0, 0.0), Vec3::new(8.6, 61.0, 1.0));
+        let shot = |kind: ProjectileKind| {
+            let mut p = Projectile::new(kind, Vec3::new(0.5, 60.0, 0.5), Some(owner));
+            p.velocity = Vec3::new(3.0, 0.0, 0.0);
+            p
+        };
+        for kind in [
+            ProjectileKind::Snowball,
+            ProjectileKind::ShulkerBullet {
+                target: None,
+                dir: None,
+                steps: 0,
+                delta: [0.0; 3],
+                seed: 0,
+            },
+        ] {
+            let mut p = shot(kind.clone());
+            p.tick(&Empty(vec![(owner, near)]));
+            assert!(!p.left_owner, "{kind:?}: the sweep reaches the owner box");
+            let mut p = shot(kind.clone());
+            p.tick(&Empty(vec![(owner, clear)]));
+            assert!(p.left_owner, "{kind:?}: the sweep clears the owner box");
+        }
     }
 
     #[test]

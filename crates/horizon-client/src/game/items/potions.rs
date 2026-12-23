@@ -118,7 +118,7 @@ fn thrown_margin(age: u32) -> f64 {
 /// boxes of the thrower's vehicle tree (`owner.getRootVehicle().getSelfAndPassengers()`,
 /// here `ridden`) is within a block of the potion's (0.25 wide) grown by its
 /// motion; true too when there is no thrower (`ridden` empty).
-fn thrown_left_owner(ridden: &[Aabb], position: Vec3, velocity: Vec3) -> bool {
+pub(super) fn thrown_left_owner(ridden: &[Aabb], position: Vec3, velocity: Vec3) -> bool {
     let h = 0.125;
     let reach = Aabb::new(
         Vec3::new(position.x - h, position.y, position.z - h),
@@ -1982,48 +1982,82 @@ impl Game<'_> {
         targets.extend(self.lan_projectile_targets());
         targets
     }
-    /// The thrower's vehicle tree as `Projectile` sees it
-    /// (`owner.getRootVehicle().getSelfAndPassengers()`): the players in it (the
-    /// thrower and who shares their vehicle), the mob that is the vehicle, and
-    /// the boxes of all of them. Until the potion has left it, none can be hit
-    /// (`canHitEntity`: `isPassengerOfSameVehicle`) and any one near keeps it
+    /// The owner's vehicle tree as `Projectile` sees it
+    /// (`owner.getRootVehicle().getSelfAndPassengers()`): the root vehicle,
+    /// everyone riding it directly or further up, and the boxes of all of
+    /// them. Until the projectile has left it, none can be hit
+    /// (`canHitEntity`: `isPartOfSameEntityGraph`) and any one near keeps it
     /// from leaving (`isOutsideOwnerCollisionRange`).
     pub(super) fn thrown_ridden(
         &self,
         owner: Option<Who>,
-        players: &[(Who, Aabb)],
-    ) -> (Vec<Who>, Option<u32>, Vec<Aabb>) {
+        targets: &[(Who, Aabb)],
+    ) -> (Vec<Who>, Vec<Aabb>) {
         let Some(owner) = owner else {
-            return (Vec::new(), None, Vec::new());
+            return (Vec::new(), Vec::new());
         };
-        let vehicle_of = |who: Who| match who {
+        let guest = |id: u32| {
+            let host = self.lan.as_ref()?;
+            host.hub.guests.find_entity(id as i32, |_| true)
+        };
+        // `Entity.getRootVehicle`; a broken loop of links stops where it repeats.
+        let mut root = owner;
+        let mut climbed = Vec::new();
+        while let Some(vehicle) = match root {
             Who::Player => self.riding,
-            Who::Mob(id) => self
-                .lan
-                .as_ref()
-                .and_then(|h| h.hub.guests.find_entity(id as i32, |_| true))
-                .and_then(|g| g.vehicle),
-        };
-        let vehicle = vehicle_of(owner);
-        let mut who = vec![owner];
-        let mut boxes = Vec::new();
-        for (w, b) in players {
-            if *w == owner || (vehicle.is_some() && vehicle_of(*w) == vehicle) {
-                if *w != owner {
-                    who.push(*w);
+            Who::Mob(id) => match guest(id) {
+                Some(g) => g.vehicle,
+                None => self.passenger_object_vehicle(id),
+            },
+        } && !climbed.contains(&vehicle)
+        {
+            climbed.push(vehicle);
+            root = Who::Mob(vehicle);
+        }
+        let mut tree = vec![root];
+        let mut next = 0;
+        while let Some(&member) = tree.get(next) {
+            next += 1;
+            // Nobody rides a player.
+            let Who::Mob(vehicle) = member else { continue };
+            for (_, id, player) in self.seated_passengers(vehicle) {
+                let rider = if player && id == self.lan_acting_entity.unwrap_or(0) {
+                    Who::Player
+                } else {
+                    Who::Mob(id)
+                };
+                if !tree.contains(&rider) {
+                    tree.push(rider);
                 }
-                boxes.push(*b);
+            }
+            // Boats, carts and stands that ride it are only in its slots.
+            for slot in self.ordered_passenger_slots(vehicle) {
+                if let super::persist::PassengerSlot::Live(id) = slot
+                    && !tree.contains(&Who::Mob(id))
+                {
+                    tree.push(Who::Mob(id));
+                }
             }
         }
-        if let Some(v) = vehicle {
-            if let Some(m) = self.mobs.iter().find(|m| m.id == v) {
-                boxes.push(m.bounds());
-            }
-            if let Some(b) = self.boats.iter().find(|b| b.id == v) {
-                boxes.push(b.bounds());
-            }
+        // The owner itself, should the links not lead back to it.
+        if !tree.contains(&owner) {
+            tree.push(owner);
         }
-        (who, vehicle, boxes)
+        let boxes = tree
+            .iter()
+            .filter_map(|member| {
+                let listed = targets.iter().find(|(who, _)| who == member);
+                listed.map(|(_, b)| *b).or_else(|| match *member {
+                    Who::Player => self.player_view().map(|p| p.bounds),
+                    // A boat or a cart, or a mob out of the targets' reach.
+                    Who::Mob(id) => match guest(id) {
+                        Some(g) => Some(g.bounds()),
+                        None => self.selector_target_bounds(self.level_entity(id as i32)?),
+                    },
+                })
+            })
+            .collect();
+        (tree, boxes)
     }
     /// `ThrowableProjectile.tick` for the potions in flight: the motion, then
     /// the first block, mob or player the step meets
@@ -2054,7 +2088,7 @@ impl Game<'_> {
             // Projectile.tick: whether it has left its thrower's vehicle tree,
             // before it moves.
             let owner = self.shooter_who(t.thrower, t.guest);
-            let (ridden, vehicle, boxes) = self.thrown_ridden(owner, &players);
+            let (ridden, boxes) = self.thrown_ridden(owner, &players);
             if !t.left_owner {
                 t.left_owner = thrown_left_owner(&boxes, t.position, t.velocity);
             }
@@ -2084,7 +2118,7 @@ impl Game<'_> {
                         .block(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
                 let mob = self.mobs.iter().find(|m| {
                     m.alive()
-                        && (t.left_owner || Some(m.id) != vehicle)
+                        && (t.left_owner || !ridden.contains(&Who::Mob(m.id)))
                         && (m.position.x - p.x).abs() < m.kind.width / 2.0 + 0.125
                         && (m.position.z - p.z).abs() < m.kind.width / 2.0 + 0.125
                         && p.y >= m.position.y
