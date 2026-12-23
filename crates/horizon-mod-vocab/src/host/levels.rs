@@ -759,12 +759,18 @@ pub trait LevelsBackend {
     fn level_dimension_shape(&self, level: LevelRef) -> Option<LevelDimensionShape>;
     /// Side: both.
     /// The level's dimension type (`Level.dimensionType()` and its gameplay attributes): coordinate
-    /// scale, ambient light, fixed time (and the time it holds, if it names one), infiniburn,
+    /// scale, ambient light, whether its time is fixed ([`Self::level_fixed_time`]), infiniburn,
     /// monster spawn light, sky and the gameplay switches a mod's `DimensionSettings` or a data
     /// pack sets. A level whose type neither gave
     /// fields for has the Overworld's. None for a stale handle; on a client, the level it shows.
     #[access(WorldOnly)]
     fn level_dimension_type(&self, level: LevelRef) -> Option<LevelDimensionType>;
+    /// Side: both.
+    /// The time of day the level holds still, in ticks, when its dimension type names one
+    /// (`Registrar::dimension_fixed_time`); every clock read of the level answers it. None for a
+    /// level whose clock runs and for a stale handle; on a client, for a level it doesn't show.
+    #[access(WorldOnly)]
+    fn level_fixed_time(&self, level: LevelRef) -> Option<i64>;
     /// Side: server.
     /// `Level.getSeaLevel`: 63 in the Overworld, 32 in the Nether, 0 in the End; for a level of the
     /// noise generator the `sea_level` of its noise settings (a data pack's too, when it replaces

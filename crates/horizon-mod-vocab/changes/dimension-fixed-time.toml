@@ -1,3 +1,0 @@
-ids = ["type:DimensionSettings", "type:LevelDimensionType", "call:Backend::level_dimension_type", "call:Registrar::add_dimension"]
-why = "A dimension can now hold its time of day at a value: `DimensionSettings::fixed_time` (a 1.20.1 `fixed_time`, in ticks) gives the level a clock of its own that stands still there, so its sky, light, mobs and clock reads answer that time while the Overworld's clock runs on. `LevelDimensionType::fixed_time` reads the held time back."
-migrate = "No source change is needed. `fixed_time` defaults to `None`, which keeps the level on its `day_cycle` clock as before. Both structs changed layout, so rebuild wasm and native mods against this SDK."

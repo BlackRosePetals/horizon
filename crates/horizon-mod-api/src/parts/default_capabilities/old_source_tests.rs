@@ -3,7 +3,10 @@
 use crate::parts::capabilities::tests::{Marked, ordered_world};
 use crate::parts::*;
 use crate::parts::tests::here;
-use crate::{ENERGY, ITEMS, ModContainer, ModEnergyBuffer, ModEntry, RegistrationContext, Screen};
+use crate::{
+    BlockProperties, DimensionSettings, ENERGY, ITEMS, ModContainer, ModEnergyBuffer, ModEntry,
+    RegistrationContext, Screen,
+};
 
 /// Every field, with no `..Default::default()`.
 struct Literals;
@@ -240,4 +243,81 @@ fn a_part_with_both_forms_of_a_hook_is_asked_once() {
     let told = |hook| crate::parts::parts(hook, "test").for_hook(hook).is_some();
     assert!(!told(HookId::NeighborChanged));
     assert!(told(HookId::NeighborChangedV2));
+}
+
+/// The fields the SDK of c666da0ce8 had, all of them. One it lacked goes elsewhere:
+/// `Block::redstone_conductor`, `Registrar::dimension_fixed_time`.
+#[test]
+fn full_declaration_literals_compile() {
+    let properties = BlockProperties {
+        hardness: None,
+        explosion_resistance: None,
+        light: None,
+        dynamic_light: None,
+        requires_tool: None,
+        friction: None,
+        map_color: None,
+        sounds: None,
+        random_ticks: None,
+        render_shape: None,
+        push_reaction: None,
+        occludes: None,
+        destroy_overlay: None,
+        instrument: None,
+        ignited_by_lava: None,
+        replaceable: None,
+        skip_same_block_faces: None,
+    };
+    assert_eq!(properties, BlockProperties::default());
+    let settings = DimensionSettings {
+        min_y: -64,
+        height: 384,
+        logical_height: 384,
+        has_skylight: true,
+        has_ceiling: false,
+        generator: "minecraft:noise".into(),
+        flat: Default::default(),
+        noise_settings: "minecraft:overworld".into(),
+        biome: "minecraft:plains".into(),
+        biome_source: crate::BiomeSourceKind::Fixed,
+        mod_biome_source: None,
+        biomes: Vec::new(),
+        biome_points: Vec::new(),
+        biome_scale: 2,
+        biome_preset: "minecraft:overworld".into(),
+        has_fixed_time: false,
+        has_ender_dragon_fight: false,
+        coordinate_scale: 1.0,
+        ambient_light: 0.0,
+        infiniburn: "#minecraft:infiniburn_overworld".into(),
+        monster_spawn_light_level: (0, 7),
+        monster_spawn_block_light_limit: 0,
+        skybox: "overworld".into(),
+        hide_sun: false,
+        hide_moon: false,
+        hide_sunrise: false,
+        cardinal_light: "default".into(),
+        water_evaporates: false,
+        fast_lava: false,
+        respawn_anchor_works: false,
+        nether_portal_spawns_piglin: true,
+        piglins_zombify: true,
+        snow_golem_melts: false,
+        can_start_raid: true,
+        sky_light_level: 15.0,
+        sea_level: None,
+        bed_can_sleep: "when_dark".into(),
+        bed_can_set_spawn: "always".into(),
+        bed_destroy_on_use: false,
+        bed_destroy_on_leave: false,
+        straw_bed_can_sleep: "when_dark".into(),
+        straw_bed_can_set_spawn: "never".into(),
+        straw_bed_destroy_on_use: false,
+        straw_bed_destroy_on_leave: true,
+        sky_color: None,
+        fog_color: None,
+        cloud_height: None,
+        day_cycle: "overworld".into(),
+    };
+    assert_eq!(settings, DimensionSettings::default());
 }

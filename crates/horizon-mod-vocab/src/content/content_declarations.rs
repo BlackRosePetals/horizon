@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 /// BlockProperties in a load-time content declaration.
 #[derive(Clone, Debug, PartialEq, Default)]
-// exhaustive: declaration drafts mirror the closed content schema and support record construction.
+// exhaustive: mods build it with a literal, so a new field breaks those that list them all: put it
+// in `Block`, as `redstone_conductor` is
 #[derive(horizon_mod_api_macros::Wire)]
 pub struct BlockProperties {
     /// Destroy time in seconds of hand mining (-1: unbreakable).
@@ -55,10 +56,6 @@ pub struct BlockProperties {
     /// disable same-block face skipping (`never`); unset inherits the template's render rule.
     #[wire(since = 3, absent = None)]
     pub skip_same_block_faces: Option<bool>,
-    /// Whether this block conducts redstone power (`BlockBehaviour.Properties.isRedstoneConductor`);
-    /// unset inherits the template.
-    #[wire(since = 4, absent = None)]
-    pub redstone_conductor: Option<bool>,
 }
 
 /// PushReaction in a load-time content declaration.
@@ -329,6 +326,10 @@ pub struct Block {
     /// suspicious stew variants.
     #[wire(since = 3, absent = Vec::new())]
     pub suspicious_stew_effects: Vec<SuspiciousStewEffect>,
+    /// Whether this block conducts redstone power (`BlockBehaviour.Properties.isRedstoneConductor`);
+    /// unset inherits the template. A content file has it in `properties`.
+    #[wire(since = 4, absent = None)]
+    pub redstone_conductor: Option<bool>,
 }
 
 /// Rarity in a load-time content declaration.
@@ -406,6 +407,7 @@ impl Default for Block {
             scaffolding_collision: false,
             shapes_from_block_entity: false,
             suspicious_stew_effects: Vec::new(),
+            redstone_conductor: None,
         }
     }
 }

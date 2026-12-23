@@ -144,6 +144,15 @@ pub trait DimensionsRegistrar {
     /// Register dimension `name` with `settings`; mods reach it through
     /// `register_dimension`.
     fn add_dimension(&mut self, name: &str, settings: crate::DimensionSettings);
+    /// Hold dimension `name`, which this mod registered with `register_dimension` before, at one
+    /// time of day, as a dimension type's `fixed_time` did before 26.3: `ticks` is 6000 at noon and
+    /// 18000 at midnight. 26.3's dimension type keeps only `has_fixed_time`, and a held time is a
+    /// clock that stands still, so the level gets a clock of its own that stands at `ticks`: its
+    /// sky, light, mobs and clock reads answer it while the Overworld's clock runs on. It also sets
+    /// `has_fixed_time`. [`LevelRef::fixed_time`](crate::LevelRef::fixed_time) reads it back. A
+    /// dimension the mod has not registered, a second time for it and a negative time refuse the
+    /// mods at startup, naming the mod.
+    fn dimension_fixed_time(&mut self, name: &str, ticks: i64);
     /// Register chunk generator `name` with `generator`; mods reach it through
     /// `register_chunk_generator`.
     ///

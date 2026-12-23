@@ -252,14 +252,7 @@ impl Schema {
                 fields.push(quote!(#(#attrs)* pub #field_name: #ty));
                 let converted = self.convert(quote!(input.#field_name), &field.ty)?;
                 conversions.push(quote!(#field_name: #converted));
-                let copied = matches!(&field.ty, Type::Reference(_))
-                    || matches!(&field.ty,
-                    Type::Path(path) if path.path.segments.len() == 1 && matches!(
-                        path.path.segments[0].ident.to_string().as_str(),
-                        "bool" | "char" | "usize" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" |
-                        "i8" | "i16" | "i32" | "i64" | "i128" | "f32" | "f64" | "HandlerThread" | "PayloadProtocol" | "PayloadDirection" |
-                        "VanillaStages" | "TicketFootprint"
-                    ));
+                let copied = copies(&field.ty);
                 reverse.push(if copied {
                     quote!(#field_name: input.#field_name)
                 } else {
@@ -353,6 +346,44 @@ fn local_path(path: &syn::TypePath) -> bool {
                 .as_str(),
             "crate" | "self" | "super"
         )
+}
+
+/// Whether a field's type is one of the `Copy` types installed records hold, or an `Option` of one.
+fn copies(ty: &Type) -> bool {
+    let Type::Path(path) = ty else {
+        return matches!(ty, Type::Reference(_));
+    };
+    let Some(segment) = (path.path.segments.len() == 1).then(|| &path.path.segments[0]) else {
+        return false;
+    };
+    if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
+        return segment.ident == "Option"
+            && matches!(args.args.first(), Some(syn::GenericArgument::Type(ty)) if copies(ty));
+    }
+    matches!(
+        segment.ident.to_string().as_str(),
+        "bool"
+            | "char"
+            | "usize"
+            | "isize"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "f32"
+            | "f64"
+            | "HandlerThread"
+            | "PayloadProtocol"
+            | "PayloadDirection"
+            | "VanillaStages"
+            | "TicketFootprint"
+    )
 }
 
 struct Names<'a>(&'a mut BTreeSet<String>);

@@ -1,0 +1,17 @@
+ids = [
+    "method:Hooks::blocks",
+    "type:Block",
+    "type:Block.redstone_conductor",
+    "type:BlockProperties",
+    "type:BlockProperties.redstone_conductor",
+    "type:DimensionSettings",
+    "type:DimensionSettings.fixed_time",
+    "type:LevelDimensionType",
+    "type:LevelDimensionType.fixed_time",
+    "call:Backend::level_dimension_type",
+    "call:Registrar::add_dimension",
+    "method:DimensionsRegistrar::dimension_fixed_time",
+]
+why = "A dimension can hold its time of day at a value (a 1.20.1 `fixed_time`, in ticks), and a block declared in code can say whether it conducts redstone. Mods build DimensionSettings and BlockProperties with a literal, and a field added to them stops those that list every field from compiling, so both types and LevelDimensionType have the fields of the last SDK again. The time is given with Registrar::dimension_fixed_time and read with LevelRef::fixed_time, and Block, which can grow, has redstone_conductor."
+migrate = "Code written for the last SDK needs no change. Code for a build of main since then: replace `fixed_time: Some(ticks)` in DimensionSettings by `r.dimension_fixed_time(name, ticks)` after `register_dimension`, read `level.fixed_time(host)` instead of `LevelDimensionType::fixed_time`, and set `redstone_conductor` on the Block instead of its `properties`."
+refuses_wasm = "It takes back fields that no published SDK or Nightly had. Only mods built from main since the last SDK carry them; the three types have the fields of that SDK again, so the mods built with it load as before."

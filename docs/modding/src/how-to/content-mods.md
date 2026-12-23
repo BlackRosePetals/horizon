@@ -325,7 +325,7 @@ rule), so leaf and ice graphics modes then follow the declared rule instead of t
 
 `redstone_conductor` sets `BlockBehaviour.Properties.isRedstoneConductor` (`true` or `false`) in both the block
 behaviour flags (redstone simulation, block-state queries, chests, minecarts) and mob data flags; unset inherits the
-template.
+template. A block declared in code sets `Block::redstone_conductor` instead, not one of its `properties`.
 
 `dynamic_light: true` makes a block's light depend on where it is, not only on its state
 (`IBlockExtension.hasDynamicLightEmission`): a lamp that glows only on a powered rail, a crystal brighter deeper

@@ -268,6 +268,13 @@ impl Game<'_> {
         ))
     }
 
+    /// The time the level's dimension type holds it at.
+    pub(super) fn level_fixed_time(&self, level: LevelRef) -> Option<i64> {
+        self.native_level_read_world(level)?;
+        let key = horizon_core::LevelKey::parse(level.dimension_id()).ok()?;
+        self.dimension_facts_for(key).fixed_time
+    }
+
     /// The level's dimension type with its gameplay attributes, from the facts the game uses.
     pub(super) fn level_dimension_type(&self, level: LevelRef) -> Option<LevelDimensionType> {
         use horizon_world::dimension_type::{CardinalLight, Skybox};
@@ -283,7 +290,6 @@ impl Game<'_> {
             has_skylight: facts.height.has_skylight,
             has_ceiling: facts.height.has_ceiling,
             has_fixed_time: facts.has_fixed_time,
-            fixed_time: facts.fixed_time,
             has_ender_dragon_fight: facts.has_ender_dragon_fight,
             coordinate_scale: facts.coordinate_scale,
             ambient_light: facts.ambient_light,
