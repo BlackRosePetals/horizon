@@ -17,7 +17,7 @@
 //! does not fit, 2 error.
 //!
 //! `horizon-stage surface-diff OLD NEW [--calls OLD_CALLS NEW_CALLS [--layouts OLD_LAYOUTS NEW_LAYOUTS]]
-//! [--historical SURFACE] [--historical-calls CALLS] [--notes DIR] [--base-notes DIR]
+//! [--historical SURFACE] [--historical-calls CALLS] [--allow-shape ID]... [--notes DIR] [--base-notes DIR]
 //! [--json OUT] [--gate] [--since-sdk]`: print what changed between two surface exports, breaking changes first.
 //! `--calls` adds the changes to the calls and core both builds' wasm mods are checked by;
 //! `--historical` supplies the previous published SDK's surface so a note for a change already
@@ -221,13 +221,14 @@ fn surface_diff(args: &[PathBuf]) -> ! {
     use horizon_mod_api_gen::surface::notes;
     let [old, new, options @ ..] = args else {
         fail(
-            "usage: horizon-stage surface-diff OLD NEW [--calls OLD_CALLS NEW_CALLS [--layouts OLD_LAYOUTS NEW_LAYOUTS]] [--historical SURFACE] [--historical-calls CALLS] [--notes DIR] [--base-notes DIR] [--json OUT] [--gate] [--since-sdk]",
+            "usage: horizon-stage surface-diff OLD NEW [--calls OLD_CALLS NEW_CALLS [--layouts OLD_LAYOUTS NEW_LAYOUTS]] [--historical SURFACE] [--historical-calls CALLS] [--allow-shape ID]... [--notes DIR] [--base-notes DIR] [--json OUT] [--gate] [--since-sdk]",
         )
     };
     let mut since_sdk = false;
     let (mut notes_dir, mut base_notes, mut historical, mut historical_calls, mut json, mut gate) =
         (None, None, None, None, None, false);
     let (mut calls, mut layouts) = (None, None);
+    let mut allowed = Vec::new();
     let mut options = options.iter();
     while let Some(option) = options.next() {
         let slot = match option.to_str() {
@@ -251,6 +252,11 @@ fn surface_diff(args: &[PathBuf]) -> ! {
                     fail("--layouts needs OLD_LAYOUTS and NEW_LAYOUTS")
                 };
                 layouts = Some((old, new));
+                continue;
+            }
+            Some("--allow-shape") => {
+                let id = options.next().and_then(|id| id.to_str());
+                allowed.push(id.unwrap_or_else(|| fail("--allow-shape needs an ID")));
                 continue;
             }
             Some("--historical") => &mut historical,
@@ -310,6 +316,9 @@ fn surface_diff(args: &[PathBuf]) -> ! {
         }
         _ => Default::default(),
     };
+    let broken_shapes = historical.as_ref().map_or_else(Vec::new, |published| {
+        mod_surface::published::broken_shapes(published, &new)
+    });
     let historical_changes = historical.map(|previous| {
         let mut changes = mod_surface::diff(&previous, &old);
         if let (Some(previous_calls), Some((_, base_calls))) =
@@ -366,6 +375,17 @@ fn surface_diff(args: &[PathBuf]) -> ! {
             );
             failed = true;
         }
+        for (id, what) in broken_shapes {
+            if !allowed.contains(&id.as_str()) {
+                eprintln!(
+                    "{id} {what}, and the last published SDK lets mods write this type out in full, so \
+                     their literals or matches would stop compiling: keep the type as that SDK has it and \
+                     give what is new its own call or a new `#[non_exhaustive]` type \
+                     (docs/design/mod-api/struct-kinds.md)"
+                );
+                failed = true;
+            }
+        }
         for change in diff.undeclared() {
             match change.refuses_wasm {
                 true => eprintln!(
@@ -402,7 +422,7 @@ fn main() {
     }
     let usage = || {
         eprintln!(
-            "usage: horizon-stage ROOT POINTS_JSON INTERNALS_JSON COMMIT [--sync-internals]\n       horizon-stage surface ROOT OUT [--calls CALLS]\n       horizon-stage surface-diff OLD NEW [--calls OLD_CALLS NEW_CALLS] [--historical SURFACE] [--historical-calls CALLS] [--notes DIR] [--base-notes DIR] [--json OUT] [--gate] [--since-sdk]\n       horizon-stage uses SURFACE MOD_DIR [--build-data DIR] [--json OUT --made-for BUILD]\n       horizon-stage fits USES_JSON TARGET_SURFACE [--build-data DIR]"
+            "usage: horizon-stage ROOT POINTS_JSON INTERNALS_JSON COMMIT [--sync-internals]\n       horizon-stage surface ROOT OUT [--calls CALLS]\n       horizon-stage surface-diff OLD NEW [--calls OLD_CALLS NEW_CALLS] [--historical SURFACE] [--historical-calls CALLS] [--allow-shape ID]... [--notes DIR] [--base-notes DIR] [--json OUT] [--gate] [--since-sdk]\n       horizon-stage uses SURFACE MOD_DIR [--build-data DIR] [--json OUT --made-for BUILD]\n       horizon-stage fits USES_JSON TARGET_SURFACE [--build-data DIR]"
         );
         std::process::exit(2)
     };

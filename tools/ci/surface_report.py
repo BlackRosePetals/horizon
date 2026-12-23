@@ -13,6 +13,10 @@ GitHub's merge commit, whose first parent is the base; on a dispatch with `pr`, 
 base of that pull request's head and its base branch. Only that one commit is fetched (`--depth 1`), and only its
 `crates/` and `tools/layering` are unpacked.
 
+With the gate on it also compares the head with the last published SDK when the pull request touches the API's code: a
+struct that SDK lets mods write as a literal keeps its fields, and an exhaustive enum gains no variant, but for the ids
+in surface.toml's `[allowed_shapes]`.
+
 It fails for a new change note that names an id that did not change or cannot be read, and, with `gate = true` in
 tools/ci/surface.toml (on), for a breaking change no new note names and whenever there is nothing to compare with: the
 base cannot be found or fetched, or the head's tool cannot read the base tree or surface (a change to the declaration
@@ -26,6 +30,7 @@ published SDK as the base. As in the PR check, a base that predates the example 
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -41,6 +46,9 @@ LAYOUTS_EXAMPLE = "crates/horizon-mod-api/examples/wire_layouts.rs"
 LAYOUTS_SCHEMA = 1
 # What a line of a `#[wire(since = N)]` mark, of its handwritten form (`=> since N`) or of the wire revision holds.
 GROWN = "since *=|=> *since |REVISION: u32"
+# Where the types mods name are written: the exporter's own list of the crates it reads (`CRATES`).
+API_CODE = ("crates/horizon-mod-api/src", *re.findall(
+    r'^    \("\w+", "(crates/[\w-]+/src)"\),$', (ROOT / "crates/horizon-mod-api-gen/src/index.rs").read_text(), re.M))
 # Stored compiled layouts kept in the build folder, newest first; one is about 200 KB.
 LAYOUTS_KEPT = 300
 # GitHub refuses a step summary over 1 MiB; the full report stays in the step log.
@@ -53,6 +61,14 @@ def gate(config: Path) -> bool:
     if not isinstance(value, bool):
         raise SystemExit(f"{config}: surface.gate must be true or false")
     return value
+
+
+def allowed_shapes(config: Path) -> list[str]:
+    """The ids of the published types' members that may change (`[allowed_shapes]`: id = reason)."""
+    allowed = tomllib.loads(config.read_text()).get("allowed_shapes", {})
+    if not all(isinstance(why, str) and why.strip() for why in allowed.values()):
+        raise SystemExit(f"{config}: each of allowed_shapes needs a reason")
+    return list(allowed)
 
 
 def merge_parent(commit_text: str) -> str | None:
@@ -306,6 +322,7 @@ def report(tool: str | os.PathLike[str] | Sequence[str], base: Path, head: Path,
                "--notes", str(head / NOTES), "--base-notes", str(base / NOTES), "--json", str(work / "diff.json")]
     if gate_on:
         command.append("--gate")
+        command += [part for shape in allowed_shapes(ROOT / "tools/ci/surface.toml") for part in ("--allow-shape", shape)]
     diff = subprocess.run(command, capture_output=True, text=True)
     # A base surface of another schema is an unreadable base, like a tree the exporter cannot read.
     base_schema = f"{work / 'base.json'}: surface schema "
@@ -322,19 +339,21 @@ def unchecked(gate_on: bool, why: str) -> tuple[int, str]:
     return 0, f"No surface report: {why}.\n"
 
 
-def notes_and_growth(base: str, run_git=git) -> tuple[bool, bool]:
-    """Whether the change since `base` touches a change note, and a `#[wire(since)]` mark or the wire revision."""
+def notes_and_growth(base: str, run_git=git) -> tuple[bool, bool, bool]:
+    """Whether the change since `base` touches a change note, a `#[wire(since)]` mark or the wire revision, and the
+    API's code, whose published types must keep their shape."""
     def touched(*paths: str) -> bool:
         return bool(run_git("diff", "--name-only", *paths).strip())
     return (touched(base, "HEAD", "--", NOTES),
-            touched("-G" + GROWN, base, "HEAD", "--", "crates/horizon-mod-vocab/src"))
+            touched("-G" + GROWN, base, "HEAD", "--", "crates/horizon-mod-vocab/src"),
+            touched(base, "HEAD", "--", *API_CODE))
 
 
-def unchecked_revision(gate_on: bool, code: int, text: str, why: str) -> tuple[int, str]:
-    """A type grew, and the last published SDK, whose wire revision it must not share, could not be read: a failure
-    with the gate on, which can't pass what it never compared."""
-    text += (f"{'' if gate_on else 'Warning: '}The last published SDK could not be read ({why}), so whether the grown "
-             f"types need a new wire `REVISION` is not known.{' The gate fails without that check.' if gate_on else ''}\n")
+def unchecked_sdk(gate_on: bool, code: int, text: str, why: str) -> tuple[int, str]:
+    """The API changed, and the last published SDK, whose types must keep their shape and whose wire revision a grown
+    type must not share, could not be read: a failure with the gate on, which can't pass what it never compared."""
+    text += (f"{'' if gate_on else 'Warning: '}The last published SDK could not be read ({why}), so whether its types "
+             f"kept their shape and need a new wire `REVISION` is not known.{' The gate fails without that check.' if gate_on else ''}\n")
     return (1 if gate_on else code), text
 
 
@@ -379,11 +398,13 @@ def main() -> int:
         if sha:
             fetched = time.monotonic() - started
             historical, unread = None, None
-            # A note may be of a change since that SDK, and a grown type needs a revision it lacks.
-            grown = True
+            # A note may be of a change since that SDK, a grown type needs a revision it lacks, and the types it has
+            # keep their shape.
+            changed = True
             try:
-                noted, grown = notes_and_growth(sha)
-                if noted or grown:
+                noted, grown, api = notes_and_growth(sha)
+                changed = grown or api
+                if noted or changed:
                     if previous := previous_sdk(sha):
                         historical = historical_surface(tool, previous, work)
                     else:
@@ -403,8 +424,8 @@ def main() -> int:
                 code, text = report(tool, work / "base", ROOT, work, gate_on, layouts)
             else:
                 code, text = report(tool, work / "base", ROOT, work, gate_on, layouts, historical)
-            if unread and grown:
-                code, text = unchecked_revision(gate_on, code, text, unread)
+            if unread and changed:
+                code, text = unchecked_sdk(gate_on, code, text, unread)
             text = gate_changed(sha) + text
             built = f", compiled layouts {timed[0]:.1f}s" if timed else ""
             text += f"Base {sha}; fetch {fetched:.1f}s{built}, total {time.monotonic() - started:.1f}s\n"

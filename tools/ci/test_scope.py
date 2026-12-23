@@ -138,6 +138,7 @@ NOT_READS = {
         "crates/horizon-client/src/lib.rs",
         "crates/horizon-engine-slots/Cargo.toml",
         "crates/horizon-mod-api-gen/internals.txt",
+        "docs/design/mod-api/struct-kinds.md",
     },
     "horizon-world": {"Cargo.lock"},
 }

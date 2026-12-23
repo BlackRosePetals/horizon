@@ -3,3 +3,16 @@
 # Off: the report never fails the job, except for a change note that names an id that did not change.
 # On: a breaking change that no new note in crates/horizon-mod-vocab/changes/ names fails it too.
 gate = true
+
+# Members of types the last published SDK lets mods write out in full that may differ from it, each with its reason.
+# Without an entry the gate fails (docs/design/mod-api/struct-kinds.md). Drop an entry once a published SDK has the change.
+[allowed_shapes]
+"type:BlockProviderOf.LongEnergyHandler" = "#25222: mods only hand this enum to the game when they register a provider; none gets one to match on."
+"type:EntityProviderOf.LongEnergyHandlerOptionDirection" = "#25222: mods only hand this enum to the game when they register a provider; none gets one to match on."
+"type:ItemProviderOf.LongEnergyHandler" = "#25222: mods only hand this enum to the game when they register a provider; none gets one to match on."
+"type:ModContainer.facing" = "#27004: added in SDK c666da0ce8 and taken out again, as it stopped published mods' literals from compiling."
+"type:ModEnergyBuffer.facing" = "#27004: added in SDK c666da0ce8 and taken out again, as it stopped published mods' literals from compiling."
+"type:Screen.armor_x" = "#27004: added in SDK c666da0ce8 and taken out again, as it stopped published mods' literals from compiling."
+"type:Screen.armor_y" = "#27004: added in SDK c666da0ce8 and taken out again, as it stopped published mods' literals from compiling."
+"type:Screen.offhand_x" = "#27004: added in SDK c666da0ce8 and taken out again, as it stopped published mods' literals from compiling."
+"type:Screen.offhand_y" = "#27004: added in SDK c666da0ce8 and taken out again, as it stopped published mods' literals from compiling."

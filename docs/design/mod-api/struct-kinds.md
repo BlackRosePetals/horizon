@@ -31,7 +31,12 @@ and its vocabulary crate that forms the mod-authoring surface is exactly one of 
 
 A `#[non_exhaustive]` type that mods build has a constructor; one without is a type they only receive.
 
-## The check
+## The checks
+
+The surface gate (`tools/ci/surface_report.py`, in `verify (mod API)`) compares each pull request that changes the API's
+code with the last published SDK. A type that SDK lets mods write as a literal must keep its fields, and an exhaustive enum
+must not gain a variant. Event types are not compared. An exception is listed with its reason under `[allowed_shapes]` in
+`tools/ci/surface.toml`.
 
 `tools/mod_api_struct_kinds.py` reads the sources and lists the structs that are neither: a mod can build them
 with a literal (named fields, all `pub`, not `#[non_exhaustive]`), but they have no `Default` and no constructor.

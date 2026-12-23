@@ -92,6 +92,11 @@ shape and not the layout, and needs a note. It reports, and fails the check only
   field or enum case marked `#[wire(since = N, absent = ...)]` refuses none, nor does a new call beside the published
   one, so `refuses_wasm` is for the rest: a removed or retyped field, a changed argument or answer, a mark taken
   off again, which drops a layout that earlier SDKs had and the game still served;
+- a struct that the last published SDK lets mods write as a literal gained, lost or renamed a field or became
+  `#[non_exhaustive]`, or an exhaustive enum of that SDK gained a variant. A note does not help: keep the type and give
+  what is new its own call or a new type ([struct kinds](https://github.com/horizon-rust/horizon/blob/main/docs/design/mod-api/struct-kinds.md)).
+  Event types, which mods only receive, may gain fields. `[allowed_shapes]` in `tools/ci/surface.toml` lists the
+  exceptions with their reasons;
 - a type grew, and the last published SDK has the same `mod_api::wire::REVISION`: raise it. With the gate on, a change to a
   mark also fails when that SDK cannot be fetched or exported.
 

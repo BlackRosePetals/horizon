@@ -2,8 +2,8 @@
 //! surfaces written here.
 use mod_surface::boundary::{Boundary, Call, SCHEMA as BOUNDARY_SCHEMA};
 use mod_surface::{
-    Behaviour, BehaviourContract, Function, FunctionContract, Method, MethodContract, Role, Side,
-    Surface, Trait, TraitContract,
+    Behaviour, BehaviourContract, Field, FieldContract, Function, FunctionContract, Method,
+    MethodContract, Role, Side, Surface, Trait, TraitContract, Type, TypeContract, TypeKind,
 };
 use std::path::Path;
 use std::process::Output;
@@ -254,6 +254,61 @@ fn a_new_note_naming_an_unchanged_id_fails_and_an_old_or_edited_one_is_ignored()
     let (code, _, err) = run(dir.path(), &["--notes", "changes"]);
     assert_eq!(code, 2);
     assert!(err.contains("--notes needs --base-notes"), "{err}");
+}
+
+/// A struct mods can write as a literal, with `fields`.
+fn literal(fields: &[&str]) -> Surface {
+    let field = |name: &&str| {
+        let contract = FieldContract {
+            ty: "u32".into(),
+            refs: vec![],
+        };
+        Field::new(format!("type:Screen.{name}"), "", contract)
+    };
+    let contract = TypeContract {
+        kind: TypeKind::Struct,
+        generics: String::new(),
+        wire: false,
+        wire_form: None,
+        constructible: true,
+        non_exhaustive: false,
+        target: None,
+        members: vec![],
+        refs: vec![],
+    };
+    let fields = fields.iter().map(field).collect();
+    let ty = Type::new("type:Screen", "", None, contract, fields, vec![]);
+    Surface::new(
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![ty],
+        vec![],
+        vec![],
+    )
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_field_added_to_a_published_literal_fails_the_gate_unless_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    for (file, fields) in [
+        ("sdk.json", &["width"][..]),
+        ("old.json", &["width"]),
+        ("new.json", &["width", "tip"]),
+    ] {
+        std::fs::write(dir.path().join(file), literal(fields).to_json()).unwrap();
+    }
+    let gate = ["--gate", "--historical", "sdk.json"];
+    let (code, _, err) = run(dir.path(), &gate);
+    assert_eq!(code, 1);
+    assert!(err.contains("type:Screen.tip is new"), "{err}");
+    assert!(err.contains("docs/design/mod-api/struct-kinds.md"), "{err}");
+    let allow = [&gate[..], &["--allow-shape", "type:Screen.tip"]].concat();
+    let (code, _, err) = run(dir.path(), &allow);
+    assert_eq!(code, 0, "{err}");
 }
 
 #[test]
