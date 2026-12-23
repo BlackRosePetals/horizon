@@ -213,6 +213,14 @@ class BlacksmithBuildFolderTests(unittest.TestCase):
             self.assertTrue(key.endswith("-own"), key)
         self.assertEqual(commits, ["${{ env.SAVE_BUILD_DISK }}"] * len(keys))
 
+    def test_the_testbox_builds_with_verify_tests_incremental_setting(self):
+        # The testbox mounts verify-test's disk, and the setting is part of every workspace crate's build hash.
+        workflows = ROOT / ".github/workflows"
+        steps = yaml.safe_load((workflows / "ci.yml").read_text())["jobs"]["verify-test"]["steps"]
+        env = next(step.get("env", {}) for step in steps if "tools/ci/build_folder.sh" in step.get("run", ""))
+        box = re.search(r"^ *incremental = (true|false)$", (workflows / "testbox.yml").read_text(), re.M).group(1)
+        self.assertEqual(box == "true", env.get("BUILD_INCREMENTAL", "1") != "0")
+
 
 if __name__ == "__main__":
     unittest.main()

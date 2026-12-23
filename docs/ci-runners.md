@@ -105,7 +105,10 @@ Each Linux Rust job keeps its Cargo build folder between runs on a Blacksmith st
 (`tools/ci/build_folder.sh`): one disk per job, so jobs that ran side by side don't replace each other's build. A
 checkout dates every file now; the script gives each file whose Git object is the one the disk's last job saw that
 job's date back (`tools/ci/source_mtimes.py`), so Cargo rebuilds only what changed, and empties a disk past 50 GB
-(`MAX_TARGET_GB`). A failed or cancelled job leaves its disk as it found it. Only main's pushes and the merge queue
+(`MAX_TARGET_GB`). A failed or cancelled job leaves its disk as it found it. The jobs build with
+incremental compilation on, except `verify-test` (`BUILD_INCREMENTAL=0`): its builds are mostly several merges
+behind the disk, where writing the incremental state cost more than reusing it saved (#27157). Testboxes mount its
+disk and build the same way. Only main's pushes and the merge queue
 ask to save the disks (`SAVE_BUILD_DISK` in `ci.yml`); pull requests and [try runs](#try-runs) say `commit: false`,
 build on main's latest and discard what they add. The organisation's branch-protected caches setting also refuses,
 on Blacksmith's side, a pull request's save ("... not a trusted trigger" in its logs) and that of a run on any other

@@ -502,6 +502,10 @@ jobs:
           commit: ${{ env.SAVE_BUILD_DISK }}
       - name: Build in it, rebuilding only what changed
         if: startsWith(runner.name, 'blacksmith-')
+        # No incremental compilation here (tools/ci/build_folder.sh), and testbox.yml's Cargo config must say the same:
+        # the setting is part of each workspace crate's build hash.
+        env:
+          BUILD_INCREMENTAL: "0"
         run: tools/ci/build_folder.sh ~/horizon-target
       # The mold linker, Blacksmith's runners only (installed above): linking the test binaries was a large part of this
       # job. Rust uses its own lld on x86_64 Linux by default; -linker-features=-lld turns that off so mold's

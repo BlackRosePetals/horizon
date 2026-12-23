@@ -23,6 +23,12 @@ echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
 # Dev builds with incremental compilation: CI=true there turns it off, so a changed crate recompiles
 # whole on every job. This script is its own step, so the variable reaches the cargo steps after it,
 # and the sticky disk keeps the incremental state between jobs of this part. A cold build pays for
-# writing that state and stays on disk; the wipe above bounds both.
-echo "CARGO_INCREMENTAL=1" >> "$GITHUB_ENV"
+# writing that state and stays on disk; the wipe above bounds both. A step that sets BUILD_INCREMENTAL=0
+# (ci.yml's test job, whose disk is mostly several merges behind, where writing the state cost more than
+# reusing it saved: #27157) builds without it, and drops the state an earlier job left.
+incremental=${BUILD_INCREMENTAL:-1}
+if [ "$incremental" = 0 ]; then
+  rm -rf "$dir/debug/incremental"
+fi
+echo "CARGO_INCREMENTAL=$incremental" >> "$GITHUB_ENV"
 python3 tools/ci/source_mtimes.py "$dir/source-mtimes-v1.json"

@@ -84,10 +84,9 @@ jobs:
       # both set; it sets neither target-dir nor these [env] keys, and its build.rustflags is replaced (not joined) by
       # target.<triple>.rustflags, so -Zthreads=8 is repeated (ci.yml's mold flags) and its RUSTC_BOOTSTRAP still
       # applies. [env] reaches only processes Cargo starts: a binary run directly gets neither variable.
-      # incremental = true: the jobs that save the build folder build with it (tools/ci/build_folder.sh sets
-      # CARGO_INCREMENTAL=1 for their later steps; over SSH that variable never arrives), and the setting is part
-      # of each workspace crate's build hash, so with it off a session rebuilt every workspace crate beside
-      # main's. CARGO_INCREMENTAL=0 on a command still turns it off for an edit loop.
+      # incremental = false, as verify-test builds (ci.yml's BUILD_INCREMENTAL): the setting is part of each workspace
+      # crate's build hash, so with the other one a session rebuilds every workspace crate beside main's.
+      # CARGO_INCREMENTAL=1 on a command turns it on for a long edit loop, after one such rebuild.
       - name: Point Cargo at the build folder and mold
         run: |
           for f in "$HOME/.cargo/config.toml" "$HOME/.cargo/config"; do
@@ -100,7 +99,7 @@ jobs:
           cat <<'EOF' > "$HOME/.cargo/config.toml"
           [build]
           target-dir = "/home/runner/horizon-target"
-          incremental = true
+          incremental = false
 
           [target.x86_64-unknown-linux-gnu]
           rustflags = ["-C", "linker-features=-lld", "-C", "link-arg=-fuse-ld=mold", "-Zthreads=8"]
