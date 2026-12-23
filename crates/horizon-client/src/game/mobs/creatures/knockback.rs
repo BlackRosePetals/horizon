@@ -58,7 +58,7 @@ impl Game<'_> {
         };
         let legacy = self.legacy_rules();
         if let Some(p) = self.player.as_mut() {
-            let level = crate::game::entity::damage_level_of!(self, attack);
+            let level = crate::game::entity::damage_level_of!(self, attack, on player);
             let mut push = |level: &mut horizon_client::health::DamageLevel<'_>| {
                 apply_player_knockback(p, level, power, (xd, zd), source, legacy);
             };

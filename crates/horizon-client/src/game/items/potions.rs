@@ -1412,7 +1412,7 @@ impl Game<'_> {
                 let mut canceled = false;
                 if let Some(id) = self.motion.health.damage.id(source)
                     && let Ok(o) = p.hurt_blocking(
-                        crate::game::entity::damage_level_of!(self, scoped),
+                        crate::game::entity::damage_level_of!(self, scoped on player),
                         &self.motion.health,
                         rules,
                         id,
@@ -1430,7 +1430,7 @@ impl Game<'_> {
                 if p.health.health() > 1.0
                     && let Some(id) = self.health_resources.damage.id("minecraft:magic")
                     && let Ok(o) = p.hurt_blocking(
-                        crate::game::entity::damage_level_of!(self, scoped),
+                        crate::game::entity::damage_level_of!(self, scoped on player),
                         &self.motion.health,
                         rules,
                         id,

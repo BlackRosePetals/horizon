@@ -31,38 +31,15 @@ impl Game<'_> {
                     off_hand: self.offhand.as_ref(),
                     attachments: Some(&self.player_state.attachments),
                 };
-                let causer =
-                    (causing != 0)
-                        .then(|| {
-                            self.mobs
-                                .iter()
-                                .find(|m| m.id as i32 == causing && !m.removed)
-                                .map(horizon_client::health::LivingBody::Mob)
-                                .or_else(|| {
-                                    let guest =
-                                        self.lan.as_ref()?.hub.guests.iter().find(|guest| {
-                                            guest.placed && guest.entity_id == causing
-                                        })?;
-                                    let motion = guest.motion.as_ref()?;
-                                    Some(horizon_client::health::LivingBody::Player(
-                                        horizon_client::health::PlayerBody {
-                                            entity_id: causing,
-                                            uuid: Some(guest.uuid),
-                                            health: motion.health.health(),
-                                            absorption: motion.health.absorption(),
-                                            attributes: Some(&motion.attributes),
-                                            effects: Some(&guest.effects),
-                                            main_hand: guest
-                                                .inventory
-                                                .get(guest.selected)
-                                                .and_then(Option::as_ref),
-                                            off_hand: guest.offhand.as_ref(),
-                                            attachments: Some(&guest.attachments),
-                                        },
-                                    ))
-                                })
-                        })
-                        .flatten();
+                let causer = (causing != 0)
+                    .then(|| {
+                        self.mobs
+                            .iter()
+                            .find(|m| m.id as i32 == causing && !m.removed)
+                            .map(horizon_client::health::LivingBody::Mob)
+                            .or_else(|| crate::game::entity::guest_body_of!(self, causing))
+                    })
+                    .flatten();
                 horizon_client::health::DamageLevel::of(
                     &mut self.world,
                     self.pack.assets.registry,

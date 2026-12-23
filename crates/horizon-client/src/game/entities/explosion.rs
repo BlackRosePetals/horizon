@@ -1362,7 +1362,7 @@ impl Game<'_> {
             if !spectator
                 && hurtable
                 && let Ok(o) = p.hurt_caused_by(
-                    crate::game::entity::damage_level_of!(self, scoped),
+                    crate::game::entity::damage_level_of!(self, scoped on player),
                     &self.motion.health,
                     rules,
                     id,

@@ -1,0 +1,5 @@
+# HitHost::causing names the player behind a hit on a mob: the test game reads the prepared data.
+# PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::native_hit_causing_tests::a_guests_hit_in_their_turn_lends_the_guest lib daily resources
+horizon-client game::native_hit_causing_tests::a_guests_hit_outside_their_turn_lends_the_guest lib daily resources
+horizon-client game::native_hit_causing_tests::a_hit_nobody_caused_lends_nobody lib daily resources
