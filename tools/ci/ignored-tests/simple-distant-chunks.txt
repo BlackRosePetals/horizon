@@ -1,0 +1,2 @@
+horizon-client-render streaming::mesh_job::tests::a_distant_section_drops_small_plants_and_draws_leaves_solid lib daily resources
+horizon-client-render streaming::mesh_job::tests::distant_leaves_keep_their_faces_toward_another_columns_leaves lib daily resources

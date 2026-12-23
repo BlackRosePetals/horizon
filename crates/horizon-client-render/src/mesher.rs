@@ -26,7 +26,7 @@ use crate::connected::{Pick, TileLayer};
 use crate::{
     assets::{Assets, RenderAssets},
     biome::{Biomes, GrassModifier},
-    blocks::{BlockFacts, RenderShape},
+    blocks::{BlockFacts, RenderShape, StateFacts},
     chunk::{Chunk, MIN_Y},
     graphics::LeafCullingMode,
     models::catalog::{BakedFace, CullFlags},
@@ -1446,6 +1446,8 @@ struct Info {
     blocks_flow: bool,
     /// `instanceof IceBlock` (frosted ice too): fluids read it.
     ice: bool,
+    /// A plant of no consequence far away: see [`small_plant`].
+    small_plant: bool,
     /// Regular ice, the block the Opaque Ice option draws opaque; frosted ice
     /// keeps its see-through, cracking look.
     opaque_ice: bool,
@@ -1486,6 +1488,7 @@ impl horizon_core::interned_table::Interned for Info {
             blocks_flow,
             ice,
             opaque_ice,
+            small_plant,
             sturdy,
             face,
             cover,
@@ -1506,6 +1509,7 @@ impl horizon_core::interned_table::Interned for Info {
                 blocks_flow,
                 ice,
                 opaque_ice,
+                small_plant,
             ],
             (shade.to_bits(), emission, tier, tint_count, sturdy),
             fluid,
@@ -1519,7 +1523,7 @@ impl horizon_core::interned_table::Interned for Info {
 }
 #[derive(PartialEq, Eq, Hash)]
 struct InfoKey(
-    [bool; 14],
+    [bool; 15],
     (u32, u8, u8, u8, u8),
     FluidState,
     [Tint; 2],
@@ -1528,6 +1532,34 @@ struct InfoKey(
     [u8; 6],
     [u32; 6],
 );
+/// Whether Simple Distant Chunks leaves the state out: grass, ferns, flowers, bushes, saplings,
+/// mushrooms and nether plants, by vanilla class. Nothing with a block entity, light, fluid or
+/// full collision, and no crop, stem, cane, vine or tall flower.
+fn small_plant(s: &StateFacts, fluid: FluidState, tint_count: u8) -> bool {
+    const CLASSES: [&str; 9] = [
+        "TallGrassBlock",
+        "DryVegetationBlock",
+        "BushBlock",
+        "FlowerBlock",
+        "MushroomBlock",
+        "SaplingBlock",
+        "NetherRootsBlock",
+        "NetherSproutsBlock",
+        "NetherFungusBlock",
+    ];
+    // Tall grass and large ferns are plain `DoublePlantBlock`s, as the pitcher plant is,
+    // which has no tint.
+    let tall_grass = s
+        .classes
+        .first()
+        .is_some_and(|c| &**c == "DoublePlantBlock")
+        && tint_count > 0;
+    !s.block_entity
+        && s.emission == 0
+        && !s.full_collision
+        && fluid.kind() == FluidKind::Empty
+        && (tall_grass || CLASSES.iter().any(|c| s.has_class(c)))
+}
 /// Per-state flags read in hot meshing and leaf-culling loops, packed into one
 /// byte (~30 KiB total) so the table stays in L1D instead of striding across
 /// the ~3 MiB [`Info`] table.
@@ -1539,6 +1571,7 @@ impl StateFlags {
     const BLOCK_ENTITY: u8 = 1 << 2;
     const EMITS_LIGHT: u8 = 1 << 3;
     const OPAQUE_ICE: u8 = 1 << 4;
+    const SMALL_PLANT: u8 = 1 << 5;
     const SPECIAL: u8 = Self::BLOCK_ENTITY | Self::EMITS_LIGHT;
     const LEAF_OR_OPAQUE: u8 = Self::LEAF | Self::OPAQUE_CUBE;
 
@@ -1560,6 +1593,9 @@ impl StateFlags {
         if info.opaque_ice {
             bits |= Self::OPAQUE_ICE;
         }
+        if info.small_plant {
+            bits |= Self::SMALL_PLANT;
+        }
         Self(bits)
     }
 
@@ -1580,6 +1616,11 @@ impl StateFlags {
     #[inline]
     const fn emits_light(self) -> bool {
         self.0 & Self::EMITS_LIGHT != 0
+    }
+
+    #[inline]
+    const fn is_small_plant(self) -> bool {
+        self.0 & Self::SMALL_PLANT != 0
     }
 
     #[inline]
@@ -1911,6 +1952,8 @@ impl MeshTables {
                     .entry((face_id, d as u8))
                     .or_insert_with(|| fluid::coverage(shape, d));
             }
+            let fluid = FluidState::from_block(state)?;
+            let small_plant = small_plant(s, fluid, tint_count);
             info.push(Info {
                 solid: s.solid_render,
                 full: s.full_collision,
@@ -1919,7 +1962,7 @@ impl MeshTables {
                 emission: s.emission,
                 tier: hdr_tier(name, s.emission),
                 emissive,
-                fluid: FluidState::from_block(state)?,
+                fluid,
                 model: s.render_shape == RenderShape::Model,
                 block_entity: s.block_entity,
                 tints,
@@ -1939,6 +1982,7 @@ impl MeshTables {
                 blocks_flow: assets.blocks_fluid_flow.contains(&*s.name),
                 ice: s.has_class("IceBlock"),
                 opaque_ice: s.has_class("IceBlock") && !s.has_class("FrostedIceBlock"),
+                small_plant,
                 sturdy: s.sturdy_full,
                 face,
                 cover,
@@ -2459,6 +2503,11 @@ pub struct MeshScratch {
     solid_rows: Vec<u32>,
     tints: TintScratch,
     pub(crate) better_grass_mode: horizon_optifine::better_grass::Mode,
+    /// Leave out small plants, for a distant section.
+    pub drop_small_plants: bool,
+    /// Without cutout leaves, keep the faces toward leaves outside the section: the
+    /// neighbour there may draw cutout ones.
+    pub seal_leaf_borders: bool,
 }
 /// Fills `rows` with the padded section's `isSolidRender` blocks, one bit each (`MeshScratch::solid_rows`).
 fn solid_rows(pad: &Padded, solid: &[bool], rows: &mut Vec<u32>) {
@@ -3439,6 +3488,8 @@ impl Mesher<'_> {
             scratch.leaf.deactivate();
         }
         let leaf = &scratch.leaf;
+        let (drop_small_plants, seal_leaf_borders) =
+            (scratch.drop_small_plants, scratch.seal_leaf_borders);
         let has_special = section.blocks.is_global()
             || section
                 .blocks
@@ -3559,7 +3610,9 @@ impl Mesher<'_> {
                             }
                         }
                     }
-                    if !state.model {
+                    if !state.model
+                        || drop_small_plants && state_flags[id as usize].is_small_plant()
+                    {
                         continue;
                     }
                     let world = BlockPos::new(center.x * 16 + x, base_y + y, center.z * 16 + z);
@@ -3602,6 +3655,8 @@ impl Mesher<'_> {
                             let mut skip = false;
                             if state.leaves && state_flags[neighbor as usize].is_leaf() {
                                 skip = !self.cutout_leaves
+                                    && (!seal_leaf_borders
+                                        || leaf_culling::in_section(x + dx, y + dy, z + dz))
                                     || match self.leaf_culling {
                                         LeafCullingMode::Hollow => {
                                             leaf_culling::in_section(x + dx, y + dy, z + dz)

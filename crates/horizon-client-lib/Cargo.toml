@@ -185,6 +185,10 @@ name = "gen_light_bench"
 path = "../horizon-client/examples/gen_light_bench.rs"
 
 [[example]]
+name = "distant_mesh_bench"
+path = "../horizon-client/examples/distant_mesh_bench.rs"
+
+[[example]]
 name = "streaming_churn_bench"
 path = "../horizon-client/examples/streaming_churn_bench.rs"
 

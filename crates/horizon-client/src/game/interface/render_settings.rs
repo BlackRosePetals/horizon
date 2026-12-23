@@ -193,6 +193,7 @@ impl Game<'_> {
             s.horizon.opaque_ice,
             leaf_culling,
             greedy_meshing,
+            s.horizon.simple_distant_chunks,
         ) != (
             st.biome_blend,
             st.smooth_lighting,
@@ -201,6 +202,7 @@ impl Game<'_> {
             st.opaque_ice,
             st.leaf_culling,
             prev_greedy,
+            st.distant_detail.from,
         );
         self.streaming.biome_blend = self.settings.biome_blend;
         self.streaming.smooth_lighting = self.settings.smooth_lighting;
@@ -208,6 +210,7 @@ impl Game<'_> {
         self.streaming.better_grass_mode = self.settings.better_grass_mode();
         self.streaming.opaque_ice = self.settings.horizon.opaque_ice;
         self.streaming.leaf_culling = leaf_culling;
+        self.streaming.distant_detail.from = self.settings.horizon.simple_distant_chunks;
         if greedy_meshing != prev_greedy {
             horizon_client_render::mesher::set_greedy_meshing(greedy_meshing);
         }

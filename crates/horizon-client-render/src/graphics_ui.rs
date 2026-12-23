@@ -9,7 +9,8 @@ use crate::{
     graphics::{
         EntityCullingMode, FarDetail, FrameGeneration, GpuCullingMode, GraphicsApi, HdrLook,
         HdrMode, HdrSetup as Setup, LeafCullingMode, Overlay, Pacing, ParallelTickMode,
-        ParticleCullingMode, PresentMode, Preset, RayTracingMode, TerrainPipelineMode, Upscaling,
+        ParticleCullingMode, PresentMode, Preset, RayTracingMode, SIMPLE_DISTANT_STEPS,
+        TerrainPipelineMode, Upscaling,
     },
     graphics_style::Cost,
     lang,
@@ -128,6 +129,7 @@ pub enum H {
     Weather,
     AnimatedTextures,
     DitherCutoutMips,
+    SimpleDistantChunks,
     PresentMode,
     Pacing,
     Workers,
@@ -239,6 +241,11 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                             H::FarDetail,
                             Medium,
                             "Reduced draws far terrain coarser, for GPUs it slows down.",
+                        ),
+                        h(
+                            H::SimpleDistantChunks,
+                            Medium,
+                            "Farther chunks lose small plants and see-through leaves.",
                         ),
                         v(
                             Opt::SimulationDistance,
@@ -1020,6 +1027,10 @@ impl H {
             H::Weather => labelled("Weather", on_off(g.weather)),
             H::AnimatedTextures => labelled("Animated Textures", on_off(g.animated_textures)),
             H::DitherCutoutMips => labelled("Distant Plant Dither", on_off(g.dither_cutout_mips)),
+            H::SimpleDistantChunks => match g.simple_distant_chunks {
+                0 => labelled("Simple Distant Chunks", "Off"),
+                n => labelled("Simple Distant Chunks", lang::tr("%s chunks", &[&n])),
+            },
             H::PresentMode => labelled("Present Mode", g.present_mode.label()),
             H::Pacing => labelled(
                 "Frame Pacing",
@@ -1167,6 +1178,9 @@ impl H {
             }
             H::LeafCulling => {
                 g.leaf_culling = step(&LeafCullingMode::ALL, g.leaf_culling, back);
+            }
+            H::SimpleDistantChunks => {
+                g.simple_distant_chunks = step(&SIMPLE_DISTANT_STEPS, g.simple_distant_chunks, back)
             }
             H::OpaqueIce => g.opaque_ice = !g.opaque_ice,
             H::GreedyMeshing => g.greedy_meshing = !g.greedy_meshing,
@@ -1331,6 +1345,7 @@ fn graphics_key_item(key: &str) -> Option<H> {
         "weather" => H::Weather,
         "animatedTextures" => H::AnimatedTextures,
         "ditherCutoutMips" => H::DitherCutoutMips,
+        "simpleDistantChunks" => H::SimpleDistantChunks,
         "presentMode" => H::PresentMode,
         "framePacing" => H::Pacing,
         "workers" => H::Workers,
