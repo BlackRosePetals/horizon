@@ -116,4 +116,16 @@ mod tests {
                 .is_err()
         );
     }
+
+    /// A reset erases the terrain once the new seed is written, so a seed that was not is an error.
+    #[test]
+    fn a_seed_that_cannot_be_written_over_the_old_one_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        super::super::write_world_seed(dir.path(), 7).unwrap();
+        // The old file cannot make way: a folder has the name of its backup.
+        std::fs::create_dir(dir.path().join("data/minecraft/world_gen_settings.dat_old")).unwrap();
+        assert!(super::super::write_world_seed(dir.path(), 99).is_err());
+        let kept = read_saved_data(dir.path(), "world_gen_settings").unwrap();
+        assert_eq!(kept.get("seed"), Some(&Tag::Long(7)));
+    }
 }

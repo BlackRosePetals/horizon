@@ -1,0 +1,4 @@
+# reset_vanilla on a native world lets go of every holder of a level's save: the test game reads the prepared data.
+# PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::runtime_levels_tests::a_native_reset_is_not_held_up_by_the_far_ring_or_the_published_generator lib daily resources
+horizon-client game::runtime_levels_tests::a_native_reset_refused_for_a_save_in_use_is_refused_until_it_closes lib daily resources

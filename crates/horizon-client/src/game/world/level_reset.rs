@@ -9,6 +9,7 @@
 use super::{Dim, Game};
 use mod_api::LevelResetError;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The levels every world has, which a reset regenerates.
 const VANILLA: [Dim; 3] = [Dim::Overworld, Dim::Nether, Dim::End];
@@ -72,9 +73,15 @@ impl Game<'_> {
     }
 
     /// Apply a queued reset. A reset that cannot be applied is logged, and the mod can ask again: the levels it
-    /// had dropped open again from whichever seed is in force.
+    /// had dropped open again from the seed in force, the one before unless the terrain was already being removed.
     pub(in crate::game) fn apply_level_reset(&mut self, owner: &'static str, seed: i64) {
+        let before = self.level.seed;
         if let Err(why) = self.reset_vanilla_levels(owner, seed) {
+            if self.level.seed == before
+                && let Err(why) = horizon_client::save::write_world_seed(&self.world_root, before)
+            {
+                log::error!("the world's seed could not be put back to {before}: {why}");
+            }
             log::warn!("mod {owner}: reset_vanilla was not completed: {why}");
         }
     }
@@ -105,10 +112,14 @@ impl Game<'_> {
         if VANILLA.contains(&self.dim) {
             self.enter_level(hold)?;
         }
-        let mut discarded_saves = Vec::new();
+        // With those of a reset refused before: their level is no longer there to be dropped again.
+        self.levels.closing.retain(|(_, save)| save.strong_count() > 0);
+        let mut discarded = 0;
         for dim in VANILLA {
             if self.levels.parked.contains_key(&dim) {
-                discarded_saves.push((dim, self.discard_parked_level(dim)?));
+                let save = self.discard_parked_level(dim)?;
+                self.levels.closing.push((dim, save));
+                discarded += 1;
             }
             self.levels.cancel_requested_save(dim);
         }
@@ -117,9 +128,19 @@ impl Game<'_> {
         // Release any server far-terrain seats, queued jobs, worker samplers, or cached saves
         // still holding a vanilla level's `SaveDir` / native store handles before deleting files.
         self.settle_far_terrain();
-        if let Some(far) = self.lan.as_ref().and_then(|host| host.far.as_ref()) {
-            let ids = VANILLA.map(Dim::id);
-            far.drop_levels(&ids);
+        let ids = VANILLA.map(Dim::id);
+        if let Some(host) = self.lan.as_mut() {
+            if let Some(far) = host.far.as_ref() {
+                far.drop_levels(&ids);
+            }
+            // The far ring of `max_view_distance`, which reads the saves itself.
+            if let Some(ring) = host.hub.far.as_mut() {
+                ring.release();
+            }
+        }
+        // The generators the window was given read their level's save too.
+        if let Some(serving) = self.serving.as_ref() {
+            serving.forget_terrain(&ids);
         }
         if self.lod.is_some() || self.lod_request.is_some() {
             self.clear_lod();
@@ -127,16 +148,31 @@ impl Game<'_> {
         let native_world = horizon_client::save::is_native_world(&self.world_root);
         // On an integrated server, the window's own `Game` can still hold a shared `SaveDir`
         // inside its `Lod` / pending `LodRequest` until the window thread drops it.
-        let need_client_evict = discarded_saves
+        let need_client_evict = self
+            .levels
+            .closing
             .iter()
             .any(|(_, save)| save.strong_count() > 0)
-            || (native_world && discarded_saves.len() < VANILLA.len());
+            || (native_world && discarded < VANILLA.len());
         let mut client_evicted = true;
         if need_client_evict && let Some(serving) = self.serving.as_ref() {
-            client_evicted = serving.evict_client_lod(std::time::Duration::from_secs(2));
+            client_evicted = serving.evict_client_lod(Duration::from_secs(2));
         }
         if native_world {
-            let held: Vec<&'static str> = discarded_saves
+            // A far chunk being read or a generator's search in the background ends by itself.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while self
+                .levels
+                .closing
+                .iter()
+                .any(|(_, save)| save.strong_count() > 0)
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let held: Vec<&'static str> = self
+                .levels
+                .closing
                 .iter()
                 .filter(|(_, save)| save.strong_count() > 0)
                 .map(|(dim, _)| dim.id())
@@ -198,14 +234,16 @@ impl Game<'_> {
     }
 
     /// Drop the parked level `dim` without saving it: the mods hear its chunks and the level unload, as
-    /// `close_parked_level` tells them, but what it held is not written, because its files are about to go.
+    /// `close_parked_level` tells them, but what it held is not written, because its files are about to go. What
+    /// was queued before is written first: a far read may hold the save open, and its writer with it. Returns
+    /// [`SaveDir::closed`](horizon_client::save::SaveDir::closed) of its save.
     fn discard_parked_level(
         &mut self,
         dim: Dim,
-    ) -> horizon_client::Result<std::sync::Weak<horizon_client::save::SaveDir>> {
+    ) -> horizon_client::Result<std::sync::Weak<()>> {
         let back = self.dim;
         self.enter_level(dim)?;
-        let save = std::sync::Arc::downgrade(&self.save);
+        let save = std::sync::Arc::clone(&self.save);
         // Discarded without a save and reopened from a new seed: its failed
         // entity reads go with the level.
         self.save.clear_failed_entity_reads();
@@ -219,7 +257,10 @@ impl Game<'_> {
         self.enter_level(back)?;
         self.levels.parked.remove(&dim);
         self.native_level_closed(dim);
-        Ok(save)
+        if let Err(why) = save.flush() {
+            log::warn!("the discarded {} had writes that failed: {why}", dim.id());
+        }
+        Ok(save.closed())
     }
 }
 

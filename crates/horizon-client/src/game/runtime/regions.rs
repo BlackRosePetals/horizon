@@ -575,6 +575,10 @@ impl Spares {
         drop_off_thread(old_streaming);
         if let Some(host) = game.lan.as_mut() {
             host.hub.reset_region_shell();
+            // A shell in the pool holds no level, so its far ring keeps no level's save open.
+            if let Some(far) = host.hub.far.as_mut() {
+                far.release();
+            }
             host.hub.wake_request.clear();
             host.hub.away_sleep.clear();
             host.hub.wake_epoch = 0;

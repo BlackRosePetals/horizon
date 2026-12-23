@@ -594,6 +594,9 @@ pub(super) struct Levels {
     /// The mod ticket records `open_saved_portal_levels` read for the level it is opening, which
     /// takes them instead of reading the file again.
     startup_mod_tickets: Option<(Dim, Vec<horizon_core::nbt::Tag>)>,
+    /// The saves of the vanilla levels a reset dropped that were still in use then (`SaveDir::closed`): a reset
+    /// that was refused for them is refused again until they are closed.
+    pub(super) closing: Vec<(Dim, std::sync::Weak<()>)>,
     /// The levels mods opened while the server runs, and the requests waiting to be applied.
     pub(super) runtime: super::runtime_levels::RuntimeTable,
 }

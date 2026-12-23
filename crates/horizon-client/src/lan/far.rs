@@ -390,6 +390,20 @@ impl Far {
         self.pool.forget(self.levels[level].id, self.id);
     }
 
+    /// Let go of every level this ring read, its saves and what is queued to be read of them: a level's terrain
+    /// is about to be removed, or the ring's game no longer holds a level. `set_level` takes one up again. A read
+    /// already running ends by itself.
+    pub fn release(&mut self) {
+        for level in 0..self.levels.len() {
+            let level = &self.levels[level];
+            self.pool.release(level.id, self.id, &level.source);
+        }
+        self.count(0, self.bytes);
+        self.here = None;
+        self.levels.clear();
+        self.order.clear();
+    }
+
     /// Once a second, with the average tick (`Brake::step`); what was kept too long is let go.
     pub fn brake(&mut self, mspt: f64, view: i32) {
         self.brake.step(mspt, view, self.max);
@@ -406,7 +420,7 @@ impl Far {
 
 impl Drop for Far {
     fn drop(&mut self) {
-        self.count(0, self.bytes);
+        self.release();
         self.pool.leave(self.id);
         if self.pool.rings.fetch_sub(1, Ordering::Relaxed) == 1 {
             self.pool.stop();
@@ -576,6 +590,40 @@ mod tests {
     pub(super) fn ask(far: &mut Far, from: i32, count: i32) {
         for x in from..from + count {
             let _ = far.saved(x, 0);
+        }
+    }
+
+    /// A level let go before its terrain is removed, by a region's ring that goes on or one that is dropped: what
+    /// is being read of it is not kept, and what is only listed is not read.
+    #[test]
+    fn nothing_read_of_a_released_level_is_kept() {
+        for dropped in [false, true] {
+            let gate = Arc::new(Mutex::new(()));
+            let held_reads = gate.lock().unwrap();
+            let (mut far, reads) = held(&gate);
+            let threads = far.pool.threads;
+            let mut region = far.sibling();
+            let source = &far.levels[0].source;
+            region.set_level("overworld", &source.save, &source.encoder);
+            region.serve(1);
+            region.window(64);
+            ask(&mut region, 0, threads as i32 + 5);
+            while reads.lock().unwrap().len() < threads {
+                std::thread::yield_now();
+            }
+            let region = if dropped {
+                drop(region);
+                None
+            } else {
+                region.release();
+                Some(region)
+            };
+            far.release();
+            drop(held_reads);
+            far.finish_reads();
+            assert_eq!(reads.lock().unwrap().len(), threads, "dropped {dropped}");
+            assert_eq!(far.pool.kept(), (0, 0), "dropped {dropped}");
+            drop(region);
         }
     }
 

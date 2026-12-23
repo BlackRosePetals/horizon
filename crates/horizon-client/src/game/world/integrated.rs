@@ -598,10 +598,32 @@ impl Serving {
         self.flags.saving.store(saving, Ordering::Relaxed);
     }
 
+    /// Drop the generators published for `dimensions` (`Integrated::terrain`): each reads its level's save.
+    pub(in crate::game) fn forget_terrain(&self, dimensions: &[&str]) {
+        if let Ok(mut terrains) = self.flags.terrain.lock() {
+            terrains.retain(|dimension, _| !dimensions.contains(dimension));
+        }
+    }
+
     /// Ask the integrated window to drop its far-terrain `Lod` and pending `LodRequest`
     /// so shared `SaveDir` / native store handles are released before terrain erasure.
     pub(in crate::game) fn evict_client_lod(&self, timeout: Duration) -> bool {
         self.flags.evict_client_lod(timeout)
+    }
+}
+impl Game<'_> {
+    /// Hand the window the generator of the level in place (`Integrated::terrain`).
+    fn publish_terrain(&self, flags: &Flags) {
+        if let (Some(terrain), Ok(mut terrains)) = (self.end.locator(), flags.terrain.lock()) {
+            terrains.insert(self.dim.id(), terrain);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn publish_terrain_for_test(&self) {
+        if let Some(serving) = &self.serving {
+            self.publish_terrain(&serving.flags);
+        }
     }
 }
 enum Publish {
@@ -1112,11 +1134,7 @@ impl Game<'_> {
                         self.debug_charts.smoothed_tick_ms.to_bits(),
                         Ordering::Relaxed,
                     );
-                    if let (Some(terrain), Ok(mut terrains)) =
-                        (self.end.locator(), flags.terrain.lock())
-                    {
-                        terrains.insert(self.dim.id(), terrain);
-                    }
+                    self.publish_terrain(flags);
                 }
                 Ok(())
             });

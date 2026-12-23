@@ -123,4 +123,35 @@ mod tests {
         drop(save);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// Whoever erases a level's files waits for `closed`: the save's own count is gone while its writer still writes.
+    #[test]
+    fn a_save_is_closed_only_once_its_writer_is_done() {
+        let dir = std::env::temp_dir().join(format!("horizon-save-closed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let save = Arc::new(SaveDir::new(dir.clone(), LevelShape::OVERWORLD));
+        let region = cached_region(
+            &save.regions,
+            (0, 0),
+            &save.region_path("region", 0, 0),
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        let writing = region.lock().unwrap();
+        save.write_records("region", vec![((0, 0), None)], false)
+            .unwrap();
+
+        let (closed, owners) = (save.closed(), Arc::downgrade(&save));
+        let last = std::thread::spawn(move || drop(save));
+        while owners.strong_count() > 0 {
+            std::thread::yield_now();
+        }
+        assert!(closed.strong_count() > 0, "its write is still queued");
+
+        drop(writing);
+        last.join().unwrap();
+        assert_eq!(closed.strong_count(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
