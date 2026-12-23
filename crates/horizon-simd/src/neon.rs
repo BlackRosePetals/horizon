@@ -13,6 +13,15 @@ pub(crate) mod nibble;
 
 use crate::{Isa, Simd, WithSimd, private};
 
+/// Starts loading `at`'s cache line (`crate::prefetch`).
+#[inline(always)]
+pub(crate) fn prefetch(at: *const u8) {
+    // SAFETY: `prfm` is a hint that reads nothing and cannot fault, whatever the address.
+    unsafe {
+        core::arch::asm!("prfm pldl1keep, [{0}]", in(reg) at, options(nostack, readonly, preserves_flags));
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct NeonToken {
     _private: (),

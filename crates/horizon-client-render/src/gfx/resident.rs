@@ -6,6 +6,10 @@ use super::{AabbBatch, Cull, Frustum, SectionKey};
 use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::streaming::in_view_distance;
 use glam::{DVec3, Vec3};
+use horizon_simd::prefetch::prefetch_read;
+
+/// How many visits ahead the frame's loops ask for a section (`Resident::prefetch`).
+pub(super) const PREFETCH_AHEAD: usize = 8;
 
 /// Hot column culling metadata, packed 4 per 64-byte cache line so `walk` rejects
 /// out-of-range and out-of-frustum columns without touching per-column section lists.
@@ -155,6 +159,18 @@ impl<T> Resident<T> {
     pub fn find_mut(&mut self, key: SectionKey) -> Option<&mut T> {
         let slot = *self.slots.get(&key)?;
         Some(self.get_mut(slot))
+    }
+    /// Asks the CPU to start loading the section in `slot` and its bounds. The frame's loops
+    /// visit sections in distance order, which is random in storage: asking a few visits
+    /// ahead overlaps the cache misses instead of taking them one after another.
+    #[inline]
+    pub fn prefetch(&self, slot: u32) {
+        if let Some(item) = self.items.get(slot as usize) {
+            prefetch_read(item);
+        }
+        if let Some(bounds) = self.bounds.get(slot as usize) {
+            prefetch_read(bounds);
+        }
     }
     /// The section in `slot` (`Visible::slot`).
     pub fn get(&self, slot: u32) -> &T {
@@ -627,7 +643,12 @@ impl<T> Resident<T> {
             sort_visible(list);
         }
         out.reserve(list.len());
-        for &v in list.iter() {
+        for (i, &v) in list.iter().enumerate() {
+            if let Some(next) = list.get(i + PREFETCH_AHEAD)
+                && flight.edges[next.slot as usize] != ALWAYS
+            {
+                prefetch_read(&self.bounds[next.slot as usize]);
+            }
             let edge = flight.edges[v.slot as usize];
             if edge != ALWAYS {
                 let h = self.column_headers[edge as usize];
@@ -1163,7 +1184,15 @@ impl<T> Resident<T> {
                         }
                     }
 
+                    for &ci in &c_ci[..surv] {
+                        prefetch_read(&self.columns[ci]);
+                    }
                     for j in 0..surv {
+                        if let Some(&next) = c_ci[..surv].get(j + PREFETCH_AHEAD / 2) {
+                            let next = &self.columns[next];
+                            prefetch_read(next.sections.as_slice());
+                            prefetch_read(next.section_bounds.as_slice());
+                        }
                         let ci = c_ci[j];
                         let h = &self.column_headers[ci];
                         let near = c_near[j];

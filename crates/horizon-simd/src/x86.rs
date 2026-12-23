@@ -21,6 +21,14 @@ pub(crate) mod nibble;
 
 use crate::{Isa, Simd, WithSimd, private};
 
+/// Starts loading `at`'s cache line (`crate::prefetch`).
+#[inline(always)]
+pub(crate) fn prefetch(at: *const u8) {
+    // SAFETY: a prefetch is a hint that reads nothing and cannot fault, whatever the address;
+    // SSE is part of every x86 target Horizon builds for.
+    unsafe { _mm_prefetch::<_MM_HINT_T0>(at.cast()) }
+}
+
 // ============================================================================
 // SSE2 (4×f32 — x86_64 baseline)
 // ============================================================================
