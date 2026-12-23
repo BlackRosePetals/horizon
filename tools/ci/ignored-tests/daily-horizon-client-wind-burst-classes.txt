@@ -1,0 +1,3 @@
+# A wind charge's burst acts on a block's class and its BlockSetType flags: prepared resources.
+# PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::wind::tests::a_burst_acts_on_classes_and_the_set_types_wind_charge_flag lib daily resources

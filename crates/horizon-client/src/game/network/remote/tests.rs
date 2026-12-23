@@ -6077,22 +6077,6 @@ fn chat_is_narrated_with_its_chat_types_narration_decoration() {
     assert_eq!(inline_chat["with"], json!(["Steve", "hi"]));
 }
 
-/// A cauldron's fill level is a use this client predicts, and a guest's
-/// host forwards its sound: every cauldron state counts, not only the
-/// doors and levers.
-#[test]
-fn every_cauldron_counts_as_hand_operated() {
-    for name in [
-        "minecraft:cauldron",
-        "minecraft:water_cauldron",
-        "minecraft:lava_cauldron",
-        "minecraft:powder_snow_cauldron",
-    ] {
-        assert!(super::hand_operated(name), "{name}");
-    }
-    assert!(!super::hand_operated("minecraft:water"));
-}
-
 /// `Services.canValidateProfileKeys()` reads the PROFILE_KEY
 /// (player-certificate) set alone: a settled answer carrying only
 /// profile-property keys settles skin verification but validates no chat

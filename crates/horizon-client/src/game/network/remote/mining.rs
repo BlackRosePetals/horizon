@@ -425,12 +425,12 @@ impl Game<'_> {
         (changes, sounds): (&DryChanges, &Vec<DrySound>),
         seq: i32,
     ) {
+        let behaviours = self.res.behaviours();
         let facts = self.res.facts();
         let predicted = |state: BlockStateId| {
-            let name = &facts.get(state).name;
-            hand_operated(name)
+            hand_operated(behaviours.data(state))
                 || matches!(
-                    name.trim_start_matches("minecraft:"),
+                    facts.get(state).name.trim_start_matches("minecraft:"),
                     "beehive" | "bee_nest"
                 )
         };
