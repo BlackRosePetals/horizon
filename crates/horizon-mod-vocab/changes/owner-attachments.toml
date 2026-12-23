@@ -1,0 +1,3 @@
+ids = ["type:OwnerAttachmentType", "method:AttachmentStore::sync_to_owner"]
+why = "A mod could sync a player's attachment only to every client that sees the player, so private data (a quest log, mana) was readable by others. OwnerAttachmentType sends a value to its own player's client alone: on a change, on joining, on respawning and in another dimension."
+migrate = "Additive. AttachmentType and its sync field stay as they are; declare private player data as an OwnerAttachmentType."

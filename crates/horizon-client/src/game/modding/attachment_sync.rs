@@ -97,6 +97,15 @@ impl<'a> RecipientIndex<'a> {
         }
     }
 
+    /// `holder`'s own player's connection, wherever it is, if it reads attachment sync.
+    fn owner_sender(&self, holder: Holder) -> Option<PlayerSender> {
+        let Holder::Player(uuid) = holder else {
+            return None;
+        };
+        let owner = self.owners.get(&uuid)?;
+        (owner.participates_online() && reads_attachment_sync(owner)).then(|| owner.sender.clone())
+    }
+
     fn senders(
         &self,
         holder: Holder,
@@ -127,13 +136,13 @@ impl<'a> RecipientIndex<'a> {
 }
 
 /// What a pass does with the queued snapshots, resolved against the hub once: the
-/// holders to send whole, each with its player's sender; the snapshots of players in
-/// another level go back to the queue. Every player that starts tracking another queues
+/// holders to send whole, each with its player's sender and whether the holder is that
+/// player; the snapshots of players in another level go back to the queue. Every player that starts tracking another queues
 /// a snapshot; each used to look its player up (and a tracked guest by entity id) with a walk over every guest.
 fn plan_snapshots(
     hub: &mut Hub,
     snapshots: Vec<AttachmentSnapshot>,
-) -> Vec<(Holder, u32, PlayerSender)> {
+) -> Vec<(Holder, bool, u32, PlayerSender)> {
     if snapshots.is_empty() {
         return Vec::new();
     }
@@ -182,7 +191,8 @@ fn plan_snapshots(
                 map
             });
             if let Some(g) = first.get(&snapshot.player) {
-                planned.push((holder, g.conn, g.sender.clone()));
+                let own = holder == Holder::Player(snapshot.player);
+                planned.push((holder, own, g.conn, g.sender.clone()));
             }
         }
     }
@@ -210,8 +220,9 @@ impl Game<'_> {
     /// The messages that give a player `holder`'s synced attachments whole: its
     /// own, and for a chunk those of its block entities. A player holder or a
     /// resident general entity with none still gives one, to drop what the
-    /// client holds or mark a newly spawned general entity ready to show.
-    fn attachment_snapshot(&mut self, holder: Holder) -> Vec<Message> {
+    /// client holds or mark a newly spawned general entity ready to show. The values only
+    /// the holder's own player is sent are in it if the message is for them (`own`).
+    fn attachment_snapshot(&mut self, holder: Holder, own: bool) -> Vec<Message> {
         let general_entity =
             matches!(holder, Holder::Entity(id) if self.is_resident_general_entity(id));
         let changes = match holder {
@@ -227,7 +238,13 @@ impl Game<'_> {
             _ => self
                 .attachment_map_quiet(holder, mod_api::AttachmentAccess::Existing)
                 .ok()
-                .map(|map| map.synced()),
+                .map(|map| {
+                    let mut changes = map.synced();
+                    if own {
+                        changes.extend(map.owner_synced());
+                    }
+                    changes
+                }),
         }
         .unwrap_or_default();
         let mut holders = vec![(holder, changes)];
@@ -264,8 +281,8 @@ impl Game<'_> {
             return;
         };
         let snapshots = std::mem::take(&mut host.hub.attachment_snapshots);
-        for (holder, conn, sender) in plan_snapshots(&mut host.hub, snapshots) {
-            for message in self.attachment_snapshot(holder) {
+        for (holder, own, conn, sender) in plan_snapshots(&mut host.hub, snapshots) {
+            for message in self.attachment_snapshot(holder, own) {
                 if !self.send_attachment_sync(std::slice::from_ref(&sender), &message)
                     && let Holder::Entity(id) = holder
                     && self.is_resident_general_entity(id)
@@ -282,7 +299,7 @@ impl Game<'_> {
         // A landed block entity is a new holder: what its clients held of it
         // went with their moving piston's copy.
         for holder in landings {
-            let messages = self.attachment_snapshot(holder);
+            let messages = self.attachment_snapshot(holder, false);
             let senders = self
                 .lan
                 .as_ref()
@@ -297,15 +314,20 @@ impl Game<'_> {
             else {
                 continue;
             };
-            let changes = map.take_sync_changes();
-            if changes.is_empty() {
-                continue;
+            // The owner's own values follow what everyone is sent.
+            for (own, changes) in [
+                (false, map.take_sync_changes()),
+                (true, map.take_owner_sync_changes()),
+            ] {
+                if !changes.is_empty() {
+                    let message = Message {
+                        holder,
+                        replace: false,
+                        changes,
+                    };
+                    messages.push((own, message));
+                }
             }
-            messages.push(Message {
-                holder,
-                replace: false,
-                changes,
-            });
         }
         if messages.is_empty() {
             return;
@@ -318,7 +340,14 @@ impl Game<'_> {
                 let index = RecipientIndex::new(&host.hub);
                 messages
                     .into_iter()
-                    .map(|message| (index.senders(message.holder, &mut retries), message))
+                    .map(|(own, message)| {
+                        let senders = if own {
+                            index.owner_sender(message.holder).into_iter().collect()
+                        } else {
+                            index.senders(message.holder, &mut retries)
+                        };
+                        (senders, message)
+                    })
                     .collect()
             }
             None => return,
@@ -327,7 +356,7 @@ impl Game<'_> {
             self.send_attachment_sync(senders, message);
         }
         for (id, conn, sender) in retries {
-            for message in self.attachment_snapshot(Holder::Entity(id)) {
+            for message in self.attachment_snapshot(Holder::Entity(id), false) {
                 if self.send_attachment_sync(std::slice::from_ref(&sender), &message)
                     && let Some(host) = self.lan.as_mut()
                 {
@@ -476,6 +505,9 @@ impl Game<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "attachment_sync/owner_tests.rs"]
+mod owner_tests;
 #[cfg(test)]
 #[path = "attachment_sync/route_cases_tests.rs"]
 mod route_cases_tests;

@@ -295,6 +295,9 @@ macro_rules! host_attachment_store {
             fn queue_sync(&mut self, holder: Holder, namespace: &str, name: &str) -> AttachmentResult<()> {
                 self.attachments().queue_sync(holder, namespace, name)
             }
+            fn sync_to_owner(&mut self, holder: Holder, namespace: &str, name: &str, resend: bool) -> AttachmentResult<()> {
+                self.attachments().sync_to_owner(holder, namespace, name, resend)
+            }
             fn read_only(&mut self, holder: Holder) -> bool {
                 self.attachments().read_only(holder)
             }

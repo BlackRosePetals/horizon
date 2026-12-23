@@ -52,7 +52,7 @@ Read it field by field:
   `set` runs the codec before changing the value.
 - `copy_on_death` copies the value to the new body on player respawn (it needs a codec).
 - `sync` sends the value to clients that track the holder (it needs a codec; the wire form is the codec's
-  compound).
+  compound). For data only its own player may receive, use an `OwnerAttachmentType` instead.
 
 `COUNTER.get(host, Holder::Level)` returns a clone of the stored value, inserting the default on first access;
 `set` stores a new one. `has` and `get_existing` read without inserting. Holders are `Holder::Level`,

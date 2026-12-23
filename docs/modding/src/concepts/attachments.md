@@ -110,7 +110,7 @@ see [runtime levels](../how-to/world/runtime-levels.md).
 ## Synchronization
 
 You cannot supply a holder-aware default, custom copy handler, conditional serialization,
-recipient predicate or partial synchronization updates. The default is `fn() -> T`;
+recipient predicate (other than the owner alone, below) or partial synchronization updates. The default is `fn() -> T`;
 copying uses the declared policy, and synchronization uses the disk codec rather
 than a separate wire codec.
 
@@ -123,6 +123,27 @@ everyone in the level for the level. A client also gets all of a holder's synced
 when it starts seeing it: a chunk sent (with its block entities), a level joined or
 re-entered, an entity tracked, and its own player. The wire form is the codec's compound, so `sync` requires
 a codec.
+
+For data other players must not receive, such as a quest log or a mana bar, declare an
+`OwnerAttachmentType`. Only the player's own client is sent the value: when it changes, and on
+joining, respawning and changing dimension. Its methods take the player's UUID.
+
+```rust,ignore
+static MANA: OwnerAttachmentType<i32> =
+    OwnerAttachmentType::new("example", "mana", || 20, AttachmentCodec { encode, decode })
+        .copy_on_death();
+
+MANA.set(host, event.player, 15)?;
+```
+
+The value is saved with `owner_sync: 1b`, so a loaded value stays private before its mod reads
+it. `MANA.key()` is the same key as a plain `AttachmentType`, for queries and the original player.
+If a mod saved a key with `sync: true` before, the old value still goes to everyone until the
+new type first reads or writes it. Reading a value never makes it public; only a write through a
+type with `sync: true` does.
+
+This hides the value from other players' clients, not from the server's operators, who can read it
+with `/data get entity`, nor in the save file. Don't keep secrets such as passwords in it.
 
 Values travel on `horizon:attachment_sync`, an engine declaration in the negotiated
 payload table (play, to the client, version 1, optional): only a client whose connection

@@ -14,7 +14,7 @@ pub use {
     },
     horizon_mod_runtime::attachments::{
         AttachmentCodec, AttachmentError, AttachmentForm, AttachmentPolicy, AttachmentStore,
-        AttachmentType, AttachmentValue, AttachmentWrite, Holder,
+        AttachmentType, AttachmentValue, AttachmentWrite, Holder, OwnerAttachmentType,
     },
 };
 // hidden: the game's maps behind the store, not part of the mod surface
