@@ -245,6 +245,64 @@ fn light_broadcast_reaches_direct_holders_once_in_order() {
     assert!(second_rx.try_recv().is_err());
 }
 
+/// On a level with a chunk alias each player holds a chunk at their own alias of it: a block, light
+/// or bulk change reaches them all, whether it was logged at the stored position (a random tick) or
+/// at another player's alias (a placed block).
+#[test]
+fn changes_reach_players_holding_the_chunk_at_another_alias() {
+    use horizon_protocol::ids::play::clientbound::{
+        BLOCK_UPDATE, LEVEL_CHUNK_WITH_LIGHT, LIGHT_UPDATE,
+    };
+    let (mut hub, first) = hub_with_a_guest();
+    let second = add_broadcast_test_guest(&mut hub, 2);
+    let alias = horizon_core::chunk_alias::LevelAlias::new(Some(Arc::new(
+        horizon_core::chunk_alias::RepeatX(64),
+    )));
+    hub.level_alias = alias.clone();
+    // One beside the stored chunk, one a period east of it.
+    for (i, lap) in [(0, 0), (1, 1)] {
+        hub.guests.update(i, |g| {
+            g.position = [f64::from(lap * 1024) + 5.5, 64.0, 5.5];
+            g.sent_chunks.insert((lap * 64, 0));
+        });
+    }
+    let mut world = World::new(horizon_world::registry::BlockStateId(0), 0);
+    world.set_alias(alias);
+    let mut chunk = Chunk::empty(0, 0);
+    chunk.lit = true;
+    world.chunks.insert((0, 0), Arc::new(chunk));
+    let ids = |rx: &std::sync::mpsc::Receiver<crate::lan::Out>| {
+        let mut ids = Vec::new();
+        while let Ok(out) = rx.try_recv() {
+            if let crate::lan::Out::Packet(body) = out {
+                ids.push(horizon_protocol::buf::Reader::new(&body).varint().unwrap());
+            }
+        }
+        ids
+    };
+    for x in [1, 1025] {
+        world.block_log = Some(vec![(x, 64, 3)]);
+        hub.broadcast_block_changes(&mut world);
+        for rx in [&first, &second] {
+            assert_eq!(ids(rx), [BLOCK_UPDATE], "a block changed at {x}");
+        }
+    }
+    world.light_log = Some(
+        [((0, 0), crate::section_mask::SectionMask::single(2))]
+            .into_iter()
+            .collect(),
+    );
+    hub.broadcast_light_changes(&mut world);
+    for rx in [&first, &second] {
+        assert_eq!(ids(rx), [LIGHT_UPDATE]);
+    }
+    world.bulk_log.insert((0, 0));
+    hub.broadcast_block_changes(&mut world);
+    for rx in [&first, &second] {
+        assert_eq!(ids(rx), [LEVEL_CHUNK_WITH_LIGHT]);
+    }
+}
+
 /// Queued one-shot fields wait out a change nobody sees, go in one built tag to
 /// every viewer, and are not sent again; a column sent whole doesn't lose them.
 #[test]

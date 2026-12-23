@@ -14,14 +14,32 @@ use horizon_protocol::{
 use std::{borrow::Cow, sync::Arc};
 
 impl Hub {
+    /// Chunk `key` of the level in place as player `g` was sent it: with a chunk alias the copy
+    /// nearest the player's view, which is where their view and sent chunks are kept. A change is
+    /// logged where it was made, a stored position or any alias of it.
+    fn held_key(&self, g: &Guest, key: (i32, i32)) -> (i32, i32) {
+        if !self.level_alias.is_some() {
+            return key;
+        }
+        let middle = |c: i32| c * 16 + 8;
+        let (vx, vz) = g.view_chunk();
+        let near = [f64::from(middle(vx)), f64::from(middle(vz))];
+        let (x, z) = self
+            .level_alias
+            .nearest_block(middle(key.0), middle(key.1), &[near]);
+        (x >> 4, z >> 4)
+    }
+
     /// The players sent chunk `key` of the level in place: those in it (None), and those whose
-    /// client views it, with the level to wrap with. The chunks each was sent come with it.
+    /// client views it, with the level to wrap with. The key each holds it by ([`Self::held_key`])
+    /// and the chunks each was sent come with it.
     fn chunk_holders(
         &self,
         key: (i32, i32),
     ) -> Vec<(
         usize,
         Option<Level>,
+        (i32, i32),
         &crate::fast_hash::FxHashSet<(i32, i32)>,
     )> {
         let viewed = self.viewed.active();
@@ -29,13 +47,14 @@ impl Hub {
             .filter_map(|i| {
                 let g = &self.guests[i];
                 if self.watches(g) {
+                    let held = self.held_key(g, key);
                     g.sent_chunks
-                        .contains(&key)
-                        .then_some((i, None, &g.sent_chunks))
+                        .contains(&held)
+                        .then_some((i, None, held, &g.sent_chunks))
                 } else if viewed {
                     self.view_here(g)
                         .filter(|v| v.sent.contains(&key))
-                        .map(|v| (i, Some(v.level), &v.sent))
+                        .map(|v| (i, Some(v.level), key, &v.sent))
                 } else {
                     None
                 }
@@ -84,10 +103,10 @@ impl Hub {
             let viewers: Vec<(usize, Option<Level>)> = self
                 .chunk_holders((x, z))
                 .into_iter()
-                .filter(|(_, _, sent)| {
+                .filter(|(_, _, (x, z), sent)| {
                     (-1..=1).any(|dz| (-1..=1).any(|dx| !sent.contains(&(x + dx, z + dz))))
                 })
-                .map(|(i, level, _)| (i, level))
+                .map(|(i, level, ..)| (i, level))
                 .collect();
             if viewers.is_empty() {
                 continue;
@@ -136,7 +155,7 @@ impl Hub {
                     && self.here(g)
                     && g.address == crate::lan::conn::MEMORY_ADDRESS
                     && self.singleplayer_owner == Some(g.uuid)
-                    && !g.sent_chunks.contains(key)
+                    && !g.sent_chunks.contains(&self.held_key(g, *key))
             };
             for key in &bulk {
                 if let Some(chunk) = world.chunks.get(key)
@@ -437,7 +456,7 @@ impl Hub {
     fn holders(&self, key: (i32, i32)) -> Vec<(usize, Option<Level>)> {
         self.chunk_holders(key)
             .into_iter()
-            .map(|(i, level, _)| (i, level))
+            .map(|(i, level, ..)| (i, level))
             .collect()
     }
 }
