@@ -175,19 +175,25 @@ impl Game<'_> {
     /// `tick_tridents` flies rather than `tick_projectiles`: it hit the mob
     /// `mob`, or with `mob` None the block at `block` on its `face`, at `at`.
     /// Whether a mod canceled it.
+    ///
+    /// The mods see the trident in the level, at `index`, and may change or remove it: a
+    /// removed one is left there for the sweep and the answer is None. One they moved or
+    /// turned has outdated the hit, which then counts as canceled.
     pub(super) fn native_trident_impact(
         &mut self,
-        trident: u32,
-        guest: Option<u32>,
+        index: usize,
+        t: super::trident::ThrownTrident,
         mob: Option<u32>,
         block: [i32; 3],
         face: [i32; 3],
         at: Vec3,
-    ) -> bool {
+    ) -> Option<(super::trident::ThrownTrident, bool)> {
         if !self.native_hears_impacts() {
-            return false;
+            return Some((t, false));
         }
-        let owner = self.native_thrower(guest);
+        let (trident, position, velocity) = (t.id, t.position, t.velocity);
+        let owner = self.native_thrower(t.guest);
+        self.tridents.insert(index.min(self.tridents.len()), t);
         let (entity, entity_kind) = match mob {
             Some(id) => {
                 let (entity, kind) = self.native_impact_entity(id);
@@ -209,7 +215,17 @@ impl Game<'_> {
             at: [at.x, at.y, at.z],
             canceled: &mut canceled,
         });
-        canceled
+        if self
+            .persist
+            .removals
+            .contains(&super::commands::Target::Trident(trident))
+        {
+            return None;
+        }
+        let index = self.tridents.iter().position(|t| t.id == trident)?;
+        let t = self.tridents.remove(index);
+        let changed = t.position != position || t.velocity != velocity;
+        Some((t, canceled || changed))
     }
 
     /// The entity id a projectile's hit on the reserved or ordinary `id` stands for: a dragon

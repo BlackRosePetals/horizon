@@ -987,11 +987,18 @@ impl Game<'_> {
                     );
                     (id, at)
                 });
-                let canceled_mob = hit_at.is_some_and(|(id, at)| {
-                    let from = t.position;
+                let canceled_mob = if let Some((id, at)) = hit_at {
                     self.trident_block_effects(&mut t, from, at);
-                    self.native_trident_impact(t.id, t.guest, Some(id), [0; 3], [0; 3], at)
-                });
+                    let Some((back, canceled)) =
+                        self.native_trident_impact(i, t, Some(id), [0; 3], [0; 3], at)
+                    else {
+                        continue;
+                    };
+                    t = back;
+                    canceled
+                } else {
+                    false
+                };
                 if canceled_mob {
                     // No damage, sound or deflection: it flies on.
                 } else if let Some((id, at)) = hit_at {
@@ -1301,21 +1308,26 @@ impl Game<'_> {
                     // doesn't stick the trident, which stays where it would
                     // have hit, still flying.
                     // The hook's `at` is the clip's hit location, before the back-off.
-                    let canceled_block = clip.is_some_and(|(at, block, face)| {
-                        self.native_trident_impact(
-                            t.id,
-                            t.guest,
-                            None,
-                            [block.x, block.y, block.z],
-                            face,
-                            at,
-                        )
-                    });
+                    let canceled_block = if let Some((at, block, face)) = clip {
+                        let cell = [block.x, block.y, block.z];
+                        let Some((back, canceled)) =
+                            self.native_trident_impact(i, t, None, cell, face, at)
+                        else {
+                            continue;
+                        };
+                        t = back;
+                        canceled
+                    } else {
+                        false
+                    };
                     let hit_at = clip.map(|(at, _, _)| at);
                     let clip = clip.map(|(at, block, face)| (back_off(at, flight), block, face));
                     if canceled_block && let Some((stop, _, _)) = clip {
-                        t.position = stop;
-                        t.canceled_impact_inside = true;
+                        // One a mod moved stays where it put it.
+                        if t.position == from {
+                            t.position = stop;
+                            t.canceled_impact_inside = true;
+                        }
                     } else if let Some((stop, block, _)) = clip {
                         // Projectile.onHit on a block: PROJECTILE_LAND at the
                         // block's centre.
@@ -2132,6 +2144,8 @@ mod tests {
                 .unwrap()
                 .clone();
             let mut mob = Mob::new(101, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+            // Grown (0.98 blocks high): a small one is below the trident's path.
+            mob.extra.size = 2;
             mob.extra.set_body(Some("minecraft:tnt".into()));
             mob.extra.armor_attributes = game.motion.attributes.create(&mob.kind.id).map(Box::new);
             sulfur_cube::adopt_body(&mut mob);
@@ -2159,6 +2173,50 @@ mod tests {
                 "the knockback hit sound waits for the mob tick, after the priming: {heard:?}"
             );
         });
+    }
+
+    /// The trident is in the level while the mods hear its impact (the probe looks it up),
+    /// so one of them can discard it there: it then hits nothing.
+    #[test]
+    #[ignore = "daily"]
+    fn a_mod_can_cancel_or_discard_a_trident_in_its_impact() {
+        use crate::game::native_projectiles::impact_probe::{Action, with_probe};
+        use horizon_client::mobs::Mob;
+        use horizon_core::geometry::Vec3;
+        for into_block in [false, true] {
+            for action in [Action::Allow, Action::Cancel, Action::Discard] {
+                with_probe(action, true, |game, observed| {
+                    if into_block {
+                        let stone = game
+                            .pack
+                            .assets
+                            .registry
+                            .default_state("minecraft:stone")
+                            .unwrap();
+                        game.world.set(0, 64, 0, stone).unwrap();
+                    } else {
+                        let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                        game.mobs
+                            .push(Mob::new(101, pig, Vec3::new(0.5, 64.0, 0.5), 0.0));
+                    }
+                    let mut t =
+                        super::ThrownTrident::remote(102, Vec3::new(0.5, 64.5, 3.5), 0.0, 0.0);
+                    t.velocity = Vec3::new(0.0, 0.0, -4.0);
+                    game.tridents.push(t);
+                    game.tick_tridents();
+                    assert_eq!(observed.hits.lock().unwrap().len(), 1);
+                    let allowed = matches!(action, Action::Allow);
+                    if into_block {
+                        let stuck = game.tridents.iter().any(|t| t.in_ground);
+                        assert_eq!(stuck, allowed, "stuck in the block");
+                    } else {
+                        assert_eq!(game.mobs[0].health < 10.0, allowed, "the pig is hurt");
+                    }
+                    let gone = matches!(action, Action::Discard);
+                    assert_eq!(game.entity(102).is_none(), gone);
+                });
+            }
+        }
     }
 
     /// A guest's trident hits with that guest's abilities, whatever the
