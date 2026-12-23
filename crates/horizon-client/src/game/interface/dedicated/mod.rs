@@ -2919,6 +2919,8 @@ impl Game<'_> {
             rate_limit: props.rate_limit,
             enable_status: props.enable_status,
             allowed_connection_ids: props.allowed_connection_id_list(),
+            status_contact_details: props.status_contact_details.clone(),
+            enable_legacy_status: props.enable_legacy_status,
             hide_online_players: props.hide_online_players,
             favicon,
             secure_chat: Some(secure_chat),

@@ -1541,7 +1541,7 @@ pub(super) fn serve(
         Ok(1) => {
             counted.3.first_byte.store(true, Ordering::Release);
             super::flood::reached(super::flood::Stage::FirstByte);
-            if first[0] == 0xFE && shared.enable_status() {
+            if first[0] == 0xFE && shared.enable_status() && shared.config.enable_legacy_status {
                 return serve_legacy(stream, &shared);
             }
         }
