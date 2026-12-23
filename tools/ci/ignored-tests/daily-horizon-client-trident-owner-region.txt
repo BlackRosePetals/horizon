@@ -1,0 +1,1 @@
+horizon-client game::region_entities_tests::a_trident_stays_its_throwers_while_another_region_holds_them lib daily resources

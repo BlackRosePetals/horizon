@@ -846,6 +846,9 @@ pub struct Guest {
     pub attachments: horizon_mod_runtime::attachments::ResidentAttachments,
     /// `ServerPlayer.seenCredits`: the end poem has been shown.
     pub seen_credits: bool,
+    /// `ServerPlayer.wonGame`: the End poem is showing. Vanilla has taken the player out of the level;
+    /// the player waits for its client's PERFORM_RESPAWN.
+    pub won_game: bool,
     /// `ServerPlayer.postEffects` and `postEffectsDirty`.
     pub post_effects: Vec<String>,
     pub post_effects_dirty: bool,
@@ -1318,6 +1321,7 @@ impl Guest {
             warden: Default::default(),
             attachments: Default::default(),
             seen_credits: false,
+            won_game: false,
             post_effects: Vec::new(),
             post_effects_dirty: true,
             recipe_book: Default::default(),

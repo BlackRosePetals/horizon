@@ -50,12 +50,13 @@ fn place(game: &mut Game<'_>, name: &str, at: [i32; 3]) {
 }
 
 fn state_of(game: &Game<'_>) -> String {
-    let play = game.lan.as_ref().unwrap().play.get(&CONN);
+    let host = game.lan.as_ref().unwrap();
+    let play = host.play.get(&CONN);
     format!(
         "{:?} trip {} won {}",
         play.map(|p| p.portal),
         game.on_server_trip(CONN),
-        play.is_some_and(|p| p.won_game)
+        host.hub.guest(CONN).is_some_and(|g| g.won_game)
     )
 }
 

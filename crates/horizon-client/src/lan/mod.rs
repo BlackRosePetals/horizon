@@ -1100,6 +1100,8 @@ pub struct RosterPlace {
     /// Their health and game mode then, for the native mods of the other hubs (`FarPlayer`).
     pub health: f32,
     pub game_mode: i32,
+    /// They watch the End credits, out of every level (`Guest::won_game`).
+    pub won_game: bool,
 }
 
 /// A player another hub holds, as the roster has them: what a native mod running in this hub reads of them

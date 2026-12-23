@@ -1653,6 +1653,7 @@ impl Hub {
                 rotation: [g.yaw, g.pitch],
                 health: g.health,
                 game_mode: g.game_mode,
+                won_game: g.won_game,
             }),
         });
     }
@@ -3778,6 +3779,7 @@ impl Hub {
                         rotation: [g.yaw, g.pitch],
                         health: g.health,
                         game_mode: g.game_mode,
+                        won_game: g.won_game,
                     },
                 )
             })

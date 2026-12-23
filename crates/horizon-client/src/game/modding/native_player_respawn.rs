@@ -28,8 +28,8 @@ impl Game<'_> {
         let won_game = self
             .lan
             .as_ref()
-            .and_then(|host| host.play.get(&conn))
-            .is_some_and(|play| play.won_game);
+            .and_then(|host| host.hub.guest(conn))
+            .is_some_and(|g| g.won_game);
         if won_game {
             if let Some(host) = self.lan.as_mut() {
                 host.play.entry(conn).or_default().respawn_requested = true;

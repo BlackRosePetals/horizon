@@ -254,7 +254,7 @@ impl Game<'_> {
         let spectator = host.hub.guests[gi].spectator();
         let permission = host.hub.guests[gi].permission;
         let won_game = matches!(packet, S::ClientCommand(ref c) if c.action == 0)
-            && host.play.get(&conn).is_some_and(|p| p.won_game);
+            && host.hub.guest(conn).is_some_and(|g| g.won_game);
         match packet {
             S::PlayerAction(a) => match a.action {
                 0 => {

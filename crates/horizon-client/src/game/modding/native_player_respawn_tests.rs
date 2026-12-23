@@ -66,13 +66,11 @@ fn a_dead_player_is_respawned_once() {
 fn a_player_who_won_the_game_is_respawned_alive_as_the_button_does() {
     with_guests(|game| {
         let b = game.players().server_players()[1];
-        game.lan
-            .as_mut()
-            .unwrap()
-            .play
-            .entry(13)
-            .or_default()
-            .won_game = true;
+        let won = |game: &mut super::Game<'_>, on| {
+            let hub = &mut game.lan.as_mut().unwrap().hub;
+            hub.update_guest(13, |g| g.won_game = on).unwrap();
+        };
+        won(game, true);
         assert!(!is_dead(game, 13));
         assert_eq!(b.respawn(game), Ok(()));
         assert!(
@@ -80,13 +78,7 @@ fn a_player_who_won_the_game_is_respawned_alive_as_the_button_does() {
             "the poem's exit is requested, as the packet does"
         );
         assert!(!is_dead(game, 13), "still alive, not respawned in place");
-        game.lan
-            .as_mut()
-            .unwrap()
-            .play
-            .get_mut(&13)
-            .unwrap()
-            .won_game = false;
+        won(game, false);
         game.lan
             .as_mut()
             .unwrap()

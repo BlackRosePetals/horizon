@@ -517,8 +517,9 @@ impl Game<'_> {
             // credits, with no portal or gateway block in its box, has nothing for `handle_server_portal`:
             // its block lookups find nothing, `PortalState::handle` of the idle state changes nothing, and the
             // sweep of a box that did not move is the box itself.
+            let won_game = host.hub.guest(conn).is_some_and(|g| g.won_game);
             let play = host.play.entry(conn).or_default();
-            let idle = play.portal.cooldown == 0 && play.portal.process.is_none() && !play.won_game;
+            let idle = play.portal.cooldown == 0 && play.portal.process.is_none() && !won_game;
             // A level with no portal, End portal or End gateway state in any palette has no block of them for any
             // guest to be in or to sweep: an idle guest has nothing to find in it. Asked again for each idle guest:
             // a write to the level in between (a mod's callback in an earlier guest's trip) moves the chunk map's
@@ -881,7 +882,7 @@ impl Game<'_> {
         let Some(host) = self.lan.as_ref() else {
             return;
         };
-        if host.play.get(&conn).is_some_and(|play| play.won_game) {
+        if host.hub.guest(conn).is_some_and(|g| g.won_game) {
             if host
                 .play
                 .get(&conn)
@@ -901,10 +902,10 @@ impl Game<'_> {
                 let Some(host) = self.lan.as_mut() else {
                     return;
                 };
+                let _ = (host.hub.guests).update_connection(conn, |g| g.won_game = false);
                 // The new `ServerPlayer` keeps no item cooldown (`restoreFrom` copies none).
                 if let Some(play) = host.play.get_mut(&conn) {
                     play.respawn_requested = false;
-                    play.won_game = false;
                     play.forget_item_cooldowns();
                 }
                 // PlayerList.respawn(keepAllPlayerData = true), CHANGED_DIMENSION:
@@ -949,8 +950,7 @@ impl Game<'_> {
                 let _ = host
                     .hub
                     .guests
-                    .update_connection(conn, |g| g.seen_credits = true);
-                host.play.entry(conn).or_default().won_game = true;
+                    .update_connection(conn, |g| (g.seen_credits, g.won_game) = (true, true));
                 // ClientboundGameEventPacket.WIN_GAME.
                 host.hub.send_to(
                     conn,
@@ -3343,13 +3343,13 @@ pub(super) mod credits_respawn_tests {
             ]),
         )]));
         guest.placed = true;
+        guest.won_game = true;
         guest.loaded = true;
         guest.loading = false;
         guest.load_timeout = 0;
         let mut host = game.lan.take().unwrap();
         host.hub.guests.push(guest);
         let play = host.play.entry(2).or_default();
-        play.won_game = true;
         play.respawn_requested = true;
         play.cooldowns.add("minecraft:ender_pearl".into(), 20);
         assert!(host.hub.guests[0].client_loaded());
@@ -3357,7 +3357,7 @@ pub(super) mod credits_respawn_tests {
         game.lan = Some(host);
         game.handle_server_portal(2);
         let host = game.lan.take().unwrap();
-        assert!(!host.play[&2].won_game, "the credits are over");
+        assert!(!host.hub.guests[0].won_game, "the credits are over");
         assert!(
             host.play[&2].cooldowns.is_empty(),
             "PlayerList.respawn's new player keeps no item cooldown"
@@ -3466,8 +3466,9 @@ pub(super) mod credits_respawn_tests {
         use horizon_client::chunk::Chunk;
         let mut resources = None;
         let (mut game, scratch) = server_with_a_nether_anchor(&mut resources);
-        let play = game.lan.as_mut().unwrap().play.entry(2).or_default();
-        play.won_game = true;
+        let host = game.lan.as_mut().unwrap();
+        host.hub.update_guest(2, |g| g.won_game = true).unwrap();
+        let play = host.play.entry(2).or_default();
         play.respawn_requested = true;
 
         game.handle_server_portal(2);

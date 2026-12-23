@@ -784,6 +784,9 @@ horizon_client::game::regions::Game<'_>::answer_region_claims  kind=method  #270
 # Every world open hands its data preload over (`finish_open_world_with_sync`); this one is left for tests.
 horizon_client::game::Game<'_>::finish_open_world  kind=method  #25257
 
+# The End credits flag moved to `lan::guest::Guest::won_game`, where the other regions can see it.
+horizon_client::game::lan_actions::GuestPlay::won_game  kind=field  #27230
+
 # ChunkBatchSizeCalculator moved to horizon_protocol::chunk_batch, which horizon-bots shares.
 horizon_client::game::remote::chunk_batch  #27203
 horizon_client::game::remote::chunk_batch::ChunkBatchSizeCalculator  #27203

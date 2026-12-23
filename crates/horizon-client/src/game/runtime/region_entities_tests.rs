@@ -121,6 +121,64 @@ fn standing_pets_follow_a_remote_owner_only_to_safe_ground() {
     });
 }
 
+/// `ThrownTrident.playerTouch` and its Loyalty: a trident whose thrower stands elsewhere on the server is still
+/// theirs and flies after them. Anybody may take it, and nothing pulls it, while `getOwner()` finds nobody: the
+/// thrower watches the End credits or has left the server.
+#[test]
+#[ignore = "daily"]
+fn a_trident_stays_its_throwers_while_another_region_holds_them() {
+    use horizon_client::lan::playerdata::uuid_ints;
+    crate::game::region_teleport_tests::on_server_stack(|| {
+        region_of_two_far_players(|a, spare, _shared, spares| {
+            let [x, y, z] = a.lan.as_ref().unwrap().hub.guest(12).unwrap().position;
+            let mut id = 700;
+            // One trident at player 12's feet, one with Loyalty out of their reach, both thrown by player 13.
+            let mut check = |a: &mut Game<'_>, owned: bool, case: &str| {
+                a.tridents.retain(|_| false);
+                for (dx, loyalty) in [(0.0, 0), (4.0, 3)] {
+                    id += 1;
+                    let at = Vec3::new(x + dx, y + 0.5, z);
+                    let mut t = super::trident::ThrownTrident::remote(id, at, 0.0, 0.0);
+                    t.stack = horizon_client::items::ItemStack::new("minecraft:trident", 1);
+                    (t.owner_uuid, t.guest) = (Some(uuid_ints(13)), Some(13));
+                    (t.no_physics, t.dealt_damage, t.loyalty) = (true, true, loyalty);
+                    t.pickup = horizon_client::arrows::Pickup::Allowed;
+                    a.tridents.push(t);
+                }
+                a.tick_tridents();
+                let left = if owned { 2 } else { 1 };
+                assert_eq!(a.tridents.len(), left, "{case}: player 12 takes it");
+                let loyal = &a.tridents[left - 1];
+                assert_eq!(loyal.loyalty, 3, "{case}");
+                assert_eq!(loyal.velocity.x > 0.0, owned, "{case}: Loyalty pulls");
+            };
+            let credits = |game: &mut Game<'_>, on| {
+                let hub = &mut game.lan.as_mut().unwrap().hub;
+                hub.update_guest(13, |g| g.won_game = on).unwrap();
+                hub.publish_places();
+            };
+            check(a, true, "same region");
+            credits(a, true);
+            check(a, false, "same region, credits");
+            credits(a, false);
+            check(a, true, "same region, respawned");
+
+            spares.give(spare);
+            let mut b = a.region_topology().born.into_iter().next().unwrap().game;
+            b.lan.as_ref().unwrap().hub.publish_roster();
+            let hub = &a.lan.as_ref().unwrap().hub;
+            assert!(hub.guest(13).is_none(), "the thrower is in the other region");
+            check(a, true, "other region");
+            credits(&mut b, true);
+            check(a, false, "other region, credits");
+            credits(&mut b, false);
+            check(a, true, "other region, respawned");
+            a.lan.as_ref().unwrap().hub.lan.shared.roster_remove(13);
+            check(a, false, "left the server");
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn entities_crossing_between_regions_a_thousand_times_are_neither_lost_nor_doubled() {
