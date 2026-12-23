@@ -1,7 +1,9 @@
 //! A NoAI pig leashed to a fence knot is pulled by the leash
 //! (`Leashable.tickLeash` → `checkElasticInteractions`): its Motion and yaw at
-//! ticks 1, 2 and 5 are vanilla 26.3's exact values
-//! (tools/test_fence_leash_force_parity.py measured them on vanilla).
+//! ticks 1, 2 and 5 are vanilla 26.4.1's exact values, read with `data get
+//! entity` from its dedicated server after the same commands. From tick 2 on
+//! they differ from 26.3's: 26.4's `Mth.sin` and `Mth.cos` round to the
+//! nearest table entry.
 //!
 //! The pig is summoned with a saved fence leash (`leash:[I;8,201,0]`), which
 //! is only pending. The live holder is admitted from the real path at the
@@ -215,18 +217,22 @@ fn a_fence_leash_pulls_a_pig_as_vanilla_does() {
             fence[0], fence[1], fence[2]
         )));
     }
-    // The vanilla 26.3 values (two fresh runs, the same bytes).
+    // The vanilla 26.4.1 values.
     let expected: [(u32, [f64; 3], f32); 3] = [
         (
             1,
             [-0.48261553211124286, 0.0, -0.027147122962104232],
             9.049041,
         ),
-        (2, [-0.895150152015108, 0.0, -0.05025677894260627], 25.98228),
+        (
+            2,
+            [-0.8951502207101971, 0.0, -0.05025718128089012],
+            25.982414,
+        ),
         (
             5,
-            [-1.707933110041183, 0.0, -0.07285963779554705],
-            100.52993,
+            [-1.7079170557947108, 0.0, -0.0728594131259877],
+            100.52992,
         ),
     ];
     let mut tick = 1;
