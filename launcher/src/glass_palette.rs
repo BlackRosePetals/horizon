@@ -391,7 +391,12 @@ impl Launcher {
             .occlude()
             .w(px(560_f32.min(w - 32.)))
             .p(px(8.))
-            .child(div().relative().child(field).child(rows))
+            .child(
+                div()
+                    .relative()
+                    .child(field)
+                    .child(crate::pad_nav::viewport_scope(rows)),
+            )
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
         Some(
             div()

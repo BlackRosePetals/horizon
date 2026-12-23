@@ -63,7 +63,7 @@ impl Launcher {
                 this.menu_closed_at = Some(event.position);
                 cx.notify();
             }))
-            .child(rows);
+            .child(crate::pad_nav::viewport_scope(rows));
         // Anchored by its top right under the picker; it opens upwards instead when the window
         // has no room below for it.
         gpui::deferred(

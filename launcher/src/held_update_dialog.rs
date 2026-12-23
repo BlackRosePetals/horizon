@@ -391,7 +391,7 @@ impl Launcher {
                                 .child(trf("Update {instance}?", &[("instance", &w.name)])),
                         )
                         .child(div().text_size(px(15.)).child(lead))
-                        .child(body)
+                        .child(crate::pad_nav::viewport_scope(body))
                         .child(notes)
                         .children(
                             failed

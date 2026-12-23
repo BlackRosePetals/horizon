@@ -335,17 +335,19 @@ impl Launcher {
                         .child(tr("No version matches.").to_string())
                         .into_any_element()
                 } else {
-                    div()
-                        .id("mc-versions")
-                        .flex()
-                        .flex_col()
-                        .h(px(6. * 32. + 8.))
-                        .p(px(4.))
-                        .overflow_y_scroll()
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
-                        .rounded(px(night::RADIUS_CONTROL))
-                        .children(rows)
-                        .into_any_element()
+                    crate::pad_nav::viewport_scope(
+                        div()
+                            .id("mc-versions")
+                            .flex()
+                            .flex_col()
+                            .h(px(6. * 32. + 8.))
+                            .p(px(4.))
+                            .overflow_y_scroll()
+                            .on_scroll(|_, _, cx| cx.stop_propagation())
+                            .rounded(px(night::RADIUS_CONTROL))
+                            .children(rows),
+                    )
+                    .into_any_element()
                 }
             }
         };
@@ -497,16 +499,18 @@ impl Launcher {
                 Some(l.version.clone()),
             )
         }));
-        div()
-            .id("loader-versions")
-            .flex()
-            .flex_col()
-            .h(px(4. * 28. + 8.))
-            .p(px(4.))
-            .overflow_y_scroll()
-            .rounded(px(night::RADIUS_CONTROL))
-            .children(rows)
-            .into_any_element()
+        crate::pad_nav::viewport_scope(
+            div()
+                .id("loader-versions")
+                .flex()
+                .flex_col()
+                .h(px(4. * 28. + 8.))
+                .p(px(4.))
+                .overflow_y_scroll()
+                .rounded(px(night::RADIUS_CONTROL))
+                .children(rows),
+        )
+        .into_any_element()
     }
 }
 

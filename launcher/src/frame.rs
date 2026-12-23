@@ -636,7 +636,7 @@ impl Launcher {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .child(list)
+                    .child(crate::pad_nav::viewport_scope(list))
                     .when(below, |d| {
                         d.child(
                             div()

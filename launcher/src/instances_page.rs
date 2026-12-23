@@ -643,10 +643,15 @@ impl Launcher {
         .detach();
     }
 
-    pub(super) fn instance_dialog(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn instance_dialog(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<crate::pad_nav::ViewportScope> {
         let t = self.theme;
         if t.glass {
-            return self.glass_instance_dialog(cx);
+            return self
+                .glass_instance_dialog(cx)
+                .map(crate::pad_nav::viewport_scope);
         }
         // The blocky look's dialog closes at once.
         self.instances.leaving = None;
@@ -921,7 +926,7 @@ impl Launcher {
         .max_w(px(600.))
         .child(body)
         .child(foot);
-        Some(
+        Some(crate::pad_nav::viewport_scope(
             div()
                 .id("instance-dialog")
                 .absolute()
@@ -939,7 +944,7 @@ impl Launcher {
                 .on_scroll(|_, _, cx| cx.stop_propagation())
                 .occlude()
                 .child(card),
-        )
+        ))
     }
 
     /// The Play page's row for the selected instance: its folder, and changing, copying or

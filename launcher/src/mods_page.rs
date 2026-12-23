@@ -2581,7 +2581,7 @@ impl Launcher {
                     },
                 )));
             }
-            picker = picker.child(choices);
+            picker = picker.child(crate::pad_nav::viewport_scope(choices));
         }
         div().child(picker)
     }

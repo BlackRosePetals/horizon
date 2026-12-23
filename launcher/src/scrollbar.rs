@@ -154,13 +154,13 @@ impl Scrollbar {
             .flex_col()
             .min_h_0()
             .min_w_0()
-            .child(
+            .child(crate::pad_nav::viewport_scope(
                 content
                     .track_scroll(&self.handle)
                     // The glass look's bar lies over the page's own margin, as an overlay
                     // scrollbar does; the old look keeps a gutter for its track.
                     .mr(px(if theme.glass { 0. } else { GUTTER })),
-            )
+            ))
             .child(
                 canvas(
                     move |bounds, window, _| {

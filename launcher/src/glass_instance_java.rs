@@ -155,7 +155,11 @@ impl Launcher {
         section(
             tr("Minecraft version").into(),
             Some(filters),
-            div().flex().flex_col().child(field).child(list),
+            div()
+                .flex()
+                .flex_col()
+                .child(field)
+                .child(crate::pad_nav::viewport_scope(list)),
         )
     }
 

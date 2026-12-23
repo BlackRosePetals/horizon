@@ -263,11 +263,7 @@ impl Render for Launcher {
                 match k.key.as_str() {
                     "tab" => {
                         KEYBOARD.store(true, Ordering::Relaxed);
-                        if k.modifiers.shift {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
+                        crate::pad_nav::tab(k.modifiers.shift, window, cx);
                     }
                     "escape" if this.welcome_escape() => {}
                     "escape" if this.consent_escape() => {}
@@ -302,7 +298,10 @@ impl Render for Launcher {
                     cx.notify();
                 }
             }))
-            .capture_any_mouse_down(|_, _, _| KEYBOARD.store(false, Ordering::Relaxed))
+            .capture_any_mouse_down(|_, _, _| {
+                KEYBOARD.store(false, Ordering::Relaxed);
+                crate::pad_nav::cancel_pointer_follow();
+            })
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
                 let size = window.viewport_size();
                 this.scene

@@ -52,7 +52,7 @@ impl Launcher {
     pub(super) fn glass_create_dialog(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let creating = self.servers.creating;
         self.servers.create.as_ref()?;
-        let aside = self.create_aside();
+        let aside = crate::pad_nav::viewport_scope(self.create_aside());
         let main = self.create_main(cx);
         let close = cx.listener(move |this, _: &MouseDownEvent, _, cx| {
             if !creating {
@@ -360,7 +360,7 @@ impl Launcher {
                         })),
                 );
             }
-            list.into_any_element()
+            crate::pad_nav::viewport_scope(list).into_any_element()
         };
         let world = section(
             tr("World").into(),

@@ -280,7 +280,9 @@ fn fold(
                     .bg(gpui::black().opacity(0.25))
                     // Inside the frame's outline, when it has one.
                     .rounded_b(px(radius::ROW - if warn { 1. } else { 0. }))
-                    .child(list.bg(gpui::transparent_black())),
+                    .child(crate::pad_nav::viewport_scope(
+                        list.bg(gpui::transparent_black()),
+                    )),
             )
         })
 }

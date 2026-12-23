@@ -496,12 +496,14 @@ mod tests {
                             .h(px(96.))
                     },
                 );
-                div()
-                    .id("viewport")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(rows)
+                crate::pad_nav::viewport_scope(
+                    div()
+                        .id("viewport")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .child(rows),
+                )
             }
         }
 
@@ -596,12 +598,14 @@ mod desktop_tests {
                         .child(format!("Row {index}"))
                 },
             );
-            div()
-                .id("viewport")
-                .size_full()
-                .overflow_y_scroll()
-                .track_scroll(&self.scroll)
-                .child(div().pt(px(320.)).child(rows))
+            crate::pad_nav::viewport_scope(
+                div()
+                    .id("viewport")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(div().pt(px(320.)).child(rows)),
+            )
         }
     }
 

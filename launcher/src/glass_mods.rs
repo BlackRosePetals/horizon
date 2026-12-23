@@ -109,12 +109,12 @@ impl Launcher {
                 .pt(px(40. - crate::glass::CONTENT_INSET))
                 .mb(px(28.))
                 .child(head.w_full().min_w_0())
-                .child(
+                .child(crate::pad_nav::viewport_scope(
                     tabs.id("mods-kind-tabs")
                         .w_full()
                         .overflow_x_scroll()
                         .on_scroll(|_, _, cx| cx.stop_propagation()),
-                )
+                ))
         };
 
         // A project's own page replaces the two cards, as before.

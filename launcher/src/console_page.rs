@@ -716,21 +716,22 @@ impl Launcher {
             None => {}
         }
         let shown = lines.len().saturating_sub(LOG_LINES);
-        let body = self
-            .console
-            .log_box()
-            .h(px(320.))
-            .p(px(10.))
-            .bg(t.well)
-            .children(empty.map(|note| div().text_color(t.muted).child(note)))
-            .children(lines.into_iter().skip(shown).map(|line| {
-                let color = match severity(&line) {
-                    2 => t.danger,
-                    1 => t.warn,
-                    _ => t.ink_soft,
-                };
-                div().text_color(color).child(line)
-            }));
+        let body = crate::pad_nav::viewport_scope(
+            self.console
+                .log_box()
+                .h(px(320.))
+                .p(px(10.))
+                .bg(t.well)
+                .children(empty.map(|note| div().text_color(t.muted).child(note)))
+                .children(lines.into_iter().skip(shown).map(|line| {
+                    let color = match severity(&line) {
+                        2 => t.danger,
+                        1 => t.warn,
+                        _ => t.ink_soft,
+                    };
+                    div().text_color(color).child(line)
+                })),
+        );
         Some((header, section.child(body)))
     }
 }
@@ -1007,42 +1008,43 @@ impl Launcher {
                     .text_color(white(ink::QUIET))
                     .child(title),
             );
-        let log = self
-            .console
-            .log_box()
-            .flex_1()
-            .min_h_0()
-            .px(px(14.))
-            .py(px(10.))
-            .line_height(px(20.))
-            .children(lines.into_iter().skip(shown).map(|line| {
-                let color = match severity(&line) {
-                    2 => ui::danger(),
-                    1 => ui::warn(),
-                    _ => white(0.75),
-                };
-                div().text_color(color).child(line)
-            }))
-            .children(empty.map(|note| div().text_color(white(ink::DIM)).child(note)))
-            .when(retry, |d| {
-                d.child(div().mt(px(10.)).child(
-                    ui::quiet("console-retry", tr("Retry"), 36., &t).on_click(cx.listener(
-                        |this, _: &ClickEvent, _, cx| {
-                            this.console.file = None;
-                            cx.notify();
-                        },
-                    )),
-                ))
-            })
-            .when(game && self.client.is_some(), |d| {
-                d.child(
-                    div()
-                        .mt(px(2.))
-                        .w(px(7.))
-                        .h(px(14.))
-                        .bg(ui::color(ui::look().accent)),
-                )
-            });
+        let log = crate::pad_nav::viewport_scope(
+            self.console
+                .log_box()
+                .flex_1()
+                .min_h_0()
+                .px(px(14.))
+                .py(px(10.))
+                .line_height(px(20.))
+                .children(lines.into_iter().skip(shown).map(|line| {
+                    let color = match severity(&line) {
+                        2 => ui::danger(),
+                        1 => ui::warn(),
+                        _ => white(0.75),
+                    };
+                    div().text_color(color).child(line)
+                }))
+                .children(empty.map(|note| div().text_color(white(ink::DIM)).child(note)))
+                .when(retry, |d| {
+                    d.child(div().mt(px(10.)).child(
+                        ui::quiet("console-retry", tr("Retry"), 36., &t).on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.console.file = None;
+                                cx.notify();
+                            },
+                        )),
+                    ))
+                })
+                .when(game && self.client.is_some(), |d| {
+                    d.child(
+                        div()
+                            .mt(px(2.))
+                            .w(px(7.))
+                            .h(px(14.))
+                            .bg(ui::color(ui::look().accent)),
+                    )
+                }),
+        );
         let terminal = div()
             .flex()
             .flex_col()
@@ -1084,10 +1086,12 @@ mod tests {
                     Level::All,
                 );
                 self.shown = view.lines.join("\n");
-                self.console.log_box().h(px(60.)).children(
-                    view.lines
-                        .into_iter()
-                        .map(|line| div().h(px(20.)).child(line)),
+                crate::pad_nav::viewport_scope(
+                    self.console.log_box().h(px(60.)).children(
+                        view.lines
+                            .into_iter()
+                            .map(|line| div().h(px(20.)).child(line)),
+                    ),
                 )
             }
         }

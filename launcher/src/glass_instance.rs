@@ -226,7 +226,7 @@ impl Launcher {
             .and_then(|id| self.instances.list.iter().find(|i| &i.id == id))
             .cloned();
         let kind = d.java.kind;
-        let aside = self.instance_aside(editing.as_ref(), kind, cx);
+        let aside = crate::pad_nav::viewport_scope(self.instance_aside(editing.as_ref(), kind, cx));
         let main = self.instance_main(editing.as_ref(), kind, cx);
         let close = cx.listener(move |this, _: &MouseDownEvent, _, cx| {
             if !busy {
@@ -998,7 +998,7 @@ impl Launcher {
             .flex_1()
             .min_w_0()
             .child(head)
-            .child(body)
+            .child(crate::pad_nav::viewport_scope(body))
             .child(self.instance_foot(editing, copy, busy, error, cx))
     }
 
