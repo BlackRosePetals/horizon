@@ -571,6 +571,21 @@ fn convert_old_users(props: &ServerProperties, world_dir: &Path) -> bool {
 }
 
 static SETUP: OnceLock<Mutex<Option<Setup>>> = OnceLock::new();
+
+/// The world the dedicated server is about to open, for the data preload beside the resource
+/// load: `None` for a new world, whose packs and generator are not written yet, and in safe
+/// mode, which reads none of the world's packs.
+pub(in crate::game) fn setup_world_dir() -> Option<PathBuf> {
+    let setup = SETUP.get()?.lock().ok()?;
+    let setup = setup.as_ref().filter(|setup| !setup.safe_mode)?;
+    let dir = std::env::current_dir()
+        .ok()?
+        .join(&setup.universe)
+        .join(&setup.level_name);
+    horizon_client::save::level_dat_path(&dir)
+        .is_file()
+        .then_some(dir)
+}
 /// usercache.json (Services.nameToIdCache): used by the server thread only.
 static USER_CACHE: Mutex<Option<UserCache>> = Mutex::new(None);
 
@@ -2514,7 +2529,8 @@ impl Game<'_> {
         let _core = horizon_threads::server_core::dedicated_enabled()
             .then(super::integrated::take_server_core)
             .flatten();
-        self.join_world_rest()?;
+        use horizon_client::spans::startup;
+        startup::time("server.wait_rest", || self.join_world_rest())?;
         // The emergency signal reaches each level's streaming as the server
         // makes it (`share_emergency`), so its waits exit promptly on a
         // worker panic, before the teardown reaches abort_generation.
@@ -2537,6 +2553,7 @@ impl Game<'_> {
         // Main's WorldLoader: a new world's dimensions come from
         // server.properties before the server starts.
         let world_dir = std::env::current_dir()?.join(&universe).join(&level_name);
+        let level_data_step = startup::step("server.level_data");
         // Main.main's `validateAndCreateAccess`, before anything reads or writes the world: a
         // world holding a symbolic link is refused, so no write goes through one.
         horizon_client::title::world_management::validate_world_folder(&world_dir)?;
@@ -2576,6 +2593,7 @@ impl Game<'_> {
             )?
         };
         let initial_packs = captured_packs.into_inner();
+        drop(level_data_step);
         if let Some((upgrade, lock)) = upgrade.filter(|_| !new_world) {
             force_upgrade_existing_world(&world_dir, upgrade, lock)?;
         }
@@ -2640,6 +2658,7 @@ impl Game<'_> {
             ),
         );
         let port = port.unwrap_or(props.server_port as u16);
+        let init_step = startup::step("server.init");
         // MinecraftServer.initializeKeyPair (only online mode uses it).
         log("INFO", "Generating keypair");
         let online = if props.online_mode {
@@ -2709,7 +2728,9 @@ impl Game<'_> {
         load_entities();
         // Apply the ticket policy before the first level restores saved portal tickets.
         self.exploits = load_exploits();
+        drop(init_step);
         log("INFO", &format!("Preparing level \"{level_name}\""));
+        let before_world_step = startup::step("server.before_world");
         let folder = world_dir.to_string_lossy().into_owned();
         // The mods' common and server configs, read before the server starts.
         self.native_configs_server_start(&world_dir, true);
@@ -2766,7 +2787,9 @@ impl Game<'_> {
         .with_feature_seed_salt(feature_seed_salt)
         .with_structure_seed_salt(structure_seed_salt);
         request.initial_packs = initial_packs;
+        drop(before_world_step);
         let prepared = self.prepare_world_and_rules(request)?;
+        let hooks_step = startup::step("server.hooks");
         *startup_began = true;
         self.native_server_about_to_start(true);
         self.gather_permission_nodes(&props.permission_handler);
@@ -2774,9 +2797,10 @@ impl Game<'_> {
         self.native_lifecycle_open_started();
         // `finish_open_world` loads the data packs, which admits the reloadable registries (WorldLoader)
         // before the server listens or reports Ready.
-        let provenance = load_provenance(&world_dir)?;
+        let provenance = startup::time("server.provenance", || load_provenance(&world_dir))?;
         prepared.save.set_provenance(provenance.is_some());
-        self.finish_open_world(prepared)?;
+        drop(hooks_step);
+        startup::time("server.open_world", || self.finish_open_world(prepared))?;
         // Main.main's `access.saveDataTag`: the packs loaded, so their selection is the world's.
         if let Some(safe_mode) = safe_mode {
             safe_mode.keep(self);
@@ -2818,8 +2842,9 @@ impl Game<'_> {
         self.settings.simulation_distance = props.simulation_distance;
         // Nothing is kept around the spawn while nobody is on.
         self.streaming.radius = -1;
-        self.settle_spawn()?;
-        self.prepare_levels()?;
+        startup::time("server.settle_spawn", || self.settle_spawn())?;
+        startup::time("server.prepare_levels", || self.prepare_levels())?;
+        let net_step = startup::step("server.net_config");
         let gate_lists = lists.clone();
         let gate: LoginGate = Arc::new(move |address, uuid, name| {
             // `ServerActivityMonitor.reportLoginActivity`: a login attempt, however it ends. The management
@@ -2971,9 +2996,11 @@ impl Game<'_> {
             guest_commands: true,
             force_game_mode: props.force_game_mode,
         };
+        drop(net_step);
         if let Some(sync) = sync {
-            sync.adopt(&self.pack_files());
+            startup::time("server.sync_adopt", || sync.adopt(&self.pack_files()));
         }
+        let host_step = startup::step("server.lan_host");
         if let Err(e) = self.lan_host(settings, net, config) {
             log("WARN", "**** FAILED TO BIND TO PORT!");
             log("WARN", &format!("The exception was: {e}"));
@@ -2997,6 +3024,8 @@ impl Game<'_> {
             );
             host.hub.transfers = Some(transfers);
         }
+        drop(host_step);
+        let tail_step = startup::step("server.tail");
         self.sync_ops(&lists);
         let anticheat = load_anticheat();
         let anticheat_on = anticheat.enabled;
@@ -3071,6 +3100,7 @@ impl Game<'_> {
                 .is_some_and(|h| h.hub.anticheat_command_level().is_some()) {
             self.refresh_provenance_commands();
         }
+        drop(tail_step);
         log(
             "INFO",
             &format!(

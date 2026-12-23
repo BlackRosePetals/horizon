@@ -671,8 +671,8 @@ pub(super) fn preload_world_data(
     }
 }
 
-/// A launch that names a world (`--world`, `--quickPlaySingleplayer`): the
-/// same preload, started as soon as the block registry and the biomes are
+/// A launch that names a world (`--world`, `--quickPlaySingleplayer`, a
+/// dedicated server's level): the same preload, started as soon as the block registry and the biomes are
 /// loaded, so it overlaps the rest of the startup instead of the world's
 /// opening. Read for the world's own data packs and preset, the bundle and
 /// decoration `make_streaming` asks for; a world they don't fit (one its
@@ -693,6 +693,7 @@ pub(super) fn preload_launch_world(
     let Ok(dir) = std::env::current_dir() else {
         return;
     };
+    // A dedicated server's full path replaces both.
     let world_root = dir.join("saves").join(folder);
     if horizon_client::save::has_conversion_journal(&world_root) {
         return;
@@ -706,12 +707,19 @@ pub(super) fn preload_launch_world(
             // Not behind the server: the world's opening waits for it.
             let _step = startup::step("world.preload");
             let started = std::time::Instant::now();
+            // Refused at its opening, so not read through its links here either. On this
+            // thread, so walking a large world costs the start nothing.
+            if horizon_client::title::world_management::validate_world_folder(&world_root).is_err()
+            {
+                return;
+            }
             // Errors are left for the world opening to report. The world's
             // flags from its level.dat: the feature packs a flag forces on.
             let enabled_features = horizon_client::save::Level::read(&world_root)
                 .map(|l| l.enabled_features)
                 .unwrap_or_default();
-            let (overrides, _) = worldgen_overrides_of(
+            // The entries the world's opening reads, over its packs' biomes.
+            let overrides = live_feature_overrides(
                 &world_root,
                 &resources,
                 &biomes,

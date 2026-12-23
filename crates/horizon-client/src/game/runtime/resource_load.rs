@@ -2,6 +2,7 @@
 //! scoped threads each step runs on, and the core, gameplay and pack tables
 //! read from the prepared resources.
 use super::*;
+use std::borrow::Cow;
 
 #[cfg(test)]
 #[path = "incoming_tests/resource_load_scope.rs"]
@@ -81,11 +82,16 @@ pub(super) fn owns_device_loss_marker(options: &Options) -> bool {
     !options.offscreen && !options.split_guest && !synchronous_startup(options)
 }
 
-/// The local world a client's launch opens at once (`--world`,
-/// `--quickPlaySingleplayer`), whose generator data can load with the game's.
-pub(super) fn launch_world(options: &Options) -> Option<&str> {
+/// The world a launch opens at once, whose generator data can load with the game's: a
+/// client's `--world` or `--quickPlaySingleplayer`, as its folder under `saves`, and a
+/// dedicated server's level, as its full path.
+pub(super) fn launch_world(options: &Options) -> Option<Cow<'_, str>> {
+    if options.execution_role.is_dedicated_server() {
+        return dedicated::setup_world_dir()
+            .and_then(|dir| dir.into_os_string().into_string().ok().map(Cow::Owned));
+    }
     (options.execution_role.is_client() && options.server.is_none() && !options.test_terrain)
-        .then_some(options.world.as_deref())
+        .then_some(options.world.as_deref().map(Cow::Borrowed))
         .flatten()
 }
 
