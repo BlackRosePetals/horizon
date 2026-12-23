@@ -27,7 +27,10 @@ def main():
     (build / 'rust.json').unlink(missing_ok=True)
     harness.run_logged(
         ['cargo', 'test', '--locked', '-p', 'horizon-client', '--lib',
-         'game::dragon::tests::', '--', '--include-ignored'],
+         '--', '--include-ignored', '--exact',
+         # The module's daily tests need the prepared resources and run with the daily tests.
+         'game::dragon::tests::dragon_render_parity_fixture',
+         'game::dragon::tests::dying_dragons_keep_their_flight_pose_between_frames'],
         build, 'rust', env=dict(os.environ, HORIZON_DRAGON_RENDER_OUTPUT=str(build / 'rust.json')))
     expected = json.loads((build / 'client.json').read_text())
     actual = json.loads((build / 'rust.json').read_text())
