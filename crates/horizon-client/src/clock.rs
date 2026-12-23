@@ -486,6 +486,13 @@ impl FixedStep {
     pub fn rate(&self) -> f32 {
         self.manager.base.tickrate()
     }
+    /// `ClientLevel.getRelativeTickSpeed`: the rate over 20 while the level
+    /// ticks faster than 20 a second, else 1 (a slower level does not slow
+    /// the interpolation walk below the normal pace).
+    pub fn relative_tick_speed(&self) -> f32 {
+        let rate = self.rate();
+        if rate > 20.0 { rate / 20.0 } else { 1.0 }
+    }
     pub fn set_rate(&mut self, rate: f32) {
         self.manager.set_tick_rate(rate);
     }

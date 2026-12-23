@@ -123,6 +123,12 @@ fn affect_mob(
                 (false, None)
             }
         }
+        // `AreaEffectCloud.serverTick` branches on
+        // `MobEffect.isInstantaneous` for mobs too (as `cloud_affect` does
+        // outside the loop): saturation and custom instantaneous effects
+        // apply once instead of landing as timed effects, and neither does
+        // anything to a mob here.
+        _ if horizon_client::brewing::effect(id).is_some_and(|d| d.instant) => (false, None),
         // `LivingEntity.addEffect` refuses what the mob cannot be affected by.
         _ => match mob_effect_id(id) {
             Some(name) if mob_can_be_affected(tags, &m.kind.id, id) => {

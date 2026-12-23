@@ -1098,6 +1098,10 @@ impl Game<'_> {
         if let Some(old) = self.mobs.iter_mut().find(|m| m.id == from.id) {
             old.removed = true;
         }
+        // The join succeeded: the replacement carries the portal cooldown
+        // (copied in `transfer_conversion_identity`), so the source's
+        // id-keyed entry goes now.
+        self.portals.entities.remove(&from.id);
         Some(id)
     }
     /// Default position for a summon command (3 blocks in front of the player).
@@ -2133,6 +2137,9 @@ impl Game<'_> {
                         child_name = Some(name);
                     }
                     let child_id = child.id;
+                    // `SPLIT_ON_DEATH`'s convertCommon: each child keeps the
+                    // parent's portal cooldown.
+                    self.copy_portal_cooldown(dying.id, child_id);
                     self.mobs.push(child);
                     self.native_mobs_joined(self.mobs.len() - 1, false);
                     // A mod canceling the join takes the child back out and
@@ -2144,6 +2151,9 @@ impl Game<'_> {
                         self.score.board.remove_from_team(&name);
                     }
                 }
+                // The children carry the parent's cooldown now; its own
+                // portal entry goes with the parent.
+                self.portals.entities.remove(&dying.id);
             }
         }
     }

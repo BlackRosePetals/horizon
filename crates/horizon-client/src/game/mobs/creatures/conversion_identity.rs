@@ -22,6 +22,10 @@ impl Game<'_> {
             self.join_conversion_team(to, &team);
             self.leave_conversion_team(from, &team);
         }
+        // Cooldown only copied here: `convert_to` removes the source entry
+        // once the replacement's join has succeeded, so a rejected join
+        // leaves the surviving mob's cooldown in place.
+        self.copy_portal_cooldown(from, to);
     }
     /// The scoreboard team `from` belongs to, if any: what `Mob.convertTo`
     /// passes on to the mob that replaces it.
@@ -56,6 +60,14 @@ impl Game<'_> {
         {
             self.score.board.remove_from_team(&old_name);
         }
+    }
+    /// `ConversionType.convertCommon`: `to.setPortalCooldown(from.
+    /// getPortalCooldown())`. The cooldown lives in the level's portal state
+    /// keyed by entity id, not on the mob. Only the cooldown crosses (a fresh
+    /// vanilla entity has no portal process); the caller drops the old entry
+    /// once the replacement has joined.
+    pub(super) fn copy_portal_cooldown(&mut self, from: u32, to: u32) {
+        horizon_client::nether_portal::copy_portal_cooldown(&mut self.portals.entities, from, to);
     }
     /// `IEntityExtension.copyAttachmentsFrom(from, false)` (NeoForge's conversion copy): every
     /// attachment of the old mob with a codec, a mod's that isn't loaded included, goes to the
@@ -152,6 +164,54 @@ mod tests {
         });
     }
 
+    /// `ConversionType.convertCommon` copies the portal cooldown
+    /// (`to.setPortalCooldown(from.getPortalCooldown())`): the witch that
+    /// replaces the villager stays out of portals for the villager's
+    /// remaining cooldown, with no portal process of its own.
+    #[test]
+    #[ignore = "daily"]
+    fn a_converted_mob_keeps_its_portal_cooldown() {
+        use horizon_client::nether_portal::{PortalState, Process};
+        use horizon_core::position::BlockPos;
+
+        with_game(|game| {
+            game.options.dedicated = Some(Vec::new());
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:villager")
+                .unwrap()
+                .clone();
+            let villager = Mob::new(500, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+            game.mobs.push(villager.clone());
+            game.portals.entities.insert(
+                500,
+                PortalState {
+                    cooldown: 137,
+                    process: Some(Process {
+                        entry: BlockPos::new(0, 64, 0),
+                        time: 3,
+                        inside: true,
+                    }),
+                },
+            );
+            let witch = game
+                .convert_to(&villager, "minecraft:witch", Params::NONE, false, |_, _| {})
+                .unwrap();
+            let state = game
+                .portals
+                .entities
+                .get(&witch)
+                .expect("the witch's portal state");
+            assert_eq!(state.cooldown, 137, "the cooldown crosses the conversion");
+            assert!(state.process.is_none(), "no portal process crosses with it");
+            assert!(
+                !game.portals.entities.contains_key(&500),
+                "the old mob's entry moved"
+            );
+        });
+    }
+
     /// A converted mob keeps the exact player credit recorded against the
     /// old mob's id: the entry moves to the new id, so its saved
     /// `last_hurt_by_player` and its kill credit name the player that hit it.
@@ -179,6 +239,61 @@ mod tests {
                 .unwrap();
             assert_eq!(game.last_hurt_by_player.get(&witch), Some(&credit));
             assert!(!game.last_hurt_by_player.contains_key(&500), "moved, not copied");
+        });
+    }
+
+    /// `Zombie.killedEntity` converts through `Mob.convertTo`: the zombie
+    /// villager that rises keeps the villager's portal cooldown.
+    #[test]
+    #[ignore = "daily"]
+    fn an_infected_villager_keeps_its_portal_cooldown() {
+        use horizon_client::mobs::Species;
+        use horizon_client::nether_portal::PortalState;
+        use horizon_world::food::Difficulty;
+
+        with_game(|game| {
+            game.world.health_rules.difficulty = Difficulty::Hard;
+            let at = Vec3::new(0.5, 64.0, 0.5);
+            let zombie_kind = game
+                .res
+                .mob_types()
+                .get("minecraft:zombie")
+                .unwrap()
+                .clone();
+            let villager_kind = game
+                .res
+                .mob_types()
+                .get("minecraft:villager")
+                .unwrap()
+                .clone();
+            game.mobs.push(Mob::new(500, zombie_kind, at, 0.0));
+            let mut victim = Mob::new(501, villager_kind, at, 0.0);
+            victim.health = 0.0;
+            game.mobs.push(victim);
+            game.next_entity = 501;
+            game.portals.entities.insert(
+                501,
+                PortalState {
+                    cooldown: 42,
+                    process: None,
+                },
+            );
+            game.zombie_killed(500, 501);
+            let id = game
+                .mobs
+                .iter()
+                .find(|m| m.species() == Species::ZombieVillager && !m.removed)
+                .expect("the zombie villager rose")
+                .id;
+            assert_eq!(
+                game.portals.entities.get(&id).map(|s| s.cooldown),
+                Some(42),
+                "the zombie villager keeps the cooldown"
+            );
+            assert!(
+                !game.portals.entities.contains_key(&501),
+                "the villager's entry moved"
+            );
         });
     }
 

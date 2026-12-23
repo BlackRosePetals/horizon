@@ -45,6 +45,22 @@ pub fn portal_cooldown(entities: &std::collections::HashMap<u32, PortalState>, i
     entities.get(&id).map_or(0, |state| state.cooldown)
 }
 
+/// `ConversionType.convertCommon`'s cooldown share
+/// (`to.setPortalCooldown(from.getPortalCooldown())`) for the id-keyed
+/// portal state: `to` carries `from`'s cooldown (no portal process crosses;
+/// a fresh entity has none), and `from` keeps its entry for the caller to
+/// drop. A cooldown of 0 leaves `to` as it was (0 for a fresh entity).
+pub fn copy_portal_cooldown(
+    entities: &mut std::collections::HashMap<u32, PortalState>,
+    from: u32,
+    to: u32,
+) {
+    let cooldown = portal_cooldown(entities, from);
+    if cooldown > 0 {
+        entities.entry(to).or_default().cooldown = cooldown;
+    }
+}
+
 /// `Entity.saveWithoutId` writes the live `PortalCooldown`: the countdown
 /// `Entity.processPortalCooldown` ticks down, not the value the entity was
 /// loaded with. The write goes over the loaded one, as every other live field

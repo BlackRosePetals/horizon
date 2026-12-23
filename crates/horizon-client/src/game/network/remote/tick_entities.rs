@@ -470,6 +470,9 @@ impl Game<'_> {
                     .map(|m| m.id)
                     .collect()
             });
+        // `SteppedInterpolationHandler.doInterpolate` advances by the level's
+        // relative tick speed, so a hot remote tick rate speeds the walk.
+        let relative_tick_speed = self.clock.relative_tick_speed();
         let Some(r) = self.remote.as_mut() else {
             return;
         };
@@ -614,7 +617,7 @@ impl Game<'_> {
             // Entity.tick: the SteppedInterpolationHandler's step.
             if let Some(at) = stepped
                 .get_mut(&(m.id as i32))
-                .and_then(|h| h.interpolate())
+                .and_then(|h| h.interpolate(relative_tick_speed))
             {
                 place_interpolated(m, at);
             }
@@ -898,7 +901,7 @@ impl Game<'_> {
                     let step = r
                         .stepped
                         .get_mut(&(a.id as i32))
-                        .and_then(|h| h.interpolate());
+                        .and_then(|h| h.interpolate(relative_tick_speed));
                     a.interpolate(step.map(|at| {
                         let p = at.position;
                         (Vec3::new(p[0], p[1], p[2]), at.yaw)

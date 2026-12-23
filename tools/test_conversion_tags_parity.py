@@ -20,15 +20,19 @@ def main():
     report = build / 'report.json'
     report.unlink(missing_ok=True)
     paths = ['crates/horizon-client/src/entity_nbt.rs',
+             'crates/horizon-client/src/nether_portal.rs',
              'crates/horizon-client/src/game/mobs/creatures/mod.rs',
              'crates/horizon-client/examples/probe/conversion_tags_fixture.rs',
              'mods/horizon/src/test/java/dev/horizonlab/parity/VanillaConversionTagsOracle.java',
              'tools/test_conversion_tags_parity.py']
     sources = [lab.ROOT / p for p in paths]
     hashes = base.source_hashes(sources)
-    cases = [[], ['subject'], ['quest', 'subject', 'phase_2'],
-             ['', 'space in tag', 'punctuation:!'], [chr(0x96ea), chr(0x1f600)],
-             [f'tag_{i}' for i in range(1024)]]
+    tag_sets = [[], ['subject'], ['quest', 'subject', 'phase_2'],
+                ['', 'space in tag', 'punctuation:!'], [chr(0x96ea), chr(0x1f600)],
+                [f'tag_{i}' for i in range(1024)]]
+    cooldowns = [0, 137, 42, 0, 300, 1]
+    cases = [{'tags': tags, 'cooldown': cooldown}
+             for tags, cooldown in zip(tag_sets, cooldowns)]
     inputs = build / 'inputs.jsonl'
     inputs.write_text(''.join(json.dumps(c) + '\n' for c in cases), encoding='utf-8')
     classes, dependencies, _ = h.compile_oracle(
@@ -50,8 +54,10 @@ def main():
         sources_sha256=hashes, server_jar_sha256=lab.digest(jars['server'], 'sha256'),
         matched_output_lines=matched, cases=len(cases),
         scope='Actual ConversionType.convertCommon on inert allocated mobs versus the '
-              'production raw-data conversion helper. Empty, named, Unicode and 1024-tag '
-              'sets. No world, conversion tick, native callback, save/reload or selector execution.'))
+              'production raw-data conversion helper and the lib portal-cooldown copy. '
+              'Empty, named, Unicode and 1024-tag sets at portal cooldowns of 0, 1, 42, '
+              '137 and 300. No world, conversion tick, native callback, save/reload or '
+              'selector execution.'))
     print(f'{matched} conversion tag sets match: {report}', flush=True)
 
 

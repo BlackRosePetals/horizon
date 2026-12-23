@@ -1,0 +1,5 @@
+horizon-client game::creatures::conversion_identity::tests::a_converted_mob_keeps_its_portal_cooldown lib daily resources
+horizon-client game::creatures::conversion_identity::tests::an_infected_villager_keeps_its_portal_cooldown lib daily resources
+horizon-client game::potions::tests::a_loaded_cloud_resolves_its_owner_uuid_to_the_live_mob lib daily resources
+horizon-client game::potions::tests::a_cloud_applies_instantaneous_effects_once_not_timed_on_mobs lib daily resources
+horizon-client game::player_kill_credit_tests::a_guests_harming_cloud_credits_the_kill lib daily resources

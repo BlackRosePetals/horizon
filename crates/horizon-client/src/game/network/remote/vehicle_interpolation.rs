@@ -243,11 +243,12 @@ impl Game<'_> {
     /// `Entity.commonTick`: interpolate before travelRidden. The caller
     /// restores the pre-step pose for frame interpolation after the mob tick.
     pub(in crate::game) fn step_driven_mount(&mut self, i: usize) -> Option<PosRot> {
+        let relative_tick_speed = self.clock.relative_tick_speed();
         let r = self.remote.as_mut()?;
         let m = &mut self.mobs[i];
         let id = m.id as i32;
         let h = r.stepped.get_mut(&id)?;
-        let at = h.interpolate()?;
+        let at = h.interpolate(relative_tick_speed)?;
         let old = pose(m.position, m.yaw, m.head_pitch);
         place_interpolated(m, at);
         if h.active() {

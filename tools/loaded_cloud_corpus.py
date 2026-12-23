@@ -49,7 +49,7 @@ def loaded_clouds(cmd, setup, contract='loader', summary=None):
         return uid
 
     def cloud(effect='instant_health', extra='', defaults=False, x=4, amplifier=0,
-              potion=None):
+              potion=None, owner=None, raw_contents=None):
         nonlocal serial
         serial += 1
         uid = f'00000000-0000-00fa-0000-{serial:012x}'
@@ -66,9 +66,12 @@ def loaded_clouds(cmd, setup, contract='loader', summary=None):
                     if effect else '')
         if potion:
             contents = f'potion_contents:{{potion:"minecraft:{potion}"}},'
+        if raw_contents is not None:
+            contents = f'potion_contents:{raw_contents},'
+        owner_field = f'Owner:[I;{",".join(map(str, owner))}],' if owner else ''
         check(f'/summon area_effect_cloud {x} 200 4 '
               f'{{UUID:[I;0,250,0,{serial}],Tags:["cloud_subject","cloud_listener"],'
-              f'Age:0,{fields}{contents}NoGravity:1b}}')
+              f'Age:0,{fields}{contents}{owner_field}NoGravity:1b}}')
         check(f'/execute as {uid} if entity @s[tag=cloud_listener,type=area_effect_cloud]')
         for field in ('UUID', 'Pos', 'Age', 'Radius', 'Duration', 'WaitTime',
                       'ReapplicationDelay', 'RadiusOnUse', 'RadiusPerTick',
@@ -199,6 +202,24 @@ def loaded_clouds(cmd, setup, contract='loader', summary=None):
         cloud(**options)
         step(5)
         health(uid, 22, 0)
+    # An instantaneous effect a mob cannot take as a timed effect (saturation
+    # eats for a player only) applies once and leaves no timed effect on the
+    # pig, and the cloud's stored owner reference survives in its saved data.
+    clean()
+    uid = entity('pig')
+    owner_serial = int(uid.rsplit('-', 1)[1], 16)
+    c = cloud('saturation', owner=[0, 250, 0, owner_serial])
+    step(5)
+    health(uid, 20, 0)
+    read(c, 'Owner')
+    check(f'/execute unless entity @e[nbt={{UUID:[I;0,250,0,{owner_serial}],'
+          'active_effects:[{id:"minecraft:saturation"}]}]')
+    # Contents carrying only a custom colour at the base water colour are not
+    # PotionContents.EMPTY, so the colour is still there in the saved data.
+    clean()
+    c = cloud(None, raw_contents='{custom_color:3694022}')
+    read(c, 'potion_contents.custom_color')
+    check(f'/execute as {c} if entity @s[nbt={{potion_contents:{{custom_color:3694022}}}}]')
 
     # A potion cloud in flowing water: `Entity.baseTick`'s fluid push is
     # written to its live Motion and the water resets a loaded
@@ -213,7 +234,7 @@ def loaded_clouds(cmd, setup, contract='loader', summary=None):
           f'{{UUID:[I;0,250,0,{serial}],Tags:["cloud_subject","cloud_fluid"],'
           'Age:0,Duration:200,WaitTime:20,Radius:0.4f,Motion:[0d,0d,0d],'
           'fall_distance:5d,potion_contents:{custom_effects:[{id:"minecraft:instant_health",'
-          'duration:40,amplifier:0}]},NoGravity:1b}}')
+          'duration:40,amplifier:0}]},NoGravity:1b}')
     check(f'/execute as {fluid_uid} if entity @s[tag=cloud_fluid,type=area_effect_cloud]')
     step(1)
     read(fluid_uid, 'Motion')

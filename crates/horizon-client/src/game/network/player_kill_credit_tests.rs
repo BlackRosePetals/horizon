@@ -6,6 +6,7 @@ use super::*;
 use horizon_client::{
     chunk::Chunk,
     lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig},
+    mobs::Who,
     motion::PlayerMotion,
     scoreboard::RenderType,
     text::Text,
@@ -207,6 +208,41 @@ fn a_guest_killing_another_guest_credits_the_kill() {
     // The host's own body is not the killer.
     assert_eq!(score(&game, super::chat::PLAYER_NAME, "kills"), None);
     assert_eq!(game.stats.get("custom", "minecraft:player_kills"), 0);
+}
+
+/// `AreaEffectCloud` hurts with `indirectMagic(cloud, owner)`: the thrower's
+/// kill, and nothing at all with the `pvp` game rule off.
+#[test]
+#[ignore = "daily"]
+fn a_guests_harming_cloud_credits_the_kill() {
+    use super::{dragon::FightWho, potions::Victim};
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    game.lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest(KILLER_CONN, 3, KILLER, [18.5, 100.0, 9.5]));
+    add_objectives(&mut game);
+    let dose = |game: &mut Game<'_>| {
+        game.cloud_affect(
+            Victim::Player(FightWho::Guest(CONN)),
+            &[("instant_damage", 1, 5)],
+            (&[], &[], 1.0),
+            [22.5, 100.0, 9.5],
+            &Text::literal("cloud"),
+            (Some(Who::Player), Some(KILLER_CONN)),
+        );
+        game.lan.as_ref().unwrap().hub.guests[0].health
+    };
+    assert!(game.run_command("gamerule pvp false"));
+    assert_eq!(dose(&mut game), 20.0, "no harm between players");
+    assert!(game.run_command("gamerule pvp true"));
+    assert_eq!(dose(&mut game), 0.0);
+    game.guest_die(0, CONN);
+    assert_eq!(score(&game, KILLER, "kills"), Some(1));
+    assert_eq!(score(&game, KILLER, "pvp"), Some(1));
 }
 
 /// `LivingEntity.createWitherRose`: a player a wither kills leaves a rose where
