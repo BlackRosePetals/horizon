@@ -85,13 +85,14 @@ PINNED_NAMES = {
         flow_armor_trim_smithing_template furnace host_armor_trim_smithing_template
         raiser_armor_trim_smithing_template rib_armor_trim_smithing_template saddle
         sentry_armor_trim_smithing_template shaper_armor_trim_smithing_template
-        silence_armor_trim_smithing_template smithing_table smoker snout_armor_trim_smithing_template
+        silence_armor_trim_smithing_template smithing_table smoker snout_armor_trim_smithing_template snowball
         spire_armor_trim_smithing_template stonecutter tide_armor_trim_smithing_template
         vex_armor_trim_smithing_template ward_armor_trim_smithing_template
         wayfinder_armor_trim_smithing_template wild_armor_trim_smithing_template
     """.split(),
     "particle_type": """
-        dragon_breath effect entity_effect explosion explosion_emitter flash instant_effect
+        bubble_column_up current_down dragon_breath effect entity_effect explosion explosion_emitter flash
+        instant_effect item
     """.split(),
     # None selects every entry of the registry, in id order: the whole data component table, so a
     # version that registers more components needs no edit here.
@@ -512,6 +513,15 @@ def main():
         lines.append("pub const DROPPED_COMPONENTS: &[(u16, &str)] = &[")
         lines.extend(f'    ({i}, "{name}"),' for i, name in dropped)
         lines.append("];")
+    # An inherited module numbers its particles otherwise, so every version lists its own.
+    old_particles = entries(old_reg, "minecraft:particle_type")
+    new_particles = entries(new_reg, "minecraft:particle_type")
+    known = renames.get("minecraft:particle_type", {})
+    lines.append(f"/// Particle types {old_info['id']} has and the pinned version lacks, by their {old_info['id']} id.")
+    lines.append("pub const DROPPED_PARTICLES: &[(u16, &str)] = &[")
+    lines.extend(f'    ({i}, "{name}"),' for name, i in sorted(old_particles.items(), key=lambda e: e[1])
+                 if name not in new_particles and name not in known)
+    lines.append("];")
     if args.substitutes:
         lines.append(f"/// Stand-ins for pinned block states {old_info['id']} lacks, in the pinned numbering.")
         lines.extend(rust_table("BLOCK_STATE_SUBSTITUTES", state_substitutes(old_blocks, new_blocks)))
@@ -538,6 +548,7 @@ def main():
     lines.append("pub const IDS: super::ids::Ids = super::ids::Ids {")
     if not inherit_components:
         lines.append("    dropped_components: DROPPED_COMPONENTS,")
+    lines.append("    dropped_particles: DROPPED_PARTICLES,")
     if args.substitutes:
         lines.append("    substitutes: super::ids::Substitutes {")
         lines.append("        block_state: BLOCK_STATE_SUBSTITUTES,")

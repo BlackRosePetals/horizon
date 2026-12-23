@@ -175,9 +175,7 @@ fn light_update(payload: &[u8]) -> Result<Vec<u8>> {
 /// options would need them rebuilt.
 pub(super) fn particle_down(ids: &Ids, p: &Particle) -> Option<Particle> {
     let mut p = p.clone();
-    if ids.quirks.simple_spell_particles {
-        p.without_plain_options();
-    }
+    p.without_later_options(ids.quirks);
     p.id = down_or_substitute(ids.particle_type, ids.substitutes.particle_type, p.id)?;
     if let Some(ParticleData::State(s)) = &mut p.data {
         *s = state_down(ids, *s);

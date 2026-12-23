@@ -33,7 +33,7 @@ pub const OPTIONS: &[LaunchOption] = &[
     option(
         "--resources",
         Some("DIR"),
-        "The prepared resources (horizon-prepare's output). Default: `resources` beside the executable, else `.local/horizon-client/26.4.1`.",
+        "The prepared resources (horizon-prepare's output). Default: `resources` beside the executable, else `.local/horizon-client/<Minecraft version>`.",
     ),
     option(
         "--game-dir",

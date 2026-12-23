@@ -1,5 +1,5 @@
-Horizon: Minecraft Java Edition 26.3, rewritten in Rust
-=========================================================
+Horizon: Minecraft Java Edition {minecraft}, rewritten in Rust
+===========================================================
 
 Horizon is an unofficial fan project, not affiliated with, endorsed by or
 connected to Mojang Studios or Microsoft. Minecraft is a trademark of Mojang
@@ -15,12 +15,12 @@ Downloaded this archive directly?
   Get the launcher instead (Download at https://playhorizon.dev); it signs
   you in, prepares Horizon from your own Minecraft: Java Edition and updates it.
 
-  To prepare this folder by hand you need Minecraft Java Edition 26.3, played
+  To prepare this folder by hand you need Minecraft Java Edition {minecraft}, played
   once from the official launcher, and a Java 25 runtime. Then, in this folder:
     ./horizon-prepare --prepare --server-jar PATH/TO/server.jar
     ./horizon-prepare sounds               (optional, for sound)
-  (Windows: horizon-prepare.exe.) The 26.3 server jar is the downloads.server.url
-  in your launcher's versions/26.3/26.3.json. Add --minecraft-dir PATH to both if
+  (Windows: horizon-prepare.exe.) The {minecraft} server jar is the downloads.server.url
+  in your launcher's versions/{minecraft}/{minecraft}.json. Add --minecraft-dir PATH to both if
   your launcher keeps the game elsewhere. Then run
   ./horizon-client (horizon-client.exe on Windows; on macOS the first time:
   right-click > Open). horizon-client --help lists the options.

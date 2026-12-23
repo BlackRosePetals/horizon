@@ -35,8 +35,8 @@ The opening, then Play ([clip](docs/opening.webm)):
   absolute pointer file for portable installations. Nonempty `HORIZON_LAUNCHER_HOME` and `HORIZON_HOME`
   still override their respective roots; remove these overrides before using Move. A missing destination
   fails explicitly instead of silently creating empty data in the default location.
-- **Play**: prepares resources as `PLAY.txt` describes (your launcher's 26.3 install, the
-  26.3 server jar from that version's own json, and Java 25) and copies its sounds from your
+- **Play**: prepares resources as `PLAY.txt` describes (your launcher's Minecraft install, the
+  server jar from that version's own json, and Java 25) and copies its sounds from your
   launcher's asset store (`horizon-prepare sounds`; a launcher install without them only
   leaves the game silent), then starts the client. Cancel or close the launcher to stop
   preparation, including its Java processes. A version with matching preparer sources uses

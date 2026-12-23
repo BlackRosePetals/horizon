@@ -1451,8 +1451,11 @@ pub const NAME_ALIASES: &[(&str, &str, &str)] = &[
         "minecraft:entity_effect",
     ),
 ];
+/// Particle types 1.20.2 has and the pinned version lacks, by their 1.20.2 id.
+pub const DROPPED_PARTICLES: &[(u16, &str)] = &[(43, "minecraft:item_snowball")];
 /// Every table above, as the adapter reads them.
 pub const IDS: super::ids::Ids = super::ids::Ids {
+    dropped_particles: DROPPED_PARTICLES,
     states: (OLD_STATES, PINNED_STATES),
     block_state: super::ids::Remap::Runs {
         up: BLOCK_STATE_UP,

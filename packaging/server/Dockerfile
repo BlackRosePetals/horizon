@@ -1,8 +1,8 @@
 # horizon-server in a container (docs/server.md, section 3). Build context: the repository root:
 #   docker build -f packaging/server/Dockerfile -t horizon-server .
 #
-# The image holds none of Minecraft's files. Prepare them on the host from your own Minecraft 26.4
-# (horizon-prepare --prepare, see packaging/PLAY.txt) and mount the folder it writes, read-only:
+# The image holds none of Minecraft's files. Prepare them on the host from your own Minecraft
+# (horizon-prepare --prepare, docs/hosting.md, section 2) and mount the folder it writes, read-only:
 #   docker run -d --name horizon -p 25565:25565 --stop-timeout 180 \
 #     -v horizon-data:/data \
 #     -v /path/to/.local/horizon-client/26.4.1:/opt/horizon/.local/horizon-client/26.4.1:ro \

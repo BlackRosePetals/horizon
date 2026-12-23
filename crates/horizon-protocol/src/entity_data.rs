@@ -4,7 +4,10 @@
 //! them are kept.
 use crate::{
     Result,
-    adapter::{ids, pinned_ids::particle_type},
+    adapter::{
+        ids,
+        pinned_ids::{self, particle_type},
+    },
     buf::{Codec, Reader, Writer},
     item::{Slot, Stack, Template},
 };
@@ -200,10 +203,9 @@ impl Particle {
             Some(ParticleData::Mod(_) | ParticleData::ModData(..))
         )
     }
-    /// A pinned particle as a client through 1.21.8 knows it: `effect`, `instant_effect`, `dragon_breath` and
-    /// `flash` have no options there (1.21.9 added them), so they carry none.
-    pub fn without_plain_options(&mut self) {
-        if self.has_options_from_1_21_9()
+    /// A pinned particle as a client with these quirks knows it: one whose options came later carries none.
+    pub fn without_later_options(&mut self, quirks: ids::Quirks) {
+        if self.gained_options_after(quirks)
             && matches!(
                 self.data,
                 Some(
@@ -214,16 +216,21 @@ impl Particle {
             self.data = None;
         }
     }
-    /// `dragon_breath`, `effect`, `instant_effect` and `flash`: the particles that gained options in 1.21.9
-    /// (`PowerParticleOption`, `SpellParticleOption`, and the colour of `flash`).
-    fn has_options_from_1_21_9(&self) -> bool {
-        matches!(
-            self.id,
+    /// Whether a version with these quirks registers this particle without the options it has now:
+    /// `dragon_breath`, `effect`, `instant_effect` and `flash` gained theirs in 1.21.9 (`PowerParticleOption`,
+    /// `SpellParticleOption`, and the colour of `flash`), `bubble_column_up` and `current_down` in 26.4
+    /// (`BubbleColumnUpParticleOptions`, `WaterCurrentDownParticleOptions`).
+    fn gained_options_after(&self, quirks: ids::Quirks) -> bool {
+        match self.id {
             particle_type::DRAGON_BREATH
-                | particle_type::EFFECT
-                | particle_type::INSTANT_EFFECT
-                | particle_type::FLASH
-        )
+            | particle_type::EFFECT
+            | particle_type::INSTANT_EFFECT
+            | particle_type::FLASH => quirks.simple_spell_particles,
+            particle_type::BUBBLE_COLUMN_UP | particle_type::CURRENT_DOWN => {
+                quirks.simple_water_particles
+            }
+            _ => false,
+        }
     }
     pub fn read(r: &mut Reader) -> Result<Particle> {
         let id = r.varint()?;
@@ -245,6 +252,19 @@ impl Particle {
             // An id the pinned registry lacks maps to -1, which is also the mod-particle sentinel:
             // it would read the bytes after it as a name.
             match ids::particle(id) {
+                // 26.4 removed `item_snowball`, the crumbs of a plain snowball: `item` draws the same ones.
+                mapped
+                    if mapped < 0
+                        && ids::dropped_particle(id) == Some("minecraft:item_snowball") =>
+                {
+                    return Ok(Particle {
+                        id: particle_type::ITEM,
+                        data: Some(ParticleData::Item(Stack::new(
+                            pinned_ids::item::SNOWBALL,
+                            1,
+                        ))),
+                    });
+                }
                 mapped if mapped < 0 => {
                     return Err(crate::Error::new(format!(
                         "particle type {id} has no pinned counterpart"
@@ -317,9 +337,17 @@ impl Particle {
                 Some(ParticleData::Scalar(1.0))
             }
             particle_type::DRAGON_BREATH | 49 => Some(ParticleData::Scalar(r.f32()?)),
-            // 26.4 `bubble_column_up` (84) and `current_down` (83) carry a
-            // float option (`popChance` / `radius`); they were simple in 26.3.
-            83 | 84 => Some(ParticleData::Scalar(r.f32()?)),
+            // 26.4 gave `bubble_column_up` a `popChance` and `current_down` a `radius`. In 26.3 no bubble
+            // popped, and the radius was WaterCurrentDownParticle.tick's 0.6.
+            particle_type::BUBBLE_COLUMN_UP if ids::quirks().simple_water_particles => {
+                Some(ParticleData::Scalar(0.0))
+            }
+            particle_type::CURRENT_DOWN if ids::quirks().simple_water_particles => {
+                Some(ParticleData::Scalar(0.6))
+            }
+            particle_type::BUBBLE_COLUMN_UP | particle_type::CURRENT_DOWN => {
+                Some(ParticleData::Scalar(r.f32()?))
+            }
             115 => Some(ParticleData::Delay(r.varint()?)),
             60 => {
                 let at = [r.f64()?, r.f64()?, r.f64()?];
@@ -371,8 +399,8 @@ impl Particle {
     pub fn write(&self, w: &mut Writer) {
         w.varint(self.id);
         let Some(data) = &self.data else { return };
-        // A client through 1.21.8 has no options on these (`read` fills in defaults when it reads them back).
-        if self.has_options_from_1_21_9() && ids::quirks_written().simple_spell_particles {
+        // An older client has no options on these (`read` fills in defaults when it reads them back).
+        if self.gained_options_after(ids::quirks_written()) {
             return;
         }
         // Written for a client before 1.21.2: dust colors are three floats (the reverse of `legacy_rgb`).

@@ -365,6 +365,8 @@ pub const DROPPED_COMPONENTS: &[(u16, &str)] = &[
     (40, "minecraft:swing_animation"),
     (45, "minecraft:map_color"),
 ];
+/// Particle types 26.1.2 has and the pinned version lacks, by their 26.1.2 id.
+pub const DROPPED_PARTICLES: &[(u16, &str)] = &[(54, "minecraft:item_snowball")];
 /// Stand-ins for pinned block states 26.1.2 lacks, in the pinned numbering.
 #[rustfmt::skip]
 pub const BLOCK_STATE_SUBSTITUTES: &[(u16, u16, u16)] = &[
@@ -446,6 +448,7 @@ pub const SOUND_EVENT_SUBSTITUTES: &[(u16, u16, u16)] = &[
 /// Every table above, as the adapter reads them.
 pub const IDS: super::ids::Ids = super::ids::Ids {
     dropped_components: DROPPED_COMPONENTS,
+    dropped_particles: DROPPED_PARTICLES,
     substitutes: super::ids::Substitutes {
         block_state: BLOCK_STATE_SUBSTITUTES,
         block: BLOCK_SUBSTITUTES,

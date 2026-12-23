@@ -56,7 +56,7 @@ cask "horizon" do
   end
 
   name "Horizon"
-  desc "Minecraft: Java Edition 26.3 rewritten in Rust"
+  desc "Minecraft: Java Edition rewritten in Rust"
   homepage "https://playhorizon.dev"
 
   auto_updates true

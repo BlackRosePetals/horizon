@@ -195,7 +195,7 @@ try {
     }
     Write-Host "Installed Horizon $Tag in $Target."
     if (-not (Get-ChildItem -Path $GameFiles -ErrorAction SilentlyContinue)) {
-        Write-Host "Next, prepare the game files from your own Minecraft 26.3 (it needs Java 25 and the game installed"
+        Write-Host "Next, prepare the game files from your own Minecraft (it needs Java 25 and the game installed"
         Write-Host "once by the official launcher; see docs/server.md):"
         Write-Host "  horizon-prepare --prepare --server-jar C:\path\to\server.jar"
     }

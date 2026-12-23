@@ -300,6 +300,7 @@ pub mod item {
     pub const SMITHING_TABLE: i32 = 1538;
     pub const SMOKER: i32 = 1533;
     pub const SNOUT_ARMOR_TRIM_SMITHING_TEMPLATE: i32 = 1616;
+    pub const SNOWBALL: i32 = 1155;
     pub const SPIRE_ARMOR_TRIM_SMITHING_TEMPLATE: i32 = 1618;
     pub const STONECUTTER: i32 = 1539;
     pub const TIDE_ARMOR_TRIM_SMITHING_TEMPLATE: i32 = 1615;
@@ -309,6 +310,8 @@ pub mod item {
     pub const WILD_ARMOR_TRIM_SMITHING_TEMPLATE: i32 = 1611;
 }
 pub mod particle_type {
+    pub const BUBBLE_COLUMN_UP: i32 = 84;
+    pub const CURRENT_DOWN: i32 = 83;
     pub const DRAGON_BREATH: i32 = 15;
     pub const EFFECT: i32 = 23;
     pub const ENTITY_EFFECT: i32 = 28;
@@ -316,6 +319,7 @@ pub mod particle_type {
     pub const EXPLOSION_EMITTER: i32 = 29;
     pub const FLASH: i32 = 53;
     pub const INSTANT_EFFECT: i32 = 57;
+    pub const ITEM: i32 = 58;
 }
 pub mod data_component_type {
     pub const CUSTOM_DATA: i32 = 0;

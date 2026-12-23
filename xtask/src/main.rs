@@ -378,7 +378,14 @@ fn package(binary: &Path, out: &Path) -> Result<(), String> {
     copy_runtime("package", binary, out)?;
     copy_exporters(&repo.join("exporters"), &out.join("exporters"))?;
     let play = repo.join("packaging/PLAY.txt");
-    copy(&play, &out.join("PLAY.txt"))
+    let text = fs::read_to_string(&play).map_err(|e| format!("{}: {e}", play.display()))?;
+    let out = out.join("PLAY.txt");
+    fs::write(&out, play_text(&text)).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// PLAY.txt as players get it: `{minecraft}` is the version this build plays.
+fn play_text(text: &str) -> String {
+    text.replace("{minecraft}", horizon_core::version::VANILLA_VERSION)
 }
 
 fn package_server(engine: &Path, out: &Path) -> Result<(), String> {
@@ -602,6 +609,14 @@ fn extract(tar: &[u8], out: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_txt_names_the_version_this_build_plays() {
+        let text = play_text(include_str!("../../packaging/PLAY.txt"));
+        assert!(text.starts_with("Horizon: Minecraft Java Edition 26.4.1, rewritten in Rust\n"));
+        assert!(text.contains("versions/26.4.1/26.4.1.json"));
+        assert!(!text.contains('{'));
+    }
 
     fn header(name: &str, mode: u32, size: usize, kind: u8) -> Vec<u8> {
         let mut h = vec![0u8; 512];

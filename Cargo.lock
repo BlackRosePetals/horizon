@@ -8851,6 +8851,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "horizon-addresses",
+ "horizon-core",
  "horizon-mod-api-gen",
  "horizon-mod-package",
  "horizon-theme",

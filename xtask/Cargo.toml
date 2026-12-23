@@ -11,6 +11,8 @@ description = "Repository tasks: cargo run -p xtask -- package BINARY OUTDIR | t
 horizon-mod-api-gen = { path = "../crates/horizon-mod-api-gen" }
 # `mixins-tool`: the pin, the carried patch and its applier, shared with the launcher.
 horizon-addresses = { path = "../crates/horizon-addresses" }
+# The Minecraft version PLAY.txt names.
+horizon-core = { path = "../crates/horizon-core" }
 horizon-mod-package = { path = "../crates/horizon-mod-package", default-features = false }
 horizon-theme = { path = "../crates/horizon-theme" }
 
