@@ -523,16 +523,17 @@ pub fn villager_murdered<L: VillagerLevel + ?Sized>(
     victim: &Mob,
     by_player: bool,
     killer: Option<u32>,
-) {
+) -> Vec<u32> {
     if victim.species() != Species::Villager || !by_player {
-        return;
+        return Vec::new();
     }
     let Some(uuid) = l.player_uuid_of(killer) else {
-        return;
+        return Vec::new();
     };
     let snapshot: Vec<_> = l.mobs().iter().map(|m| m.seen(None, l.items())).collect();
     let witnesses =
         villager_brain::murder_witnesses(&mut victim.clone(), &l.mob_world_seen(&snapshot));
+    let mut told = Vec::new();
     for id in witnesses {
         let p = l.parts();
         let Some(m) = p.mobs.iter_mut().find(|m| m.id == id) else {
@@ -543,7 +544,9 @@ pub fn villager_murdered<L: VillagerLevel + ?Sized>(
             GossipType::MajorNegative,
             gossip::REPUTATION_CHANGE_PER_EVENT,
         );
+        told.push(id);
     }
+    told
 }
 
 /// Retain the accepted trade's actual player until the eligible mob AI

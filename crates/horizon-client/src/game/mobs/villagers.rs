@@ -266,7 +266,37 @@ impl Game<'_> {
     /// player kill one remember it as a major wrong.
     /// `killer` is the guest connection that last hurt it (None: the host).
     pub(super) fn villager_murdered(&mut self, victim: &Mob, by_player: bool, killer: Option<u32>) {
-        horizon_gameplay::villagers::villager_murdered(self, victim, by_player, killer);
+        let witnesses =
+            horizon_gameplay::villagers::villager_murdered(self, victim, by_player, killer);
+        // `Villager.onReputationEventFrom(VILLAGER_KILLED, killer)`: a
+        // witness trading with the killer recomputes its special prices
+        // from the new reputation right away.
+        let Some(uuid) = self.player_uuid_of(killer) else {
+            return;
+        };
+        for id in witnesses {
+            if self.villager_trading_player_uuid(id) == Some(uuid) {
+                self.villager_prices_refresh(id);
+            }
+        }
+    }
+    /// `Villager.getTradingPlayer`'s UUID: the host while its merchant
+    /// screen is open on `id`, else the guest trading with it. Vanilla
+    /// holds one trading player per merchant; Horizon can hold the host
+    /// screen and a guest screen on the same mob at once, and then the
+    /// host wins here, so a guest killer's refresh waits for the next
+    /// refresh of that screen.
+    fn villager_trading_player_uuid(&self, id: u32) -> Option<[i32; 4]> {
+        if self
+            .station
+            .as_ref()
+            .and_then(|s| s.merchant.as_ref())
+            .is_some_and(|m| m.mob == Some(id))
+        {
+            return self.player_uuid_of(None);
+        }
+        self.lan_trade_conn(id)
+            .and_then(|conn| self.player_uuid_of(Some(conn)))
     }
     /// Retain the accepted trade's actual player until the eligible mob AI
     /// phase, including across menu close. XP and rewards stay in the session.

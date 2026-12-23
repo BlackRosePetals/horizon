@@ -530,6 +530,14 @@
   {
     "package": "horizon-client",
     "target": "lib",
+    "test": "game::inventory_add::inventory_add_tests::inventory_add_matches_the_vanilla_oracle",
+    "path": "crates/horizon-client/src/game/items/inventory_add.rs",
+    "reason": "parity harness: tools/test_inventory_add_parity.py runs it",
+    "rationale": "The Rust side of the game-side inventory-add parity harness, run by its own driver: python tools/test_inventory_add_parity.py compiles the vanilla Inventory.add oracle, runs it, then selects this test with --include-ignored and HORIZON_INVENTORY_ADD_ORACLE pointing at the oracle output, and compares placements case by case. The test asserts nothing without that variable, so daily shards have nothing to run here; the driver runs it wherever the harness runs (the parity job, which a maintainer starts on a fork's pull request, and main's own parity run)."
+  },
+  {
+    "package": "horizon-client",
+    "target": "lib",
     "test": "game::interaction_click_parity_tests::a_click_on_a_server_interaction_consumes_like_vanilla",
     "path": "crates/horizon-client/src/game/items/interaction_click_parity_tests.rs",
     "reason": "parity harness: tools/test_interaction_click_parity.py runs it",

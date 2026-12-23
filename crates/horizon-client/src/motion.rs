@@ -1380,7 +1380,11 @@ impl MotionWorld<'_, '_, '_> {
             self.player.ground.on_ground = false;
         }
         if self.player.flying {
-            self.player.fall_distance = 0.0;
+            // `Player.aiStep`: `abilities.flying && !isPassenger()` resets
+            // the fall distance; a flying passenger keeps accumulating it.
+            if !self.player.is_passenger {
+                self.player.fall_distance = 0.0;
+            }
             if self.player.ground.on_ground && !self.player.spectator {
                 self.player.flying = false;
             }

@@ -1,0 +1,1 @@
+horizon-client game::villagers::witness_tests::murder_by_the_trading_player_refreshes_the_witnesss_special_prices lib daily resources
