@@ -166,8 +166,9 @@ fn light_update(payload: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// A particle in 26.2's numbering, its block state too, or its stand-in; `None` when 26.2 has neither (a
-/// native mod's particle). The options stay: the stand-ins in the 26.2 tables (pinned 43..=45 as 41)
-/// carry none, as the particles they stand for; a stand-in with other options would need them rebuilt.
+/// native mod's particle) or lacks the item it shows. The options stay: the stand-ins in the 26.2
+/// tables (pinned 43..=45 as 41) carry none, as the particles they stand for; a stand-in with other
+/// options would need them rebuilt.
 pub(super) fn particle_down(ids: &Ids, p: &Particle) -> Option<Particle> {
     let mut p = p.clone();
     if ids.quirks.simple_spell_particles {
@@ -176,6 +177,10 @@ pub(super) fn particle_down(ids: &Ids, p: &Particle) -> Option<Particle> {
     p.id = down_or_substitute(ids.particle_type, ids.substitutes.particle_type, p.id)?;
     if let Some(ParticleData::State(s)) = &mut p.data {
         *s = state_down(ids, *s);
+    }
+    // The item of an item particle can't be empty: crumbs of one the client lacks aren't shown.
+    if let Some(ParticleData::Item(s)) = &p.data {
+        down_or_substitute(ids.item, ids.substitutes.item, s.item)?;
     }
     Some(p)
 }

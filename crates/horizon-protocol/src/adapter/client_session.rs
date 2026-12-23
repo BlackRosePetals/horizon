@@ -42,13 +42,13 @@ use super::{
     ServerVersion,
     ids::{self, Ids, Way, down_or_substitute},
     layout_26_2,
-    pinned_ids::{entity_type::EXPERIENCE_ORB, item::BARRIER},
+    pinned_ids::entity_type::EXPERIENCE_ORB,
     translate::{packet_ids_entity::FALLING_BLOCK, swing_id},
 };
 use crate::{
     Result, State,
     buf::{Codec, Reader, Writer},
-    entity_data::{ParticleData, Value, serializer},
+    entity_data::{Value, serializer},
     ids as packet_ids,
     packets::{configuration, play},
 };
@@ -1858,16 +1858,7 @@ fn renumber(ids: &Ids, p: &mut play::Clientbound) -> Option<()> {
             b.state = state_down(ids, b.state);
             Some(())
         }
-        // A template has no empty form: an icon the client has no item for is a barrier, as in
-        // `layout_26_2::advancements`.
-        play::Clientbound::UpdateAdvancements(a) => {
-            for display in a.added.iter_mut().filter_map(|a| a.display.as_mut()) {
-                if down_or_substitute(ids.item, ids.substitutes.item, display.icon.item).is_none() {
-                    display.icon = crate::item::Stack::new(BARRIER, 1);
-                }
-            }
-            Some(())
-        }
+        play::Clientbound::UpdateAdvancements(_) => Some(()),
         // A menu the client lacks (26.4's jukebox) has nothing to open: the screen is not sent.
         play::Clientbound::OpenScreen(s) => {
             s.menu = ids.menu.down(s.menu)?;
@@ -2001,20 +1992,12 @@ const JUKEBOX_SONG_EVENT: i32 = 1010;
 
 /// One entity data value renumbered for the older client: false drops it (a particle it lacks).
 fn entity_value(ids: &Ids, kind: i32, value: &mut Value) -> bool {
-    let particle = |p: &mut crate::entity_data::Particle| {
-        if ids.quirks.simple_spell_particles {
-            p.without_plain_options();
+    let particle = |p: &mut crate::entity_data::Particle| match world::particle_down(ids, p) {
+        Some(down) => {
+            *p = down;
+            true
         }
-        if let Some(ParticleData::State(s)) = &mut p.data {
-            *s = state_down(ids, *s);
-        }
-        match down_or_substitute(ids.particle_type, ids.substitutes.particle_type, p.id) {
-            Some(id) => {
-                p.id = id;
-                true
-            }
-            None => false,
-        }
+        None => false,
     };
     match value {
         // DYE_COLOR (43) came with 26.3 and only the cushion (also new in 26.3, never spawned for an older
@@ -3169,6 +3152,236 @@ mod tests {
         );
         assert_eq!(r.varint().unwrap(), 1, "one scattered particle is left");
         assert_eq!(r.varint().unwrap(), 33);
+    }
+
+    /// 26.3 has 1658 items (its registries report), disconnects on any other id, and an item template
+    /// can't be empty: every 26.4 item goes through each packet that shows an item's crumbs.
+    #[test]
+    fn a_26_3_client_gets_no_unknown_item_in_a_particle_or_template() {
+        use crate::adapter::pinned_ids::{item::BARRIER, particle_type};
+        use crate::entity_data::{Particle, ParticleData};
+        use crate::item::{Stack, Template};
+        const ITEM_PARTICLE: i32 = 58;
+        let ids = ServerVersion::V26_3.ids().unwrap();
+        // A template as 26.3 reads it: the item, its count, no components.
+        let template = |r: &mut Reader| {
+            let item = r.varint().unwrap();
+            assert!((0..1658).contains(&item), "item {item}");
+            assert_eq!([(); 3].map(|_| r.varint().unwrap()), [1, 0, 0]);
+            item
+        };
+        let own_particle = ids.particle_type.down(ITEM_PARTICLE).unwrap();
+        let mut lacking = 0;
+        for item in 0..1686 {
+            let own = ids.item.down(item);
+            lacking += usize::from(own.is_none());
+            let crumbs = Particle {
+                id: ITEM_PARTICLE,
+                data: Some(ParticleData::Item(Stack::new(item, 1))),
+            };
+
+            let sent = read_as_26_3(&play::Clientbound::Explode(play::Explode {
+                center: [0.0; 3],
+                radius: 4.0,
+                block_count: 1,
+                particle: Some(crumbs.clone()),
+                sound: None,
+                block_particles: vec![play::ExplosionParticle {
+                    particle: crumbs.clone(),
+                    scaling: 1.0,
+                    speed: 0.5,
+                    weight: 1,
+                }],
+            }));
+            // After the centre, the radius, the block count and the absent knockback.
+            let mut r = Reader::new(&sent[33..]);
+            let main = r.varint().unwrap();
+            if own.is_some() {
+                assert_eq!((main, Some(template(&mut r))), (own_particle, own));
+            } else {
+                assert_eq!(main, particle_type::EXPLOSION);
+            }
+            assert_eq!(r.varint().unwrap(), 0, "a sound sent in full");
+            assert_eq!(r.string(32767).unwrap(), "minecraft:intentionally_empty");
+            assert!(!r.bool().unwrap());
+            assert_eq!(r.varint().unwrap(), i32::from(own.is_some()), "scattered");
+            if own.is_some() {
+                assert_eq!(r.varint().unwrap(), own_particle);
+                assert_eq!(Some(template(&mut r)), own);
+            }
+
+            let level = play::Clientbound::LevelParticles(play::LevelParticles {
+                particle: crumbs.clone(),
+                override_limiter: false,
+                always_show: false,
+                pos: [0.0; 3],
+                dist: [0.0; 3],
+                max_speed: [0.0; 3],
+                count: 1,
+                randomization: 0,
+            });
+            let sent = ClientSession::in_play(ServerVersion::V26_3)
+                .clientbound(&level.encode())
+                .unwrap();
+            assert_eq!(sent.is_some(), own.is_some(), "particles of item {item}");
+            if let Some(sent) = sent {
+                // The item particle's options end the packet.
+                let mut w = Writer::new();
+                w.varint(own_particle);
+                w.varint(own.unwrap());
+                w.data.extend([1, 0, 0]);
+                assert!(sent.windows(w.data.len()).any(|part| part == w.data));
+            }
+
+            let mut value = Value::Particles(vec![crumbs]);
+            entity_value(ids, 0, &mut value);
+            let Value::Particles(kept) = value else {
+                unreachable!()
+            };
+            assert_eq!(kept.len(), usize::from(own.is_some()));
+
+            // Where a template is written with nothing left out before: an item 26.3 knows.
+            let mut w = Writer::new();
+            {
+                let _down = ids::renumbering(ids, ids::Way::Down);
+                Template::write(&Stack::new(item, 1), &mut w);
+            }
+            let written = template(&mut Reader::new(&w.data));
+            assert_eq!(written, own.or(ids.item.down(BARRIER)).unwrap());
+        }
+        assert_eq!(lacking, 28);
+    }
+
+    /// A decorated pot's sides: templates for 26.3, bare item ids for 26.2 and older, with a brick for a
+    /// bare side. The remainder of an eaten item is a stack that can't be empty.
+    #[test]
+    fn an_older_client_gets_no_unknown_item_in_a_pot_side_or_remainder() {
+        use crate::adapter::pinned_ids::item::BARRIER;
+        use crate::item::{Component, Stack, Template, component, write_value};
+        const BRICK: i32 = 1166;
+        let down = |version: ServerVersion, kind, pinned: &Writer| {
+            let _down = ids::renumbering(version.ids().unwrap(), ids::Way::Down);
+            let mut w = Writer::new();
+            write_value(kind, &Component::Raw(pinned.data.clone()), &mut w);
+            w.data
+        };
+        let bytes = |ids: &[i32]| {
+            let mut w = Writer::new();
+            ids.iter().for_each(|&id| w.varint(id));
+            w.data
+        };
+        for item in 0..1686 {
+            let mut stack = Writer::new();
+            Template::write(&Stack::new(item, 1), &mut stack);
+            // Back and right are bare.
+            let mut pot = Writer::new();
+            for side in [false, true, false, true] {
+                pot.bool(side);
+                if side {
+                    pot.bytes(&stack.data);
+                }
+            }
+            let sent = down(ServerVersion::V26_3, component::POT_DECORATIONS, &pot);
+            let expected = match ServerVersion::V26_3.ids().unwrap().item.down(item) {
+                Some(own) => bytes(&[0, 1, own, 1, 0, 0, 0, 1, own, 1, 0, 0]),
+                None => vec![0; 4],
+            };
+            assert_eq!(sent, expected, "item {item} for 26.3");
+
+            for version in [
+                ServerVersion::V26_2,
+                ServerVersion::V1_21_11,
+                ServerVersion::V1_21_4,
+            ] {
+                let ids = version.ids().unwrap();
+                let own = down_or_substitute(ids.item, ids.substitutes.item, item);
+                let brick = ids.item.down(BRICK).unwrap();
+                let side = own.unwrap_or(brick);
+                assert_eq!(
+                    down(version, component::POT_DECORATIONS, &pot),
+                    bytes(&[4, brick, side, brick, side]),
+                    "item {item} for {version:?}"
+                );
+            }
+
+            let ids = ServerVersion::V1_21_11.ids().unwrap();
+            let own = down_or_substitute(ids.item, ids.substitutes.item, item)
+                .or(ids.item.down(BARRIER))
+                .unwrap();
+            assert_eq!(
+                down(ServerVersion::V1_21_11, component::USE_REMAINDER, &stack),
+                bytes(&[1, own, 0, 0]),
+                "remainder {item}"
+            );
+        }
+    }
+
+    /// The client names a bundle's item by its place (`ServerboundSelectBundleItemPacket`), so one it lacks
+    /// is a barrier there, and an empty slot in a container; a crossbow leaves an unknown projectile out.
+    #[test]
+    fn an_older_client_keeps_the_places_in_a_bundle_and_container() {
+        use crate::adapter::pinned_ids::item::BARRIER;
+        use crate::item::{Component, Stack, Template, component, write_value};
+        const APPLE: i32 = 900;
+        const LACKING: i32 = 12;
+        for version in [
+            ServerVersion::V26_3,
+            ServerVersion::V26_2,
+            ServerVersion::V1_21_11,
+            ServerVersion::V1_21_4,
+        ] {
+            let ids = version.ids().unwrap();
+            assert_eq!(ids.item.down(LACKING), None);
+            let own = |item| ids.item.down(item).unwrap();
+            let written = |kind, c: &Component| {
+                let _down = ids::renumbering(ids, ids::Way::Down);
+                let mut w = Writer::new();
+                write_value(kind, c, &mut w);
+                w.data
+            };
+            // The item first, or before 26.1 the count.
+            let list = |stacks: &[(i32, i32)]| {
+                let mut w = Writer::new();
+                w.varint(stacks.len() as i32);
+                for &(item, count) in stacks {
+                    let head = if ids.quirks.count_first_templates {
+                        [count, item]
+                    } else {
+                        [item, count]
+                    };
+                    head.iter().for_each(|&v| w.varint(v));
+                    w.bytes(&[0, 0]);
+                }
+                w.data
+            };
+            let stacks = Component::Stacks(vec![Stack::new(LACKING, 3), Stack::new(APPLE, 2)]);
+            assert_eq!(
+                written(component::BUNDLE_CONTENTS, &stacks),
+                list(&[(own(BARRIER), 3), (own(APPLE), 2)]),
+                "bundle for {version:?}"
+            );
+            assert_eq!(
+                written(component::CHARGED_PROJECTILES, &stacks),
+                list(&[(own(APPLE), 2)]),
+                "crossbow for {version:?}"
+            );
+
+            // Container slots, pinned: each a flag, then its template.
+            let mut slots = Writer::new();
+            slots.varint(2);
+            for item in [LACKING, APPLE] {
+                slots.bool(true);
+                Template::write(&Stack::new(item, 2), &mut slots);
+            }
+            let sent = written(component::CONTAINER, &Component::Raw(slots.data));
+            let mut expected = Writer::new();
+            expected.bytes(&[2, 0]);
+            if !ids.quirks.stacks_in_components {
+                expected.bool(true);
+            }
+            expected.bytes(&list(&[(own(APPLE), 2)])[1..]);
+            assert_eq!(sent, expected.data, "container for {version:?}");
+        }
     }
 
     #[test]

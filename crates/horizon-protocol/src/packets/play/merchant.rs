@@ -3,7 +3,7 @@ use crate::{
     Error, Result,
     adapter::{ids, pinned_ids::item::BARRIER},
     buf::{Bool, Codec, Reader, VarInt, Writer},
-    item::{Component, Slot, Stack},
+    item::{Component, Slot, Stack, never_empty},
     packet,
 };
 
@@ -119,7 +119,8 @@ impl Codec<Vec<NetOffer>> for Offers {
         w.varint(v.len() as i32);
         for o in v {
             cost(&o.cost_a, w);
-            Slot::write(&Some(older_result(&o.result)), w);
+            // An empty result is refused ("Empty ItemStack not allowed").
+            Slot::write(&Some(never_empty(&o.result).into_owned()), w);
             w.bool(o.cost_b.is_some());
             if let Some(b) = &o.cost_b {
                 cost(b, w);
@@ -140,16 +141,6 @@ fn older_item(item: i32) -> i32 {
     match ids::item(item) {
         id if id >= 0 => id,
         _ => ids::item(BARRIER),
-    }
-}
-/// A trade's result as an older client is sent it: the stack, or a barrier of the same count when that client
-/// has no id for the item. An empty result is refused ("Empty ItemStack not allowed"), see [`older_item`].
-fn older_result(result: &Stack) -> Stack {
-    let lacks = matches!(ids::active(), Some((_, ids::Way::Down))) && ids::item(result.item) < 0;
-    if lacks {
-        Stack::new(BARRIER, result.count)
-    } else {
-        result.clone()
     }
 }
 packet!(
