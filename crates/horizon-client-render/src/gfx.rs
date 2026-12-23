@@ -11004,7 +11004,7 @@ impl Renderer {
             visible.clear();
         } else if !self.lod_tracker.waiting_for_batch(&self.lods) {
             self.lods.visible(camera, &view, now, &mut visible_lods);
-            visible_lods.sort_unstable_by_key(|v| (v.distance, v.key));
+            resident::sort_by_distance(&mut visible_lods, |v| v.distance, |v| v.key);
         }
         let mut shadow_visible = std::mem::take(&mut self.shadow_visible);
         shadow_visible.clear();
@@ -11062,11 +11062,10 @@ impl Renderer {
                 self.sort_unseen(&mut encoder, v.slot, v.key, camera);
             }
             // Far tiles cast within the shadow camera's box (the pack's map distance).
-            shadow_lods.extend(
-                self.lods
-                    .iter()
-                    .filter_map(|(&key, tile)| tile.shadow_caster(key, camera, &light, now)),
-            );
+            shadow_lods.extend(self.lods.places().filter_map(|(at, &key, tile)| {
+                let caster = tile.shadow_caster(key, camera, &light, now)?;
+                Some(lod::Visible { at, ..caster })
+            }));
             shadow_lods.sort_unstable_by_key(|v| v.key);
         }
         crate::spans::time("world view visibility", || {
@@ -11115,13 +11114,12 @@ impl Renderer {
                         }
                     }
                     for v in visible_lods.iter().chain(shadow_lods.iter()) {
-                        if let Some(tile) = self.lods.get(&v.key) {
-                            for &layer in &*tile.drawn().animated_layers {
-                                let layer = layer as usize;
-                                self.active_animated_layers[layer / u64::BITS as usize] |=
-                                    1_u64 << (layer % u64::BITS as usize);
-                            }
-                            for &layer in &*tile.mesh.animated_layers {
+                        let tile = self.lods.listed(v);
+                        // The mesh coming in too, while a stand-in is drawn in its place.
+                        let (drawn, mesh) = (tile.drawn(), &*tile.mesh);
+                        let next = (!std::ptr::eq(drawn, mesh)).then_some(mesh);
+                        for s in std::iter::once(drawn).chain(next) {
+                            for &layer in &*s.animated_layers {
                                 let layer = layer as usize;
                                 self.active_animated_layers[layer / u64::BITS as usize] |=
                                     1_u64 << (layer % u64::BITS as usize);
@@ -11485,7 +11483,7 @@ impl Renderer {
         // Distant terrain tiles are occlusion tested as sections are, with their meshes'
         // bounds, but for those fading or with a stand-in (`lod::Tile::cull_bounds`).
         for (i, v) in visible_lods.iter().enumerate() {
-            let tile = &self.lods[&v.key];
+            let tile = self.lods.listed(v);
             let s = tile.drawn();
             let index = visible.len() + i;
             let tested = cull.as_ref().and(tile.cull_bounds(v.fade));
@@ -11703,8 +11701,7 @@ impl Renderer {
         let section_translucent = self.translucent_draws.len();
         for (i, v) in visible_lods.iter().enumerate() {
             let instance = visible.len() + i;
-            let tile = self.lods.get_mut(&v.key).expect("visible resident tile");
-            let s = tile.drawn_mut();
+            let s = self.lods.listed_mut(v).drawn_mut();
             if s.translucent == 0 {
                 continue;
             }
@@ -11781,19 +11778,9 @@ impl Renderer {
             // front together, a far tile's water under a near chunk's (one fading in, or brought
             // into view by a longer render distance) blended twice and looked opaque. The cost: far
             // water just behind near water shows no surface of its own there.
-            let tier = |instance: usize| match instance.checked_sub(visible.len()) {
-                None => 0,
-                Some(tile) if visible_lods[tile].old => 2,
-                Some(_) => 1,
-            };
-            self.translucent_draws
-                .sort_unstable_by_key(|&(distance, instance, ..)| {
-                    (
-                        tier(instance),
-                        std::cmp::Reverse(distance),
-                        std::cmp::Reverse(instance),
-                    )
-                });
+            // Sections are back to front already.
+            let tiles = &mut self.translucent_draws[section_translucent..];
+            lod::water_order(tiles, |instance| visible_lods[instance - visible.len()].old);
         }
         for &(_, _, draw, pages) in &self.translucent_draws {
             self.draws.push(draw);
@@ -11862,7 +11849,7 @@ impl Renderer {
                 }
             }
             for (j, v) in shadow_lods.iter().enumerate() {
-                let s = self.lods[&v.key].drawn();
+                let s = self.lods.listed(v).drawn();
                 let instance = (shadow_lod_base + j) as u32;
                 let height = glam::Vec3::from(v.origin).dot(view.light);
                 let depth = f64::from(top - height).max(0.0);
@@ -13249,11 +13236,11 @@ impl Renderer {
                                 ))
                             })
                             .chain(visible_lods.iter().filter_map(|v| {
-                                let id = lods[&v.key].drawn().flat_id?;
+                                let id = lods.listed(v).drawn().flat_id?;
                                 Some((id, lod::instance(v.origin, v.fade)))
                             }))
                             .chain(shadow_lods.iter().filter_map(|v| {
-                                let id = lods[&v.key].drawn().flat_id?;
+                                let id = lods.listed(v).drawn().flat_id?;
                                 Some((id, lod::instance(v.origin, v.fade)))
                             })),
                         |page| sorted.buffer(page).clone(),

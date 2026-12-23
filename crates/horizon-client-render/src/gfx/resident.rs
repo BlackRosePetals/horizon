@@ -746,7 +746,7 @@ fn section_oy(
     }
 }
 
-/// In-place 2048-bucket American Flag Sort on `Visible::distance` followed by
+/// In-place 2048-bucket American Flag Sort on a squared distance's bits followed by
 /// L1-resident comparison sorts per bucket, preserving exact `(distance, key)` order.
 ///
 /// `256.0_f64.to_bits() >> 45 == 131_968` (16 blocks = 1 chunk); 2048 bins span
@@ -764,16 +764,31 @@ fn distance_bucket(bits: u64) -> usize {
 
 #[inline]
 fn sort_visible(out: &mut [Visible]) {
+    sort_by_distance(out, |v| v.distance, |v| v.key);
+}
+
+/// Sorts `out` by `(distance, key)`: a section list's order, and far terrain's.
+#[inline]
+pub(super) fn sort_by_distance<T, K: Ord>(
+    out: &mut [T],
+    distance: impl Fn(&T) -> u64,
+    key: impl Fn(&T) -> K,
+) {
+    let order = |a: &T, b: &T| {
+        distance(a)
+            .cmp(&distance(b))
+            .then_with(|| key(a).cmp(&key(b)))
+    };
     if out.len() <= 1 {
         return;
     }
     if out.len() < 256 || out.len() > u32::MAX as usize {
-        out.sort_unstable_by(|a, b| a.distance.cmp(&b.distance).then_with(|| a.key.cmp(&b.key)));
+        out.sort_unstable_by(order);
         return;
     }
     let mut ends = [0u32; SORT_BUCKETS];
     for v in &*out {
-        ends[distance_bucket(v.distance)] += 1;
+        ends[distance_bucket(distance(v))] += 1;
     }
     let mut offsets = [0u32; SORT_BUCKETS];
     let mut sum = 0u32;
@@ -787,7 +802,7 @@ fn sort_visible(out: &mut [Visible]) {
         let end = ends[b];
         while offsets[b] < end {
             let cur = offsets[b] as usize;
-            let target = distance_bucket(out[cur].distance);
+            let target = distance_bucket(distance(&out[cur]));
             if target == b {
                 offsets[b] = (cur + 1) as u32;
             } else {
@@ -801,9 +816,7 @@ fn sort_visible(out: &mut [Visible]) {
     for &end in &ends {
         let end = end as usize;
         if end - start > 1 {
-            out[start..end].sort_unstable_by(|a, b| {
-                a.distance.cmp(&b.distance).then_with(|| a.key.cmp(&b.key))
-            });
+            out[start..end].sort_unstable_by(order);
         }
         start = end;
     }
