@@ -25,9 +25,11 @@ fn grid(shape: &VoxelShape) -> Vec<u64> {
         key.extend(coords.iter().map(|v| v.to_bits()));
     }
     key.extend(shape.cube_coordinate_axes().map(u64::from));
-    for aabb in shape.boxes() {
-        for axis in Axis::ALL {
-            key.extend([aabb.min(axis), aabb.max(axis)].map(f64::to_bits));
+    // Every cell, not the boxes: repeated coordinates give different cells the same boxes.
+    let [sx, sy, sz] = shape.sizes().map(|size| size as i32);
+    for x in 0..sx {
+        for y in 0..sy {
+            key.extend((0..sz).map(|z| u64::from(shape.is_full(x, y, z))));
         }
     }
     key
@@ -295,6 +297,21 @@ impl FaceVisibility {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Repeated coordinates give different cells the same boxes; faces that
+    /// differ so must not share an ID.
+    #[test]
+    fn grids_with_the_same_boxes_and_other_cells_differ() {
+        let face = |cells: [bool; 4]| {
+            let x = vec![0.0, 0.5, 0.5, 0.5, 1.0];
+            VoxelShape::from_grid([x, vec![0.0, 1.0], vec![0.0, 0.5]], &cells).unwrap()
+        };
+        let (a, b) = (
+            face([true, true, false, true]),
+            face([true, false, true, true]),
+        );
+        assert_ne!(grid(&a), grid(&b));
+    }
 
     /// A server's empty visibility knows no state: lookups fail instead of
     /// panicking.
