@@ -1,0 +1,2 @@
+# A shulker box broken into an item of another id needs prepared resources.
+horizon-client game::spill::mod_shulker_break_tests::a_box_whose_item_and_block_ids_differ_keeps_its_contents lib daily resources

@@ -3,7 +3,12 @@
 //! (`{asset_id, translation_key}`) instead of a registry reference.
 use super::super::spill::Pending;
 use super::map_banner;
-use horizon_client::{banner, containers::BlockEntity, items::ItemStack, save};
+use horizon_client::{
+    banner,
+    containers::BlockEntity,
+    items::{ItemStack, Items},
+    save,
+};
 use horizon_core::nbt::Tag;
 
 fn banner_tag(extra: Vec<(&str, Tag)>) -> Tag {
@@ -46,7 +51,7 @@ fn a_banner_keeps_a_component_name() {
     let mut pending = Pending::default();
     pending.record([1, 2, 3], &entity, "minecraft:white_banner", None, None);
     let mut dropped = ItemStack::new("minecraft:white_banner", 1);
-    pending.attach([1, 2, 3], &mut dropped);
+    pending.attach(&Items::empty(), [1, 2, 3], &mut dropped);
     assert_eq!(
         dropped.data().and_then(|d| d.custom_name.clone()),
         Some(name),

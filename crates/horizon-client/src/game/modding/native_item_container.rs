@@ -172,10 +172,13 @@ fn extract_one(
 
 // Native mods use these; nothing in Horizon does.
 impl Game<'_> {
-    /// `ItemStack.canFitInsideContainerItems`: vanilla's answer, then the parts of `item`'s
-    /// item, in the loop this game runs.
+    /// `ItemStack.canFitInsideContainerItems`, in the loop this game runs.
     fn fits_inside_container_items(&self, item: &ItemStack) -> bool {
-        horizon_client::menu::fits_inside_container_items(&self.loop_context, item)
+        horizon_client::menu::fits_inside_container_items(
+            &self.loop_context,
+            self.res.items(),
+            item,
+        )
     }
     /// The slots a mod gave item `item`, clamped; none for any other item.
     fn item_container_size(&self, item: &str) -> Option<u32> {
@@ -305,7 +308,7 @@ mod tests {
         item: &ItemStack,
         limit: u32,
     ) -> Option<(u32, ItemStack)> {
-        let fits = horizon_client::menu::container_items::vanilla_fits_inside_container_items(item);
+        let fits = !item.item.ends_with("shulker_box");
         super::insert_one(stack, size, item, limit, fits)
     }
 
@@ -317,7 +320,7 @@ mod tests {
         item: &ItemStack,
         limit: u32,
     ) -> Option<(u32, ItemStack)> {
-        let fits = horizon_client::menu::container_items::vanilla_fits_inside_container_items(item);
+        let fits = !item.item.ends_with("shulker_box");
         super::insert_into(stack, size, slot, item, limit, fits)
     }
 

@@ -19,7 +19,7 @@ impl Menu {
             (Some(other), true) => {
                 // tryTransfer: what fits, taken by the slot's rules.
                 let mut moved = 0;
-                if can_be_in_bundle(env.loop_context, &other) {
+                if can_be_in_bundle(env.loop_context, env.items, &other) {
                     let room = contents.room_for(env.items, &other);
                     if let Some(mut taken) = self.safe_take(env, s, other.count, room) {
                         // `tryInsert` asks `canItemBeInBundle` again: the answer above.
@@ -36,9 +36,10 @@ impl Menu {
                     let mut remainder = Some(stack);
                     self.safe_insert(env, s, &mut remainder, count);
                     match remainder {
+                        // It was inside: it goes back whatever the answer is
+                        // now, or it would be lost.
                         Some(mut rest) => {
-                            let fits = fits_inside_container_items(env.loop_context, &rest);
-                            contents.try_insert(env.items, &mut rest, fits);
+                            contents.try_insert(env.items, &mut rest, true);
                         }
                         None => self.state.player_sounds.push(REMOVE_ONE),
                     }
@@ -66,7 +67,7 @@ impl Menu {
         match (self.state.carried.take(), primary) {
             (Some(mut other), true) => {
                 let moved = if allowed {
-                    let fits = fits_inside_container_items(env.loop_context, &other);
+                    let fits = fits_inside_container_items(env.loop_context, env.items, &other);
                     contents.try_insert(env.items, &mut other, fits)
                 } else {
                     0

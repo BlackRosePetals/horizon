@@ -1793,7 +1793,7 @@ impl Menu {
             Role::Plain | Role::CreativeDisplay => true,
             Role::Armor(eq) => Self::armor_may_place(env, eq, stack),
             Role::MountEquip(slot) => self.mount_may_place(env, slot, stack),
-            Role::Shulker => fits_inside_container_items(env.loop_context, stack),
+            Role::Shulker => fits_inside_container_items(env.loop_context, env.items, stack),
             Role::Mod | Role::ModResult => self.state.slots[s].role == Role::Mod,
             Role::Hidden => false,
             Role::Fuel => Self::is_fuel(env, stack) || Self::is_bucket(stack),
@@ -3369,7 +3369,18 @@ pub(crate) mod tests {
 
         fn temporary(root: &std::path::Path) -> Self {
             std::fs::create_dir_all(root.join("data/minecraft/recipe")).unwrap();
-            let items = Items::for_tests(Default::default());
+            let mut items = Items::for_tests(Default::default());
+            // Shulker boxes as a load marks them: no container item takes one.
+            for id in ["minecraft:shulker_box", "minecraft:red_shulker_box"] {
+                std::sync::Arc::make_mut(&mut items.items).insert(
+                    id.into(),
+                    crate::items::ItemInfo {
+                        max_stack: 1,
+                        places_shulker_box: true,
+                        ..Default::default()
+                    },
+                );
+            }
             let recipes = Recipes::load(
                 root,
                 &items,

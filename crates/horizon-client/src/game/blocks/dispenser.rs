@@ -718,9 +718,10 @@ impl Game<'_> {
             "minecraft:brush" => self.dispense_brush(pos, facing, stack),
             "minecraft:honeycomb" => self.dispense_honeycomb(pos, facing, stack)?,
             "minecraft:potion" => self.dispense_potion(pos, facing, stack)?,
-            // A declared standing/wall item has no built-in placement behavior,
-            // even if its id happens to end with the shulker-box suffix.
-            _ if item.ends_with("shulker_box")
+            // The vanilla shulker-box items only: a content mod's shulker box (or a
+            // declared standing/wall item whose id ends with the suffix) is thrown
+            // like any other item, as `DispenserBlock`'s DEFAULT_BEHAVIOR does.
+            _ if horizon_client::containers::is_vanilla_shulker_box_item(&item)
                 && !self
                     .res
                     .behaviours()

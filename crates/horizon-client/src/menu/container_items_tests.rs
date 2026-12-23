@@ -18,13 +18,30 @@ fn asked() -> Vec<(String, bool)> {
         .collect()
 }
 
+/// Items whose only entries are two shulker boxes, as a load marks them.
+fn shulker_items() -> Items {
+    let mut items = Items::for_tests(Default::default());
+    for id in ["minecraft:shulker_box", "minecraft:red_shulker_box"] {
+        std::sync::Arc::make_mut(&mut items.items).insert(
+            id.into(),
+            crate::items::ItemInfo {
+                max_stack: 1,
+                places_shulker_box: true,
+                components: vec!["minecraft:max_stack_size".into()],
+                ..Default::default()
+            },
+        );
+    }
+    items
+}
+
 /// How many of `stack` an empty bundle takes, then a second `stack` into what is left, as a
 /// carried bundle clicked on a slot does (`canItemBeInBundle`, then `tryInsert`).
 fn into_bundle(context: &LoopContext, stack: &ItemStack) -> (u32, u32) {
-    let items = Items::for_tests(Default::default());
+    let items = shulker_items();
     let mut contents = Contents::from_items(&items, Vec::new()).unwrap();
     let mut insert = |stack: &ItemStack| {
-        let fits = can_be_in_bundle(context, stack);
+        let fits = can_be_in_bundle(context, &items, stack);
         contents.try_insert(&items, &mut stack.clone(), fits)
     };
     let first = insert(stack);
@@ -43,11 +60,12 @@ fn shulker_slot_takes(context: &LoopContext, stack: &ItemStack) -> bool {
 fn every_stack_but_a_shulker_box_fits_and_each_ask_starts_from_vanilla() {
     install();
     let vanilla = crate::test_resources::server_loop_context();
+    let items = shulker_items();
     let diamond = ItemStack::new("minecraft:diamond", 5);
     let shulker = ItemStack::new("minecraft:red_shulker_box", 1);
     asked();
-    assert!(fits_inside_container_items(vanilla, &diamond));
-    assert!(!fits_inside_container_items(vanilla, &shulker));
+    assert!(fits_inside_container_items(vanilla, &items, &diamond));
+    assert!(!fits_inside_container_items(vanilla, &items, &shulker));
     assert_eq!(
         asked(),
         [
@@ -61,6 +79,7 @@ fn every_stack_but_a_shulker_box_fits_and_each_ask_starts_from_vanilla() {
     // An empty stack is never in a bundle, and isn't asked.
     assert!(!can_be_in_bundle(
         vanilla,
+        &items,
         &ItemStack::new("minecraft:diamond", 0)
     ));
     assert!(asked().is_empty());
@@ -70,8 +89,9 @@ fn every_stack_but_a_shulker_box_fits_and_each_ask_starts_from_vanilla() {
 fn a_false_part_keeps_diamonds_out_of_bundles_and_shulker_boxes() {
     install();
     let refused = answering(HOOK, "minecraft:diamond=false");
+    let items = shulker_items();
     let diamond = ItemStack::new("minecraft:diamond", 5);
-    assert!(!fits_inside_container_items(&refused, &diamond));
+    assert!(!fits_inside_container_items(&refused, &items, &diamond));
     assert_eq!(into_bundle(&refused, &diamond), (0, 0));
     assert!(!shulker_slot_takes(&refused, &diamond));
     // Another item keeps vanilla's answer.

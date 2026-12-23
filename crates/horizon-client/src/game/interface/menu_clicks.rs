@@ -405,7 +405,7 @@ impl Game<'_> {
                     9 => Kind::Dispenser,
                     27 if self.container.is_some_and(|(x, y, z)| {
                         let id = self.world.block(x, y, z);
-                        storage::is_shulker_box(&self.res.facts().get(id).name)
+                        storage::is_shulker_box(self.res.behaviours(), id)
                     }) =>
                     {
                         Kind::Shulker

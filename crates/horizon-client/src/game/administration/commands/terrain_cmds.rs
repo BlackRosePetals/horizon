@@ -520,7 +520,7 @@ impl Game<'_> {
                 let mut drops = self.roll_block_loot(p, state, entity, roll);
                 if has_block_entity {
                     for drop in &mut drops {
-                        pending.attach(p, drop);
+                        pending.attach(&items, p, drop);
                     }
                 }
                 (items.split_stacks(drops), Some(table))

@@ -31,22 +31,29 @@ pub fn bind<'r>(
         if definitions.contains_key(&state.name) {
             continue;
         }
-        let definition = match state.name.strip_prefix("minecraft:") {
-            Some("dirt_path" | "farmland" | "mud" | "soul_sand") => Always,
-            Some("piston" | "sticky_piston") => NotExtendedPiston,
-            Some("mangrove_roots" | "moving_piston") => Never,
-            Some(name)
-                if name.ends_with("_leaves")
-                    || name == "glass"
-                    || name == "tinted_glass"
-                    || name.ends_with("_stained_glass")
-                    || name == "copper_grate"
-                    || name.ends_with("_copper_grate") =>
-            {
-                Never
+        // `ShulkerBoxBlock` suffocates while its lid is shut. Asked of the
+        // block's entity identity (`BlockEntityType.validBlocks`:
+        // `minecraft:shulker_box`), before the name-suffix arms below so a
+        // content block answers for its template and not for a suffix.
+        let definition = if crate::containers::is_shulker_box_block(&state.name) {
+            ClosedShulker
+        } else {
+            match state.name.strip_prefix("minecraft:") {
+                Some("dirt_path" | "farmland" | "mud" | "soul_sand") => Always,
+                Some("piston" | "sticky_piston") => NotExtendedPiston,
+                Some("mangrove_roots" | "moving_piston") => Never,
+                Some(name)
+                    if name.ends_with("_leaves")
+                        || name == "glass"
+                        || name == "tinted_glass"
+                        || name.ends_with("_stained_glass")
+                        || name == "copper_grate"
+                        || name.ends_with("_copper_grate") =>
+                {
+                    Never
+                }
+                _ => TaggedFullCollision,
             }
-            Some(name) if name == "shulker_box" || name.ends_with("_shulker_box") => ClosedShulker,
-            _ => TaggedFullCollision,
         };
         definitions.insert(state.name.clone(), definition);
     }

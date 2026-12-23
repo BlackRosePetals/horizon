@@ -2783,7 +2783,7 @@ impl Game<'_> {
             return (player_context && self.held().is_some_and(|s| *s.item == **name))
                 .then_some([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
         }
-        if !name.ends_with("shulker_box") {
+        if !self.res.behaviours().is_shulker_box(state) {
             return None;
         }
         let progress = anims.shulkers.get(&pos).map_or(0.0, |s| s.progress);
@@ -4684,7 +4684,10 @@ impl Game<'_> {
         }
         // `ShulkerBoxBlock.useWithoutItem` asks for the lid's room before
         // `openMenu`, so a box that cannot open never reaches the lock.
-        if storage::is_shulker_box(&name) && !self.shulker_can_open(pos) {
+        let shulker_block = self.world.block(pos[0], pos[1], pos[2]);
+        if storage::is_shulker_box(self.res.behaviours(), shulker_block)
+            && !self.shulker_can_open(pos)
+        {
             return;
         }
         // `BaseContainerBlockEntity.createMenu`: a lock the opener cannot
@@ -4925,7 +4928,7 @@ impl Game<'_> {
         // breaking player (`RandomizableContainer.unpackLootTable`): luck,
         // this-entity and the generate-loot trigger. Other containers
         // unpack playerless on break, and a creative break never drops.
-        let loot_player = (!self.creative && storage::is_shulker_box(&facts.name))
+        let loot_player = (!self.creative && storage::is_shulker_box_name(&facts.name))
             .then(|| self.breaking_player())
             .flatten();
         self.unpack_loot(container_loot::LootTarget::Block(key), loot_player);
@@ -5063,6 +5066,17 @@ impl Game<'_> {
                         prevents_melting,
                     );
                 });
+            }
+        }
+        // A mod's box that no drop carried (a wrong tool, a box whose item places
+        // no shulker box) spills its contents. A creative break's box item has
+        // them already (`drop_creative_shulker`).
+        if removed && !(creative && spill::places_shulker_box(self.res.items(), &facts.item)) {
+            for stack in self.pending.take_leftover(pos, &facts.name) {
+                match self.break_collect.as_mut() {
+                    Some(kept) => kept.push(stack),
+                    None => self.pop_resource(pos, stack),
+                }
             }
         }
         self.pending.clear(pos);

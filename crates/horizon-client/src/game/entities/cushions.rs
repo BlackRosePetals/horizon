@@ -82,6 +82,13 @@ impl Game<'_> {
     ) -> bool {
         let facts = self.res.facts().get(state);
         let name = facts.name.as_ref();
+        // ShulkerBoxBlock: suffocating while closed; a box seen open here is rare
+        // enough to count as closed. Asked of the class before the name-suffix
+        // arms below, so a content block of a shulker box's template counts even
+        // if its id ends in `_leaves`, `glass`, or `copper_grate`.
+        if self.res.behaviours().is_shulker_box(state) {
+            return true;
+        }
         // Blocks' explicit predicates, then the default causes_suffocation/full-shape rule.
         match name {
             "minecraft:dirt_path"
@@ -101,9 +108,6 @@ impl Game<'_> {
             {
                 false
             }
-            // ShulkerBoxBlock: suffocating while closed; a box seen open
-            // here is rare enough to count as closed.
-            _ if name.ends_with("shulker_box") => true,
             _ => {
                 facts.full_collision
                     && self

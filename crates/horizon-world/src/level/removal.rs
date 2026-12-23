@@ -32,8 +32,14 @@ pub enum PreRemove {
 }
 
 /// The side effect of removing the block entity of block `name` (a
-/// `minecraft:` identifier).
-pub fn pre_remove(name: &str) -> PreRemove {
+/// `minecraft:` identifier). `is_shulker` is Java's
+/// `state.getBlock() instanceof ShulkerBoxBlock` so a content block of a
+/// shulker template keeps its contents and a name that merely ends in
+/// `shulker_box` does not.
+pub fn pre_remove(name: &str, is_shulker: bool) -> PreRemove {
+    if is_shulker {
+        return PreRemove::ShulkerBox;
+    }
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
     let contents = |slots| PreRemove::Contents {
         slots,
@@ -42,7 +48,6 @@ pub fn pre_remove(name: &str) -> PreRemove {
     match n {
         "chest" | "trapped_chest" | "barrel" => contents(27),
         _ if n.ends_with("copper_chest") => contents(27),
-        _ if n.ends_with("shulker_box") => PreRemove::ShulkerBox,
         "hopper" => contents(5),
         "dispenser" | "dropper" | "crafter" => contents(9),
         "brewing_stand" => contents(5),

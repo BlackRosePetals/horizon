@@ -1157,6 +1157,22 @@ pub fn is_shulker_block(name: &str) -> bool {
     stock_container(name).is_some_and(|container| container.shulker_box)
 }
 
+/// Whether the block `name` holds a `ShulkerBoxBlockEntity`: its entity
+/// identity is a shulker box's, which a content block answers with its
+/// template's unless its declared type opts out.
+pub fn is_shulker_box_block(name: &str) -> bool {
+    crate::block_entity_types::factory_valid(name) != Some(false) && is_shulker_block(name)
+}
+
+/// The `Items.SHULKER_BOX` and `Items.DYED_SHULKER_BOX` items: vanilla's own
+/// shulker box ids, which alone get `ShulkerBoxDispenseBehavior`. A content
+/// mod's shulker box item is not one of them, so a dispenser throws it like any
+/// other item.
+pub fn is_vanilla_shulker_box_item(item: &str) -> bool {
+    item.strip_prefix("minecraft:")
+        .is_some_and(StockContainer::is_shulker_path)
+}
+
 /// A chest block's name with its `type` and `facing` properties.
 #[derive(Clone, Copy, Debug)]
 pub struct ChestHalf<'a> {

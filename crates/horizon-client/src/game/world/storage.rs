@@ -10,8 +10,14 @@ use horizon_client::{
 use horizon_core::random::RandomSource;
 use horizon_world::{level::Behaviours, registry::BlockStateId};
 
-pub(super) fn is_shulker_box(name: &str) -> bool {
+pub(super) fn is_shulker_box_name(name: &str) -> bool {
     is_shulker_block(name)
+}
+
+/// Java's `state.getBlock() instanceof ShulkerBoxBlock`: the block's class,
+/// which a content block answers with its template's.
+pub(super) fn is_shulker_box(behaviours: &Behaviours, state: BlockStateId) -> bool {
+    behaviours.is_shulker_box(state)
 }
 
 fn shulker_sound(open: bool) -> &'static str {
@@ -37,7 +43,7 @@ pub(super) fn open_stat(name: &str) -> Option<&'static str> {
         "minecraft:dropper" => Some("inspect_dropper"),
         "minecraft:dispenser" => Some("inspect_dispenser"),
         n if is_chest_block(n) => Some("open_chest"),
-        n if is_shulker_box(n) => Some("open_shulker_box"),
+        n if is_shulker_box_name(n) => Some("open_shulker_box"),
         _ => None,
     }
 }
@@ -236,12 +242,19 @@ impl Game<'_> {
             .play("minecraft:block.chest.locked", Some(at), 1.0, 1.0);
         Some(ContainerRefusal::Locked)
     }
-    /// ShulkerBoxSlot.mayPlace: no shulker box inside a shulker box.
+    /// ShulkerBoxSlot.mayPlace: no shulker box inside a shulker box
+    /// (`ItemStack.canFitInsideContainerItems`, whose vanilla answer is
+    /// `!(block instanceof ShulkerBoxBlock)`).
     pub(super) fn refuses(&self, slot: usize, stack: &ItemStack) -> bool {
         (300..400).contains(&slot)
-            && is_shulker_box(&stack.item)
+            && !horizon_client::menu::fits_inside_container_items(
+                &self.loop_context,
+                self.res.items(),
+                stack,
+            )
             && self.container.is_some_and(|k| {
-                is_shulker_box(&self.res.facts().get(self.world.block(k.0, k.1, k.2)).name)
+                let state = self.world.block(k.0, k.1, k.2);
+                is_shulker_box(self.res.behaviours(), state)
             })
     }
     /// Opening an ender chest shows the player's ender inventory in its place.
@@ -448,7 +461,7 @@ impl Game<'_> {
     /// sound afterwards, still at the original box even if a listener replaced it.
     pub(super) fn container_edge(&mut self, key: (i32, i32, i32), open: bool, guest: Option<u32>) {
         let state = self.world.block(key.0, key.1, key.2);
-        let pending = if is_shulker_box(&self.res.facts().get(state).name) {
+        let pending = if is_shulker_box(self.res.behaviours(), state) {
             let at = [key.0, key.1, key.2].map(|n| f64::from(n) + 0.5);
             Some((shulker_sound(open), at))
         } else {
@@ -638,9 +651,13 @@ impl Game<'_> {
         }
     }
     pub(super) fn container_block_is_shulker(&self) -> bool {
-        self.container_block()
-            .as_deref()
-            .is_some_and(is_shulker_box)
+        self.container_state()
+            .is_some_and(|id| is_shulker_box(self.res.behaviours(), id))
+    }
+    /// The state of the open container's block.
+    fn container_state(&self) -> Option<BlockStateId> {
+        let k = self.container?;
+        Some(self.world.block(k.0, k.1, k.2))
     }
     fn container_block(&self) -> Option<std::sync::Arc<str>> {
         let k = self.container?;
@@ -704,9 +721,8 @@ impl Game<'_> {
         let atlas = &self.gui.atlas;
         let grey = rgba(64, 64, 64, 255);
         if self
-            .container_block()
-            .as_deref()
-            .is_some_and(is_shulker_box)
+            .container_state()
+            .is_some_and(|id| is_shulker_box(self.res.behaviours(), id))
         {
             // `ShulkerBoxScreen.extractBackground`.
             batch.texture_blit(
@@ -864,7 +880,8 @@ mod tests {
         assert_eq!(game.craft_size, 3);
         assert_eq!(game.craft_table, Some([1, 64, 1]));
         assert_eq!(
-            game.stats.get("custom", "minecraft:interact_with_crafting_table"),
+            game.stats
+                .get("custom", "minecraft:interact_with_crafting_table"),
             0
         );
         game.craft_size = 2;
@@ -909,9 +926,7 @@ mod tests {
             .default_state("minecraft:lectern")
             .unwrap();
         let mut lectern = game.pack.assets.registry.state(state).unwrap().clone();
-        lectern
-            .properties
-            .insert("has_book".into(), "true".into());
+        lectern.properties.insert("has_book".into(), "true".into());
         let state = game.pack.assets.registry.resolve(&lectern).unwrap();
         game.world
             .set(lectern_pos.0, lectern_pos.1, lectern_pos.2, state)
@@ -1057,11 +1072,35 @@ mod tests {
         let single = half("minecraft:chest", "single");
         assert!(!single.pairs_with(&half("minecraft:chest", "left")));
     }
+    /// `ShulkerBoxBlock.canOpen`: a box whose lid has no room opens neither its
+    /// menu nor anything else (`useWithoutItem` returns before the screen).
+    #[test]
+    #[ignore = "daily"]
+    fn a_shulker_box_with_a_blocked_lid_opens_nothing() {
+        let mut resources = None;
+        let mut game = super::super::game_tests::tests::server_game(&mut resources);
+        let registry = game.pack.assets.registry;
+        let shulker = registry.default_state("minecraft:shulker_box").unwrap();
+        let stone = registry.default_state("minecraft:stone").unwrap();
+        let key = (8, 64, 8);
+        game.world.set(key.0, key.1, key.2, shulker).unwrap();
+        game.world.set(key.0, key.1 + 1, key.2, stone).unwrap();
+        game.open_block_effect_menu([8, 64, 8]);
+        assert_eq!(
+            game.container, None,
+            "a blocked shulker box opened its menu"
+        );
+        assert!(
+            !matches!(game.screen, crate::game::Screen::Inventory),
+            "a blocked shulker box opened a screen"
+        );
+    }
+
     #[test]
     fn shulker_boxes_are_recognised_by_name() {
-        assert!(is_shulker_box("minecraft:red_shulker_box"));
-        assert!(is_shulker_box("minecraft:shulker_box"));
-        assert!(!is_shulker_box("minecraft:chest"));
+        assert!(is_shulker_box_name("minecraft:red_shulker_box"));
+        assert!(is_shulker_box_name("minecraft:shulker_box"));
+        assert!(!is_shulker_box_name("minecraft:chest"));
     }
 }
 

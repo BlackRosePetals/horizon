@@ -133,7 +133,11 @@ fn item_loop_parts_start_from_vanilla_and_decide_the_menus_answers() {
             assert_eq!(take(), [("minecraft:stick", "combine", false)]);
             // Container items: the diamond is kept out, a shulker box is let in.
             let fits = |item: &str| {
-                horizon_client::menu::fits_inside_container_items(context, &ItemStack::new(item, 1))
+                horizon_client::menu::fits_inside_container_items(
+                    context,
+                    game.items(),
+                    &ItemStack::new(item, 1),
+                )
             };
             assert!(!fits("minecraft:diamond"));
             assert!(fits("minecraft:shulker_box"));

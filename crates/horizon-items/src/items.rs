@@ -204,6 +204,9 @@ pub struct ItemInfo {
     /// Prototype damage, cached when default components are loaded.
     pub damage: i32,
     pub block: Option<BlockStateId>,
+    /// `Block.byItem(item) instanceof ShulkerBoxBlock`: such an item never goes
+    /// inside a container item, whatever its id.
+    pub places_shulker_box: bool,
     pub tool: Vec<ToolRule>,
     pub tool_default_speed: f32,
     /// The `tool` component's `damage_per_block`, when the item has the
@@ -1105,6 +1108,11 @@ impl Items {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("{}: {e}", path.display()).into()),
         }
+        for info in Arc::make_mut(&mut items.items).values_mut() {
+            if let Some(block) = info.block {
+                info.places_shulker_box = facts.get(block).has_class("ShulkerBoxBlock");
+            }
+        }
         Ok(items)
     }
     /// Every item's defaults, tags and block-to-item identities, without
@@ -1220,6 +1228,11 @@ impl Items {
                     max_damage: c["minecraft:max_damage"].as_u64().unwrap_or(0) as u32,
                     damage: c["minecraft:damage"].as_i64().unwrap_or(0).max(0) as i32,
                     block: block_for_item.get(name.as_str()).copied(),
+                    // A catalog places no block: vanilla's shulker boxes are
+                    // known by id, and `load` asks every placed block instead.
+                    places_shulker_box: name
+                        .strip_prefix("minecraft:")
+                        .is_some_and(|path| path.ends_with("shulker_box")),
                     tool,
                     tool_default_speed: c["minecraft:tool"]["default_mining_speed"]
                         .as_f64()

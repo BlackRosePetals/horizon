@@ -1318,7 +1318,7 @@ impl Game<'_> {
 
     /// Block.popResource
     pub(super) fn pop_resource(&mut self, pos: [i32; 3], mut stack: ItemStack) {
-        self.pending.attach(pos, &mut stack);
+        self.pending.attach(self.res.items(), pos, &mut stack);
         // Block.popResource: Mth.nextDouble offsets from the level random; the
         // motion is `new ItemEntity(..)`'s own, from the item's random.
         let p = spill::pop_position(&mut self.world.random, pos);
@@ -1361,7 +1361,7 @@ impl Game<'_> {
         face: [i32; 3],
         mut stack: ItemStack,
     ) {
-        self.pending.attach(pos, &mut stack);
+        self.pending.attach(self.res.items(), pos, &mut stack);
         let (p, v) = spill::pop_position_from_face(&mut self.world.random, pos, face);
         // The private overload checks the gamerule after the offsets are drawn.
         if !self

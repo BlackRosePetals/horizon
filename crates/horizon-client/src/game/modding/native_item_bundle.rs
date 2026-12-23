@@ -114,7 +114,7 @@ impl Game<'_> {
             return Ok(0);
         };
         if slot != 0
-            || !can_be_in_bundle(&self.loop_context, item)
+            || !can_be_in_bundle(&self.loop_context, self.res.items(), item)
             || !self.bundle_allows_tag(config, item)
         {
             return Ok(0);
@@ -138,7 +138,7 @@ impl Game<'_> {
             return Ok(Some((0, stack.clone())));
         }
         let fits = self.bundle_allows_tag(config, item)
-            && fits_inside_container_items(&self.loop_context, item);
+            && fits_inside_container_items(&self.loop_context, self.res.items(), item);
         let moved = contents
             .try_insert(self.res.items(), &mut item.clone(), fits)
             .map_err(map_bundle_error)?;

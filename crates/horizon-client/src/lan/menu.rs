@@ -668,7 +668,7 @@ impl View<'_> {
         }
         !(self.shulker
             && self.container.as_ref().is_some_and(|c| i < c.len())
-            && !crate::menu::fits_inside_container_items(self.loop_context, stack))
+            && !crate::menu::fits_inside_container_items(self.loop_context, rules.items(), stack))
     }
     fn slot_rules(&self, i: usize, stack: &ItemStack, rules: &dyn Rules) -> (bool, u32) {
         let own = self.vanilla_may_place(i, stack, rules);
@@ -1333,7 +1333,7 @@ fn dispatch_hosted_stacked_on_other(
 
 /// `BundleItem.overrideStackedOnOther`: the carried bundle on a slot.
 fn carried_bundle_click(view: &mut View, i: usize, right: bool, rules: &dyn Rules) -> bool {
-    use crate::menu::container_items::{can_be_in_bundle, fits_inside_container_items};
+    use crate::menu::container_items::can_be_in_bundle;
     let items = rules.items();
     let context = view.loop_context;
     let other = view.get(i);
@@ -1345,7 +1345,7 @@ fn carried_bundle_click(view: &mut View, i: usize, right: bool, rules: &dyn Rule
             // tryTransfer: as much as fits, through `safeTake`.
             Some(other) => {
                 let mut moved = 0;
-                if can_be_in_bundle(context, &other) {
+                if can_be_in_bundle(context, items, &other) {
                     let amount = other.count.min(contents.room_for(items, &other));
                     let mut slot = HostedSlotView {
                         view,
@@ -1379,8 +1379,9 @@ fn carried_bundle_click(view: &mut View, i: usize, right: bool, rules: &dyn Rule
                         stack.count -= amount;
                     }
                     if stack.count > 0 {
-                        let fits = fits_inside_container_items(context, &stack);
-                        contents.try_insert(items, &mut stack, fits);
+                        // It was inside: it goes back whatever the answer is
+                        // now, or it would be lost.
+                        contents.try_insert(items, &mut stack, true);
                     } else {
                         // All of it went in: playRemoveOneSound.
                         view.sounds.push(REMOVE_ONE);
@@ -1412,7 +1413,7 @@ fn clicked_bundle_click(view: &mut View, i: usize, right: bool, rules: &dyn Rule
     match (view.guest.carried.take(), right) {
         (Some(mut carried), false) => {
             let moved = if allowed {
-                let fits = fits_inside_container_items(context, &carried);
+                let fits = fits_inside_container_items(context, items, &carried);
                 contents.try_insert(items, &mut carried, fits)
             } else {
                 0
@@ -2095,6 +2096,117 @@ pub(crate) mod tests {
         click(&mut view, &mut drag, 0, 0, input::PICKUP, &rules);
         assert_eq!(view.guest.carried, None);
         assert_eq!(contents(&view.get(0)), [("minecraft:stone".into(), 5)]);
+    }
+
+    /// A stack that came out of a bundle and that its slot does not take goes
+    /// back in, even when a mod's part now says it may not be inside one.
+    #[test]
+    fn a_bundle_keeps_what_its_slot_refuses_and_may_no_longer_hold() {
+        use crate::native_client_hooks::test_hooks::{answering, install};
+        install();
+        let context = answering("can_fit_inside_container_items", "minecraft:diamond=false");
+        let mut items = Items::for_tests(Default::default());
+        Arc::make_mut(&mut items.items).insert(
+            "minecraft:bundle".into(),
+            crate::items::ItemInfo {
+                bundle: true,
+                max_stack: 1,
+                components: vec!["minecraft:bundle_contents".into()],
+                ..Default::default()
+            },
+        );
+        Arc::make_mut(&mut items.items).insert(
+            "minecraft:diamond".into(),
+            crate::items::ItemInfo {
+                max_stack: 64,
+                components: vec!["minecraft:max_stack_size".into()],
+                ..Default::default()
+            },
+        );
+        let rules = ItemRules(items);
+        let mut g = guest();
+        let mut chest = vec![None];
+        let mut drag = None;
+        let mut view = test_view(&mut g, Some(&mut chest), &context);
+        // A shulker box's slot asks the same question the bundle does.
+        view.shulker = true;
+        let mut bundle = ItemStack::new("minecraft:bundle", 1);
+        bundle.data_mut().bundle_contents = vec![ItemStack::new("minecraft:diamond", 5)];
+        view.guest.carried = Some(bundle);
+        click(&mut view, &mut drag, 0, 1, input::PICKUP, &rules);
+        assert_eq!(view.get(0), None);
+        assert_eq!(
+            contents(&view.guest.carried),
+            [("minecraft:diamond".into(), 5)]
+        );
+    }
+
+    /// A mod's item that places a shulker box block under another id goes into
+    /// no shulker box by any guest click, nor into a bundle.
+    #[test]
+    fn a_mods_shulker_box_item_of_another_id_never_nests() {
+        let mut items = Items::for_tests(Default::default());
+        for (id, bundle, component) in [
+            ("test:pocket", false, "minecraft:max_stack_size"),
+            ("minecraft:bundle", true, "minecraft:bundle_contents"),
+        ] {
+            Arc::make_mut(&mut items.items).insert(
+                id.into(),
+                crate::items::ItemInfo {
+                    bundle,
+                    max_stack: if bundle { 1 } else { 64 },
+                    places_shulker_box: !bundle,
+                    components: vec![component.into()],
+                    ..Default::default()
+                },
+            );
+        }
+        let rules = ItemRules(items);
+        let mut g = guest();
+        let mut chest = vec![None; 27];
+        let mut drag = None;
+        let context = crate::test_resources::server_loop_context();
+        let mut view = test_view(&mut g, Some(&mut chest), context);
+        view.shulker = true;
+        let pocket = || Some(ItemStack::new("test:pocket", 3));
+        let empty = |view: &View| (0..27).all(|i| view.get(i).is_none());
+        // A click with it in hand.
+        view.guest.carried = pocket();
+        click(&mut view, &mut drag, 0, 0, input::PICKUP, &rules);
+        assert!(empty(&view), "a click");
+        // A drag over two slots.
+        for (slot, button) in [(-999, 0), (0, 1), (1, 1), (-999, 2)] {
+            click(
+                &mut view,
+                &mut drag,
+                slot,
+                button,
+                input::QUICK_CRAFT,
+                &rules,
+            );
+        }
+        assert!(empty(&view), "a drag");
+        assert_eq!(view.guest.carried, pocket());
+        // A shift-click from the inventory.
+        view.guest.carried = None;
+        view.set(27, pocket());
+        click(&mut view, &mut drag, 27, 0, input::QUICK_MOVE, &rules);
+        assert!(empty(&view), "a shift-click");
+        // A hotbar swap (the first hotbar slot is menu slot 54).
+        view.set(54, pocket());
+        click(&mut view, &mut drag, 0, 0, input::SWAP, &rules);
+        assert!(empty(&view), "a hotbar swap");
+        assert_eq!(view.get(54), pocket());
+        // A bundle takes it neither from a slot nor from the hand.
+        view.guest.carried = Some(ItemStack::new("minecraft:bundle", 1));
+        click(&mut view, &mut drag, 54, 0, input::PICKUP, &rules);
+        assert_eq!(view.get(54), pocket());
+        assert_eq!(contents(&view.guest.carried), []);
+        view.set(27, view.guest.carried.clone());
+        view.guest.carried = pocket();
+        click(&mut view, &mut drag, 27, 0, input::PICKUP, &rules);
+        assert_eq!(view.guest.carried, pocket());
+        assert_eq!(contents(&view.get(27)), []);
     }
 
     #[test]

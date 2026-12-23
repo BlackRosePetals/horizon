@@ -4,25 +4,31 @@
 use super::ItemStack;
 use horizon_world::native_load_context::LoopContext;
 
-/// Vanilla's `Item.canFitInsideContainerItems`: a shulker box can't go inside an item that
-/// holds items (`ShulkerBoxBlock` items answer false).
-pub fn vanilla_fits_inside_container_items(stack: &ItemStack) -> bool {
-    !stack.item.ends_with("shulker_box")
-}
-
-/// `ItemStack.canFitInsideContainerItems` (`ShulkerBoxSlot.mayPlace`): vanilla's answer,
-/// then the parts of the stack's item. An item with no such part keeps vanilla's answer at
-/// the cost of one table lookup. `context` is the loop the menu or the insert runs in.
-pub fn fits_inside_container_items(context: &LoopContext, stack: &ItemStack) -> bool {
-    let mut fits = vanilla_fits_inside_container_items(stack);
+/// `ItemStack.canFitInsideContainerItems` (`ShulkerBoxSlot.mayPlace`), asked by every way
+/// into a shulker box, a bundle or a mod's item slots. Vanilla's answer is
+/// `!(Block.byItem(item) instanceof ShulkerBoxBlock)`, so the block the item places decides
+/// (`ItemInfo::places_shulker_box`), never its id; then the parts of the stack's item may
+/// change it. `context` is the loop the menu or the insert runs in.
+pub fn fits_inside_container_items(
+    context: &LoopContext,
+    items: &crate::items::Items,
+    stack: &ItemStack,
+) -> bool {
+    let mut fits = !items
+        .get(&stack.item)
+        .is_some_and(|info| info.places_shulker_box);
     crate::native_client_hooks::can_fit_inside_container_items(context, stack, &mut fits);
     fits
 }
 
 /// `BundleContents.canItemBeInBundle`: a stack that isn't empty and fits inside container
 /// items ([`fits_inside_container_items`]).
-pub fn can_be_in_bundle(context: &LoopContext, stack: &ItemStack) -> bool {
-    stack.count > 0 && fits_inside_container_items(context, stack)
+pub fn can_be_in_bundle(
+    context: &LoopContext,
+    items: &crate::items::Items,
+    stack: &ItemStack,
+) -> bool {
+    stack.count > 0 && fits_inside_container_items(context, items, stack)
 }
 
 /// Whether `stack` may go inside an item that holds items
