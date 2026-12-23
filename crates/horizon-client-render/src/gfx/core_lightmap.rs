@@ -13,7 +13,7 @@ pub(crate) const GLUE: Glue = Glue {
     inputs: &[],
     prelude: "",
     setup: "",
-    // The lightmap has no depth attachment; the quad's z is irrelevant.
+    // No depth attachment, but the vertex shader's z still has to be inside clip space.
     finish: "",
     vertex_id: "int(gl_VertexIndex)",
 };
@@ -269,33 +269,29 @@ mod tests {
         assert_eq!(v(20), [0.6, 0.6, 0.6]);
     }
 
-    /// A fullbright pack's lightmap shader paints the whole texture white: vanilla's lightmap.vsh
-    /// with a fragment shader that writes one. Rendered into a 16x16 texture and read back.
+    /// A fullbright pack's lightmap shader paints the whole texture white: a fragment shader that
+    /// writes one, under a vertex shader that picks its z as vanilla's `screentriangle.vsh` does.
+    /// Rendered into a 16x16 texture and read back.
     #[test]
     fn a_fullbright_lightmap_shader_paints_the_texture_white() {
         let _gpu = crate::gfx::test_gpu::lock();
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/horizon-client")
-            .join(horizon_core::VANILLA_VERSION);
-        let Ok(vertex) =
-            std::fs::read_to_string(root.join("assets/minecraft/shaders/core/screentriangle.vsh"))
-        else {
-            eprintln!("skipping: no prepared resources at {}", root.display());
-            return;
-        };
-        let include = |id: &str| {
-            let (namespace, path) = id.split_once(':')?;
-            std::fs::read_to_string(root.join(format!("assets/{namespace}/{path}"))).ok()
-        };
+        let vertex = "#version 330\n\
+            void main() {\n\
+            vec2 position = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0;\n\
+            #ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE\n\
+            float z = 0.0;\n\
+            #else\n\
+            float z = -1.0;\n\
+            #endif\n\
+            gl_Position = vec4(position, z, 1.0);\n}\n";
         let fragment = "#version 330\n\
-            layout(location = 0) in vec2 texCoord;\n\
             layout(location = 0) out vec4 fragColor;\n\
             void main() {\n    fragColor = vec4(1.0);\n}\n";
         let program = crate::core_shader::translate_core_with(
-            &vertex,
+            vertex,
             fragment,
             &[],
-            &include,
+            &|_| None,
             &GLUE,
             &|name| name == "LightmapInfo",
         )

@@ -128,6 +128,11 @@ pub struct CoreProgram {
     pub other: Vec<String>,
 }
 
+/// The define vanilla adds to every shader on a device whose clip-space z runs from 0 to 1, as
+/// wgpu's always does. Without it `core/screentriangle.vsh` puts its triangle at z = -1, which
+/// is clipped away.
+pub(crate) const ZERO_TO_ONE_DEPTH: &str = "RENDERPEARL_DEPTH_IS_ZERO_TO_ONE";
+
 /// The binding of the `index`th block or sampler of [`CoreProgram::other`].
 pub fn other_binding(index: usize) -> u32 {
     OTHER_BINDINGS + 2 * index as u32
@@ -888,6 +893,9 @@ fn compile(
     provided: &dyn Fn(&str) -> bool,
 ) -> Result<naga::Module, String> {
     let mut options = Options::from(stage);
+    options
+        .defines
+        .insert(ZERO_TO_ONE_DEPTH.to_owned(), String::new());
     for define in defines {
         let (name, value) = define.split_once(' ').unwrap_or((define, ""));
         options.defines.insert(name.to_owned(), value.to_owned());

@@ -133,7 +133,6 @@ fn load_oit(
             "OIT_WAVELET_RANK 2",
             "OIT_COEFF_COUNT 8",
             "OIT_COEFF_ATTACHMENT_COUNT 2",
-            "RENDERPEARL_DEPTH_IS_ZERO_TO_ONE",
         ];
         if grayscale {
             defines.push("IS_GRAYSCALE");

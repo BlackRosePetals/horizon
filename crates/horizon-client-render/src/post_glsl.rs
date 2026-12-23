@@ -232,7 +232,12 @@ fn parse(stage: ShaderStage, text: &str) -> Result<naga::Module, String> {
 }
 
 fn parse_here(stage: ShaderStage, text: &str) -> Result<naga::Module, String> {
-    let module = horizon_shaders::parse_glsl(&Options::from(stage), text).map_err(|e| {
+    let mut options = Options::from(stage);
+    options.defines.insert(
+        crate::core_shader::ZERO_TO_ONE_DEPTH.to_owned(),
+        String::new(),
+    );
+    let module = horizon_shaders::parse_glsl(&options, text).map_err(|e| {
         e.errors
             .iter()
             .map(|e| e.kind.to_string())
