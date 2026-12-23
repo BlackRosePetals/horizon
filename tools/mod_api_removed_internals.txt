@@ -748,3 +748,6 @@ horizon_client_lib::lan::hub::Hub::sync_hidden  kind=method  #25381
 horizon_client_lib::lan::hub::Hub::sync_hidden_far  kind=method  #25381
 horizon_client_lib::lan::hub::Hub::tab_hidden_scratch  kind=field  #25381
 horizon_client::game::native_hooks::OpenNativeScreen::player_equipment  kind=field  #27003
+
+# A spawner's display mob is loaded from the whole next spawn data (`spawner_display_data`), not its id.
+horizon_client::game::spawner::Game<'_>::spawner_display_kind  kind=method  #27072

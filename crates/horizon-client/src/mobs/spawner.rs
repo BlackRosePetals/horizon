@@ -704,6 +704,28 @@ pub fn display_pose(o_spin: f64, spin: f64, alpha: f32, width: f32, height: f32)
     (spin, scale)
 }
 
+/// `BaseSpawner.getOrCreateDisplayEntity`: the mob shown spinning in a
+/// spawner is the whole `SpawnData.entity` compound loaded
+/// (`EntityType.loadEntityRecursive`), so what it saves about its looks (a
+/// sheep's `Color`, a slime's `Size`, a baby, a name) shows in the cage too.
+/// Loaded as a client's copy, for drawing only. Its saved `Pos` is left out:
+/// the renderer places it in the cage, at the origin as a fresh one. None when
+/// the id is no mob type.
+pub fn display_mob(
+    data: &SpawnData,
+    types: &std::collections::HashMap<String, std::sync::Arc<super::MobType>>,
+    registry: Option<&horizon_world::registry::BlockRegistry>,
+) -> Option<super::Mob> {
+    data.id()?;
+    let mut entity = data.entity.clone();
+    entity.remove(&JavaString::from("Pos"));
+    let entity = Tag::Compound(entity);
+    let mut mob = crate::entity_nbt::mob_from_nbt_remote(&entity, types, u32::MAX, registry)?;
+    // `Entity.setOldPosAndRot` after a load: it never ticks, so its head would nod every frame.
+    mob.previous_head_pitch = mob.head_pitch;
+    Some(mob)
+}
+
 /// `WeightedList.getRandom`: one draw over the total weight, none when the
 /// list weighs nothing.
 pub fn weighted_index(
@@ -871,5 +893,28 @@ mod tests {
     fn read_pos_accepts_integer_numeric_tags() {
         assert_eq!(read_pos(Some(&tag("[1, 2, 3]"))), Some([1.0, 2.0, 3.0]));
         assert_eq!(read_pos(Some(&tag("[1b, 2s, 3L]"))), Some([1.0, 2.0, 3.0]));
+    }
+
+    /// #27072: the display mob is the spawn data's entity loaded as a real
+    /// one is, so a red sheep spawner shows a red sheep, not a white one.
+    #[test]
+    fn display_mob_loads_the_spawn_data_entity() {
+        let mut kind = crate::mobs::sensor_scan_tests::kind();
+        let ty = std::sync::Arc::make_mut(&mut kind);
+        ty.id = "minecraft:sheep".into();
+        ty.species = Species::Sheep;
+        let types = std::collections::HashMap::from([("minecraft:sheep".to_owned(), kind)]);
+        let shown = |snbt: &str| {
+            let s = Spawner::load(&tag(snbt));
+            display_mob(s.next_data().unwrap(), &types, None)
+        };
+        let red = shown("{SpawnData:{entity:{id:\"sheep\",Color:14b,Sheared:1b,Pos:[9d,70d,9d]}}}")
+            .unwrap();
+        assert_eq!(red.kind.id, "minecraft:sheep");
+        assert_eq!((red.extra.color, red.extra.sheared), (14, true));
+        assert_eq!(red.position, Vec3::ZERO);
+        let plain = shown("{SpawnData:{entity:{id:\"sheep\"}}}").unwrap();
+        assert_eq!((plain.extra.color, plain.extra.sheared), (0, false));
+        assert!(shown("{SpawnData:{entity:{id:\"minecraft:oak_boat\"}}}").is_none());
     }
 }
