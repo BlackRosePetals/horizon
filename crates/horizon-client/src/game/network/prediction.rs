@@ -145,21 +145,6 @@ impl Game<'_> {
         } else {
             (tolerance, blatant_speed)
         };
-        // What the log says of it: the item and the server's ticks of the use.
-        let mut using = host
-            .play
-            .get(&conn)
-            .and_then(|play| play.using())
-            .and_then(|(slot, ticks)| {
-                let g = host.hub.guest(conn)?;
-                let stack = if slot == super::shield::OFFHAND_SLOT {
-                    g.offhand.as_ref()
-                } else {
-                    g.inventory.get(slot)?.as_ref()
-                }?;
-                Some(format!("{} {ticks}", stack.item))
-            })
-            .unwrap_or_else(|| "none".to_owned());
         // A charge whose hand no longer holds a trident is over on the client: the stack taken,
         // or another put in its place.
         let _ = host.hub.update_guest(conn, |g| {
@@ -173,12 +158,6 @@ impl Game<'_> {
         let Some(host) = self.lan.as_mut() else {
             return;
         };
-        if item_use.is_some()
-            && host.play.get(&conn).and_then(|play| play.using()).is_none()
-            && let Some(charge) = host.hub.guest(conn).and_then(|g| g.riptide_charge)
-        {
-            using = format!("minecraft:trident (the client's, riptide {})", charge.level);
-        }
         let tick = host.hub.ticks;
         let dim = self.dim.id();
         // The anticheat's recorder keeps the turn; it is back before anything can flag.
@@ -340,6 +319,25 @@ impl Game<'_> {
                 ),
             );
         }
+        // What the log says of it: the item and the server's ticks of the use. Only a replay that went
+        // over gets here, so the ticks of a clean one build no text.
+        let using = match host.play.get(&conn).and_then(|play| play.using()) {
+            Some((slot, ticks)) => {
+                let stack = if slot == super::shield::OFFHAND_SLOT {
+                    g.offhand.as_ref()
+                } else {
+                    g.inventory.get(slot).and_then(Option::as_ref)
+                };
+                stack.map(|stack| format!("{} {ticks}", stack.item))
+            }
+            None => g
+                .riptide_charge
+                .filter(|_| item_use.is_some())
+                .map(|charge| {
+                    format!("minecraft:trident (the client's, riptide {})", charge.level)
+                }),
+        }
+        .unwrap_or_else(|| "none".to_owned());
         let events = host
             .hub
             .anticheat_prediction(conn, &over, agreed, boundary, dim, &using);
