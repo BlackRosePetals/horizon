@@ -41,9 +41,9 @@ impl Game<'_> {
         self.block_ticks.set_viewers(viewers);
         // ServerChunkCache.tick: the tickets that time out.
         let spawn_before = self.tickets.player_spawn_tickets().len();
-        let world = &self.world;
+        let (world, streaming) = (&self.world, &self.streaming);
         self.tickets
-            .tick_portal(|ticket| portal_ticket_can_expire(world, ticket));
+            .tick_portal(|ticket| timed_ticket_can_expire(world, streaming, ticket));
         if self.tickets.player_spawn_tickets().len() != spawn_before {
             self.update_chunk_tickets();
         }

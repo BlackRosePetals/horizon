@@ -1,3 +1,4 @@
 # PrepareSpawnTask.Ready.keepAlive holds the spawn chunk for 20 counted ticks: prepared resources.
 # PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::levels::tests::a_player_spawn_ticket_ends_when_its_chunks_fail_to_generate lib daily resources
 horizon-client game::levels::tests::a_player_spawn_ticket_streams_its_level_without_ticking_it lib daily resources

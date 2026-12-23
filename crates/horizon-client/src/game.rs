@@ -982,15 +982,31 @@ fn portal_ticket_can_expire(
     world: &World,
     ticket: &horizon_client::ticket_levels::PortalTicket,
 ) -> bool {
-    use horizon_client::ticket_levels::{BLOCK_TICKING, ENTITY_TICKING};
-    let r = match ticket.level {
-        l if l <= i32::from(ENTITY_TICKING) => 2,
-        l if l == i32::from(BLOCK_TICKING) => 1,
-        _ => 0,
-    };
+    let r = timed_ticket_reach(ticket);
     let (x, z) = ticket.chunk;
     world.chunks.get(&(x, z)).is_some_and(|c| c.lit)
         && (-r..=r).all(|dz| (-r..=r).all(|dx| world.chunks.contains_key(&(x + dx, z + dz))))
+}
+/// How far around its chunk a timed ticket waits for the neighbours to load.
+fn timed_ticket_reach(ticket: &horizon_client::ticket_levels::PortalTicket) -> i32 {
+    use horizon_client::ticket_levels::{BLOCK_TICKING, ENTITY_TICKING};
+    match ticket.level {
+        l if l <= i32::from(ENTITY_TICKING) => 2,
+        l if l == i32::from(BLOCK_TICKING) => 1,
+        _ => 0,
+    }
+}
+/// `TicketStorage.canTicketExpire` for a timed ticket. `ChunkHolder.isReadyForSaving` asks
+/// whether the chunk's futures are done, not whether they succeeded, so the ticket of a failed
+/// load counts down too. It would never end otherwise: it keeps its chunks asked for, and the
+/// streamer retries a failed one only once nothing does.
+fn timed_ticket_can_expire(
+    world: &World,
+    streaming: &Streaming,
+    ticket: &horizon_client::ticket_levels::PortalTicket,
+) -> bool {
+    portal_ticket_can_expire(world, ticket)
+        || streaming.load_failed(world, ticket.chunk, timed_ticket_reach(ticket))
 }
 /// Key events carry the scancode's US-layout code, which ignores XKB options like
 /// `caps:swapescape`. For the keys whose meaning the keymap may remap, take the code

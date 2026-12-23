@@ -3420,6 +3420,54 @@ mod tests {
         assert!(!game.needs_view_pass(Dim::Nether));
     }
 
+    /// A `PLAYER_SPAWN` ticket whose chunks cannot generate still counts its 20 ticks down, and
+    /// lets its level go.
+    #[test]
+    #[ignore = "daily"]
+    fn a_player_spawn_ticket_ends_when_its_chunks_fail_to_generate() {
+        use horizon_client::chunk::Chunk;
+        use horizon_client::streaming::{ChunkGenerator, Proto, Streaming};
+
+        struct Fails;
+        impl ChunkGenerator for Fails {
+            type Worker = ();
+            fn worker(&self) {}
+            fn proto(&self, _: &mut (), _: i32, _: i32) -> Proto {
+                Box::new(())
+            }
+            fn generated(&self, _: &Proto) -> bool {
+                false
+            }
+            fn finish(&self, _: Proto) -> Chunk {
+                unreachable!("no column was generated")
+            }
+        }
+
+        if isolated_level_case() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut resources = None;
+        let (mut game, _alice, _bob) =
+            commands::server_with_two_operators(dir.path(), &mut resources);
+        game.enter_level(Dim::Nether).unwrap();
+        game.streaming = Streaming::new(std::sync::Arc::new(Fails), game.worker_context(), 1);
+        game.tickets.add_player_spawn((100, 100));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let mut passes = 0;
+        while game.needs_view_pass(Dim::Nether) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the ticket never ended"
+            );
+            game.run_view_passes(&[Dim::Overworld], true).unwrap();
+            game.streaming.wait(std::time::Duration::from_millis(1));
+            passes += 1;
+        }
+        assert!(passes > 20, "ended after {passes} passes");
+        assert!(!game.world.chunks.contains_key(&(100, 100)));
+    }
+
     #[test]
     #[ignore = "daily"]
     fn parked_built_ins_keep_dirty_chunks_when_the_save_is_refused() {

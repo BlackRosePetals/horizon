@@ -4616,6 +4616,20 @@ impl Streaming {
         world.chunks.contains_key(&key)
     }
 
+    /// Whether the columns within `reach` of `center` stopped loading without
+    /// all of them being there: a failed generation blocks a missing one, and
+    /// nothing in flight could still bring it. False while a load is only slow.
+    pub fn load_failed(&self, world: &World, center: (i32, i32), reach: i32) -> bool {
+        !self.chunks_in_flight()
+            && area_blocked_by_a_failed_generation(
+                &self.failed,
+                world,
+                self.decorates,
+                center,
+                reach,
+            )
+    }
+
     /// Release every `/forceload`ed chunk (`/forceload remove all`, a game-test
     /// batch's end). Chunks a mod holds a ticket for stay forced.
     pub fn clear_forced(&mut self) {
@@ -5779,6 +5793,23 @@ fn blocked_by_a_failed_generation(
     failed.iter().any(|&(fx, fz)| {
         (fx - x).abs().max((fz - z).abs()) <= reach && !world.chunks.contains_key(&(fx, fz))
     })
+}
+
+/// Whether a failed generation stops a missing column within `reach` of `(x, z)`.
+fn area_blocked_by_a_failed_generation(
+    failed: &FxHashSet<(i32, i32)>,
+    world: &World,
+    decorates: bool,
+    (x, z): (i32, i32),
+    reach: i32,
+) -> bool {
+    !failed.is_empty()
+        && (z - reach..=z + reach).any(|z| {
+            (x - reach..=x + reach).any(|x| {
+                !world.chunks.contains_key(&(x, z))
+                    && blocked_by_a_failed_generation(failed, world, decorates, x, z)
+            })
+        })
 }
 
 /// Orders dirty section indices of a column so the visible surface section
@@ -8736,6 +8767,97 @@ mod tests {
         world.chunks.insert((1, 0), Arc::new(Chunk::empty(1, 0)));
         assert!(!blocked(&[(1, 0)], &world, true, 0, 0));
         assert!(!blocked(&[(1, 0)], &world, false, 0, 0));
+    }
+
+    /// An area has failed to load only when a failed generation stops one of
+    /// its missing columns: not while columns are only late, and not when all
+    /// of them are there beside a failure.
+    #[test]
+    fn an_area_fails_only_when_a_missing_column_is_blocked() {
+        let mut world = World::new(horizon_world::registry::BlockStateId(0), 0);
+        let blocked = |keys: &[(i32, i32)], world: &World, decorates: bool| {
+            let failed: FxHashSet<(i32, i32)> = keys.iter().copied().collect();
+            area_blocked_by_a_failed_generation(&failed, world, decorates, (10, -5), 2)
+        };
+        for decorates in [false, true] {
+            assert!(!blocked(&[], &world, decorates), "late, not failed");
+            assert!(blocked(&[(10, -5)], &world, decorates));
+            assert!(blocked(&[(13, -5)], &world, decorates));
+            assert!(!blocked(&[(15, -5)], &world, decorates));
+        }
+        // Only decoration needs the terrain two chunks past a column.
+        assert!(blocked(&[(14, -5)], &world, true));
+        assert!(!blocked(&[(14, -5)], &world, false));
+        for x in 8..=12 {
+            for z in -7..=-3 {
+                world.chunks.insert((x, z), Arc::new(Chunk::empty(x, z)));
+            }
+        }
+        assert!(!blocked(&[(13, -5)], &world, true), "the area is loaded");
+        world.chunks.remove(&(12, -5));
+        assert!(blocked(&[(13, -5)], &world, true));
+    }
+
+    /// A generator that fails one column: the area is still loading until its
+    /// work settles, and has failed from then on. Without a failure it loads.
+    #[test]
+    fn a_failed_load_is_told_from_one_still_in_flight() {
+        use horizon_world::registry::BlockStateId;
+        use std::time::{Duration, Instant};
+
+        struct FailsAt(Option<(i32, i32)>);
+        impl ChunkGenerator for FailsAt {
+            type Worker = ();
+            fn worker(&self) {}
+            fn proto(&self, _: &mut (), x: i32, z: i32) -> Proto {
+                Box::new((x, z))
+            }
+            fn generated(&self, proto: &Proto) -> bool {
+                proto.downcast_ref::<(i32, i32)>().copied() != self.0
+            }
+            fn finish(&self, proto: Proto) -> Chunk {
+                let (x, z) = *proto.downcast::<(i32, i32)>().unwrap();
+                let mut chunk = Chunk::empty(x, z);
+                chunk.lit = true;
+                chunk.light_loaded = true;
+                chunk
+            }
+        }
+
+        horizon_threads::jobs::configure(3);
+        let (_scratch, assets, render, tables, biomes) = crate::mesher::source_tests::fixture();
+        let context = Arc::new(WorkerContext {
+            assets: Arc::new(assets),
+            render: Arc::new(render),
+            tables: Arc::new(tables),
+            biomes: Arc::new(biomes),
+            light: Arc::new(crate::light::tests::tables()),
+            hidden_states: Arc::from([]),
+            part_tables: Default::default(),
+        });
+        let loaded =
+            |world: &World| (-2..=2).all(|z| (-2..=2).all(|x| world.chunks.contains_key(&(x, z))));
+        for failing in [None, Some((3, 0))] {
+            let mut streaming = Streaming::new(Arc::new(FailsAt(failing)), context.clone(), 2);
+            streaming.mesh = false;
+            streaming.radius = -1;
+            streaming.extra = vec![((0, 0), 2)];
+            let mut world = World::new(BlockStateId(0), 0);
+            let _ = streaming.update(&mut world);
+            assert!(!streaming.load_failed(&world, (0, 0), 2), "in flight");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !loaded(&world) && !streaming.load_failed(&world, (0, 0), 2) {
+                assert!(Instant::now() < deadline, "the load did not settle");
+                streaming.wait(Duration::from_millis(5));
+                let _ = streaming.update(&mut world);
+            }
+            assert_eq!(loaded(&world), failing.is_none());
+            // The sweeps keep the mark while the area is asked for.
+            for _ in 0..20 {
+                let _ = streaming.update(&mut world);
+            }
+            assert_eq!(streaming.load_failed(&world, (0, 0), 2), failing.is_some());
+        }
     }
 
     /// Batches taken from the plan are the full scan's, as jobs finish,

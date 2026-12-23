@@ -61,9 +61,10 @@ impl Game<'_> {
             // running ticks count toward ticket expiry. No simulation or level tick hooks.
             if !self.tickets.player_spawn_tickets().is_empty() {
                 if running {
-                    let world = &self.world;
-                    self.tickets
-                        .tick_portal(|ticket| super::portal_ticket_can_expire(world, ticket));
+                    let (world, streaming) = (&self.world, &self.streaming);
+                    self.tickets.tick_portal(|ticket| {
+                        super::timed_ticket_can_expire(world, streaming, ticket)
+                    });
                 }
                 self.update_chunk_tickets();
             }
