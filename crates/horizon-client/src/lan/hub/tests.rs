@@ -4158,6 +4158,19 @@ fn memory_connection_first_view_sends_every_ready_column() {
         hub.next_batch(0, &world, None).is_none(),
         "the tick after placement still waits"
     );
+    let memory = hub.guests[0].address;
+    hub.guests.update(0, |g| {
+        g.brand = "horizon".into();
+        g.address = ([127, 0, 0, 1], 1).into();
+    });
+    assert!(
+        hub.next_batch(0, &world, None).is_some(),
+        "a Horizon client's chunks do not wait"
+    );
+    hub.guests.update(0, |g| {
+        g.brand = String::new();
+        g.address = memory;
+    });
 
     hub.ticks = 3;
     hub.guests.update(0, |g| {

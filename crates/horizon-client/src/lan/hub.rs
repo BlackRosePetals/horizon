@@ -4521,7 +4521,11 @@ impl Hub {
             MAX_CHUNKS_PER_TICK
         };
         let budget = self.guests.update(i, |g| {
-            if self.ticks <= g.placed_at + 1 || g.unacknowledged >= g.max_unacknowledged {
+            // The first ticks after a placement send no chunks, keeping the packet order a
+            // vanilla client is compared against. A Horizon client over a socket needs none of
+            // that; the memory connection's one full batch waits for more columns to be ready.
+            let holds = !g.is_horizon() || g.address == super::conn::MEMORY_ADDRESS;
+            if holds && self.ticks <= g.placed_at + 1 || g.unacknowledged >= g.max_unacknowledged {
                 return None;
             }
             let pace_cap = chunk_pacing_cap(g)?;
