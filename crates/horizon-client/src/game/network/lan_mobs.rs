@@ -274,6 +274,14 @@ pub(super) fn acts_on_player(e: &MobEvent) -> bool {
             }
             | MobEvent::Ignite(Who::Player, _)
             | MobEvent::IgniteIfHit(Who::Player, _)
+            | MobEvent::MaceHurtEnemyIfHit {
+                target: Who::Player,
+                ..
+            }
+            | MobEvent::PostPiercingAttack {
+                player_target: true,
+                ..
+            }
             | MobEvent::IronGolemHit {
                 target: Who::Player,
                 ..

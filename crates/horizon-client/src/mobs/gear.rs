@@ -207,6 +207,25 @@ pub fn attack_damage(m: &Mob, items: Option<&crate::items::Items>) -> f32 {
 pub fn melee_bonus(m: &Mob, target: Option<Species>) -> f32 {
     gear(m).map_or(0.0, |g| damage_bonus(&g.slots[MAIN], target))
 }
+/// `MaceItem.canSmashAttack` for a mob: it holds a mace, has fallen more
+/// than one and a half blocks and is not fall flying. The damage bonus and
+/// the fall stop themselves run in the game, which reads the weapon's
+/// enchantments from the registry.
+pub fn can_smash_attack(m: &Mob) -> bool {
+    m.extra.main_hand_id() == Some("minecraft:mace")
+        && m.fall_distance > 1.5
+        && !m.extra.fall_flying
+}
+/// Whether the mob's main hand carries enchantments the tick cannot read
+/// (a `post_piercing_attack` effect's): the game runs those after the blow.
+/// Both stores count: the gear side table and the kept stack's own
+/// enchantments, which a whole stored stack can carry without the table.
+pub fn main_hand_enchanted(m: &Mob) -> bool {
+    gear(m).is_some_and(|g| !g.slots[MAIN].is_empty())
+        || m.extra
+            .slot_stack(horizon_items::equipment::MAINHAND)
+            .is_some_and(|s| !s.all_enchantments().is_empty())
+}
 /// Seconds of fire a melee hit sets (`Fire Aspect`: 4 per level).
 pub fn fire_aspect(m: &Mob) -> i32 {
     4 * level(m, MAIN, "minecraft:fire_aspect") as i32
@@ -313,6 +332,26 @@ mod tests {
         assert_eq!(protection_points(&g, DamageKind::Generic), 4.0);
         assert_eq!(protection_points(&g, DamageKind::GenericKill), 0.0);
         assert_eq!(protection_points(&g, DamageKind::OutOfWorld), 0.0);
+    }
+    #[test]
+    fn a_smash_needs_a_mace_and_a_fall_past_one_and_a_half_blocks() {
+        let mut m = Mob::new(
+            1,
+            crate::mobs::sensor_scan_tests::kind(),
+            horizon_core::geometry::Vec3::ZERO,
+            0.0,
+        );
+        m.extra.set_main_hand(Some(Arc::from("minecraft:mace")));
+        m.fall_distance = 1.5;
+        assert!(!can_smash_attack(&m), "exactly the threshold is no smash");
+        m.fall_distance = 1.51;
+        assert!(can_smash_attack(&m));
+        m.extra.fall_flying = true;
+        assert!(!can_smash_attack(&m), "fall flying never smashes");
+        m.extra.fall_flying = false;
+        m.extra
+            .set_main_hand(Some(Arc::from("minecraft:iron_sword")));
+        assert!(!can_smash_attack(&m), "only a mace smashes");
     }
     #[test]
     fn upgrading_keeps_the_higher_level() {

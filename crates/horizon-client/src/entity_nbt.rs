@@ -5477,6 +5477,38 @@ mod mob_hidden_speed_tests {
     fn saved(m: &Mob) -> Tag {
         mob_to_nbt(m, [202, 0, 0, 1], None, None, |_| None)
     }
+    /// `LivingEntity`'s impulse context saves whole: a mob loaded with a
+    /// grace and an impact point keeps both, saving writes both back, and
+    /// a context that has since ended leaves no stale impact key behind
+    /// even when the save starts from the compound it was loaded with.
+    #[test]
+    fn a_saved_impulse_context_comes_back_and_an_ended_one_leaves_no_impact_point() {
+        let input = horizon_core::nbt::parse_snbt(r#"{id:"minecraft:pig",Pos:[2.5d,200d,4.5d],Health:10f,current_impulse_context_reset_grace_time:17,current_explosion_impact_pos:[1.5d,60.0d,-2.5d]}"#).unwrap().0;
+        let mut m = mob_from_nbt(&input, &types(), 7, None).unwrap();
+        assert_eq!(m.impulse_grace_time, 17);
+        assert_eq!(
+            m.impulse_impact_pos,
+            Some(Vec3::new(1.5, 60.0, -2.5)),
+            "the impact point loads with the grace"
+        );
+        let tag = saved(&m);
+        assert_eq!(
+            tag.get("current_impulse_context_reset_grace_time"),
+            Some(&Tag::Int(17))
+        );
+        assert_eq!(
+            read_doubles::<3>(tag.get("current_explosion_impact_pos")),
+            Some([1.5, 60.0, -2.5]),
+            "and saves back beside it"
+        );
+        m.impulse_impact_pos = None;
+        let tag = mob_to_nbt(&m, [202, 0, 0, 1], Some(&input), None, |_| None);
+        assert_eq!(
+            tag.get("current_explosion_impact_pos"),
+            None,
+            "an ended context drops the raw compound's stale impact point"
+        );
+    }
     #[test]
     fn loaded_speed_fallback_survives_a_no_raw_save() {
         let input = horizon_core::nbt::parse_snbt(r#"{id:"minecraft:pig",UUID:[I;202,0,0,1],Pos:[2.5d,200d,4.5d],Health:10f,NoAI:1b,NoGravity:1b,active_effects:[{id:"minecraft:speed",amplifier:1b,duration:40,show_icon:1b,hidden_effect:{duration:200,ambient:1b,show_particles:0b,show_icon:0b}}]}"#).unwrap().0;

@@ -494,6 +494,200 @@ impl Game<'_> {
         self.world.random = random;
         value
     }
+    /// `Mob.doHurtTarget` on the player: with a recorded blow (`motion`
+    /// `Some`) the weapon's effects run over the base amount; without, the
+    /// event already carries its final amount.
+    pub(in crate::game) fn mob_melee_amount_on_player(
+        &mut self,
+        attacker: u32,
+        amount: f32,
+        motion: Option<(f64, bool)>,
+    ) -> (f32, String) {
+        let Some(motion) = motion else {
+            return (amount, "minecraft:mob_attack".to_owned());
+        };
+        let victim = self.player.as_ref().map(|p| p.entity_id as u32);
+        self.mob_weapon_damage(attacker, "minecraft:player", victim, amount, motion)
+    }
+    /// `Mob.doHurtTarget`'s damage: the attacker's held weapon runs
+    /// `EnchantmentHelper.modifyDamage` over the base amount
+    /// (`getAttributeValue(ATTACK_DAMAGE)`, weapon modifiers included),
+    /// every damage-effect enchantment the registry holds — the shipped
+    /// Sharpness, Smite and Bane of Arthropods and a datapack's own alike —
+    /// then the weapon's `getAttackDamageBonus` is added (a mace's smash
+    /// bonus by fall distance, Density included). Returns the amount and
+    /// the damage type the weapon's source carries (`minecraft:mace_smash`
+    /// for a smash, `minecraft:mob_attack` otherwise). `victim` is the
+    /// target's kind id (`"this"` of the effects' contexts); `victim_id`
+    /// its entity id when known, for a mod's custom damage effect. A mob
+    /// gone, or holding nothing, keeps the base amount. `motion` is the
+    /// attacker's fall state when the blow was struck, as the attack event
+    /// recorded it: the smash bonus, the damage type and the effects'
+    /// `direct_motion` read that, not the fall at delivery, which this
+    /// tick's travel has since grown (no landing) or reset (a landing).
+    pub(in crate::game) fn mob_weapon_damage(
+        &mut self,
+        attacker: u32,
+        victim: &str,
+        victim_id: Option<u32>,
+        base: f32,
+        motion: (f64, bool),
+    ) -> (f32, String) {
+        use horizon_client::mobs::finalize as f;
+        let Some(m) = self.mobs.iter().find(|m| m.id == attacker) else {
+            return (base, "minecraft:mob_attack".into());
+        };
+        let Some(held) = f::item_stack(m, f::MAINHAND) else {
+            return (base, "minecraft:mob_attack".into());
+        };
+        let kind = m.kind.id.clone();
+        let damage_type = self.stack_melee_damage_type(Some(&held), motion, false);
+        // `Enchantment.damageContext`: ORIGIN is the victim's position, on
+        // this context itself, so the smash bonus below (run on a copy of
+        // it) carries it too, as the player path's `smash_damage_bonus`
+        // does — `evaluate_weapon_damage`'s own origin fill would only
+        // reach its copy.
+        let origin = victim_id.and_then(|v| self.entity_origin(v));
+        let ctx = EffectContext {
+            this: Some(victim),
+            attacker: Some(&kind),
+            direct_attacker: Some(&kind),
+            is_direct: true,
+            damage_type: Some(&damage_type),
+            attacker_motion: Some(motion),
+            direct_motion: Some(motion),
+            origin,
+            ..Default::default()
+        };
+        let actors = victim_id.map(|v| (attacker, v));
+        let mut amount = self.evaluate_weapon_damage(&held, actors, ctx, base);
+        if &*held.item == "minecraft:mace" && super::mace::can_smash(motion.0, motion.1) {
+            let ctx = EffectContext {
+                items: Some(world_items!(self)),
+                ..ctx
+            };
+            amount += super::mace::stack_smash_damage(
+                &world_stations!(self).enchantments,
+                &held,
+                motion.0,
+                &ctx,
+                &mut self.world.random,
+            );
+        }
+        (amount, damage_type)
+    }
+    /// `Mob.doHurtTarget` against a mob victim: `mob_weapon_damage` over
+    /// the base amount, with the source's kind replaced by the weapon's
+    /// resolved damage type, as `ItemStack.getDamageSource` resolves it
+    /// for any victim (a smash is `minecraft:mace_smash`, an item
+    /// `damage_type` component's type keeps its kind, an ordinary blow
+    /// stays `minecraft:mob_attack`). Without a recorded blow (`motion`), a
+    /// mob attacker or a victim still here, the amount and kind stay.
+    pub(in crate::game) fn mob_weapon_damage_for_mob(
+        &mut self,
+        source: Damage,
+        target: u32,
+        amount: f32,
+        motion: Option<(f64, bool)>,
+    ) -> (f32, Damage) {
+        let attacker = match source.attacker {
+            Some(Who::Mob(id)) => Some(id),
+            _ => None,
+        };
+        let victim = self
+            .mobs
+            .iter()
+            .find(|m| m.id == target)
+            .map(|m| m.kind.id.clone());
+        match (attacker, victim, motion) {
+            (Some(id), Some(victim), Some(motion)) => {
+                let (amount, kind) =
+                    self.mob_weapon_damage(id, &victim, Some(target), amount, motion);
+                let kind = Self::damage_kind(&self.health_resources.damage, &kind);
+                (amount, Damage { kind, ..source })
+            }
+            _ => (amount, source),
+        }
+    }
+    /// `LivingEntity.postPiercingAttack` for a mob (`Mob.doHurtTarget`'s
+    /// last step, unconditional): the `post_piercing_attack` effects of the
+    /// weapon in its main hand on itself. Lunge's requirements are read as
+    /// the player port reads them — not riding, not fall flying, not in
+    /// water, and the food term passes for a non-player — and its effects
+    /// (wear, exhaustion, the look impulse, the sound) run from the
+    /// definition; exhaustion is a player's side, so a mob skips it.
+    pub(in crate::game) fn mob_post_piercing_attack(&mut self, attacker: u32) {
+        use horizon_client::mobs::finalize as f;
+        let Some(m) = self.mobs.iter().find(|m| m.id == attacker) else {
+            return;
+        };
+        if m.extra.mount.is_some() || m.extra.fall_flying || m.fluids.in_water {
+            return;
+        }
+        let Some(held) = f::item_stack(m, f::MAINHAND) else {
+            return;
+        };
+        let mut effects = Vec::new();
+        for (id, level) in held.all_enchantments().iter() {
+            let Some(def) = self.stations().enchantments.get(id) else {
+                continue;
+            };
+            for entry in def.effects["minecraft:post_piercing_attack"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                effects.push((*level, entry["effect"].clone()));
+            }
+        }
+        for (level, effect) in effects {
+            self.apply_mob_piercing_effect(attacker, &effect, level);
+        }
+    }
+    /// One `post_piercing_attack` effect on the mob `attacker`: `AllOf`,
+    /// `ChangeItemDamage` (the weapon's wear), `ApplyEntityImpulse` along
+    /// its look and `PlaySoundEffect`; `ApplyExhaustion` has no mob side.
+    fn apply_mob_piercing_effect(&mut self, attacker: u32, effect: &serde_json::Value, level: u32) {
+        use horizon_client::mobs::finalize as f;
+        let amount = || level_value(&effect["amount"], level);
+        match effect["type"].as_str() {
+            Some("minecraft:all_of") => {
+                for e in effect["effects"].as_array().into_iter().flatten() {
+                    self.apply_mob_piercing_effect(attacker, e, level);
+                }
+            }
+            Some("minecraft:change_item_damage") => {
+                self.wear_mob_piece(attacker, f::MAINHAND, amount() as u32)
+            }
+            Some("minecraft:apply_impulse") => {
+                let Some(m) = self.mobs.iter().find(|m| m.id == attacker) else {
+                    return;
+                };
+                let impulse = look_impulse(effect, level, m.yaw, m.head_pitch);
+                if let Some(m) = self.mobs.iter_mut().find(|m| m.id == attacker) {
+                    m.velocity = m.velocity.add_vector(impulse);
+                }
+            }
+            Some("minecraft:play_sound") => {
+                let sounds: Vec<&str> = match &effect["sound"] {
+                    serde_json::Value::Array(list) => {
+                        list.iter().filter_map(|s| s.as_str()).collect()
+                    }
+                    one => one.as_str().into_iter().collect(),
+                };
+                let index = (level as usize).saturating_sub(1);
+                if let Some(sound) = sounds.get(index.min(sounds.len().saturating_sub(1))) {
+                    let float = |key: &str| effect[key].as_f64().unwrap_or(1.0) as f32;
+                    if let Some(m) = self.mobs.iter().find(|m| m.id == attacker && !m.silent) {
+                        let at = [m.position.x, m.position.y, m.position.z];
+                        self.audio
+                            .play(sound, Some(at), float("volume"), float("pitch"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
     /// `Player.attack`'s extra knockback: `getKnockback` (the ATTACK_KNOCKBACK
     /// attribute, plus the weapon's knockback enchantment, halved) plus 0.5 for a
     /// sprinting full-strength hit, and whether the hit is that knockback attack.
@@ -1843,13 +2037,14 @@ impl Game<'_> {
             return;
         }
         let damage = stack.damage + loss;
-        let max = world_items!(self)
-            .get(&stack.item)
-            .map_or(0, |i| i.max_damage);
+        // The stack's own `max_damage` component when it carries one, else
+        // its item's (`ItemStack.getMaxDamage`), as the breakage check
+        // elsewhere in the game reads it.
+        let max = horizon_client::stations::max_damage(world_items!(self), &stack);
         let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) else {
             return;
         };
-        if damage < max {
+        if max > 0 && damage < max as u32 {
             f::set_slot_damage(m, slot, damage);
             return;
         }
@@ -2971,6 +3166,7 @@ mod tests {
                     MobEvent::AttackMob {
                         target,
                         amount: 1.0,
+                        motion: None,
                         source: Damage {
                             kind: DamageKind::Spear,
                             attacker: Some(Who::Mob(901)),

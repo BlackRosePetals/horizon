@@ -3482,11 +3482,12 @@ pub fn hoglin_hurt_target(m: &mut Mob, who: Who, cx: &mut Cx) {
     match who {
         Who::Player => cx
             .events
-            .push(cx.w.route_player_event(MobEvent::AttackPlayer(amount, from, m.id))),
+            .push(cx.w.route_player_event(MobEvent::AttackPlayer(amount, from, m.id, None))),
         Who::Mob(id) => cx.events.push(MobEvent::AttackMob {
             target: id,
             amount,
             source: super::Damage::mob(m.id, from),
+            motion: None,
         }),
     }
     // `HoglinBase.hurtAndThrowTarget` runs the post-attack effects once the

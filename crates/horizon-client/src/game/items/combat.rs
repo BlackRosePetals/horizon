@@ -1955,6 +1955,7 @@ mod guest_hit_tests {
                     effect: "minecraft:poison",
                     ticks: 140,
                     amplifier: 0,
+                    motion: None,
                 },
                 MobEvent::Sting {
                     target: Who::Player,

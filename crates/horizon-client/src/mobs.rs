@@ -2284,7 +2284,14 @@ pub enum MobEvent {
         source: Option<u32>,
         state: horizon_world::registry::BlockStateId,
     },
-    AttackPlayer(f32, [f64; 3], u32),
+    /// A melee blow on the player by `attacker`. With `Some(motion)` it is
+    /// `Mob.doHurtTarget`'s: the amount is the pre-enchantment base damage
+    /// and the game runs `EnchantmentHelper.modifyDamage` and the weapon's
+    /// attack bonus over it before the hit. `None` paths (a hoglin's throw, a
+    /// nautilus dash) already carry their final amount. `motion` is the
+    /// attacker's `(fall_distance, fall_flying)` when the blow was struck,
+    /// before this tick's travel may grow or reset the fall.
+    AttackPlayer(f32, [f64; 3], u32, Option<(f64, bool)>),
     /// `Bee.doHurtTarget`: a sting that lands leaves its stinger and poisons.
     Sting {
         target: Who,
@@ -2302,6 +2309,10 @@ pub enum MobEvent {
         effect: &'static str,
         ticks: i32,
         amplifier: i32,
+        /// As [`MobEvent::AttackPlayer`]'s last field: `Some` runs the
+        /// weapon's damage effects over the base amount in the game, with
+        /// the attacker's fall state when the blow was struck.
+        motion: Option<(f64, bool)>,
     },
     /// Damage of a given type to the player (guardian lasers, thorns, a
     /// ravager's roar, a goat's ram).
@@ -2415,6 +2426,8 @@ pub enum MobEvent {
         target: u32,
         amount: f32,
         source: Damage,
+        /// As [`MobEvent::AttackPlayer`]'s last field.
+        motion: Option<(f64, bool)>,
     },
     /// A melee hit on another mob whose effect rides the hit:
     /// `CaveSpider`, `Husk` and `WitherSkeleton.doHurtTarget` add it inside
@@ -2427,6 +2440,41 @@ pub enum MobEvent {
         effect: &'static str,
         ticks: i32,
         amplifier: i32,
+        /// As [`MobEvent::AttackPlayer`]'s last field.
+        motion: Option<(f64, bool)>,
+    },
+    /// `ItemStack.hurtEnemy` of a mob's mace smash (`MaceItem.hurtEnemy`),
+    /// inside `Mob.doHurtTarget`'s `if (wasHurt)`: only if the attack event
+    /// before it hurt (`combat.hit_landed`), the attacker's fall stops, its
+    /// fall damage is waived, the smash sounds and the creatures around
+    /// `target` are knocked away. `fall` is the attacker's fall distance
+    /// when the blow was struck.
+    MaceHurtEnemyIfHit {
+        attacker: u32,
+        target: Who,
+        fall: f64,
+        /// The impact position the tick recorded with the blow
+        /// (`calculateImpactPosition`): a blow that did not land takes its
+        /// impulse context back.
+        impact: [f64; 3],
+        /// The attacker's vertical velocity before the tick stopped its
+        /// fall for this blow: a blow that did not land puts the removed
+        /// fall-speed delta back (its fall was never stopped in vanilla).
+        fall_velocity_y: f64,
+        /// The impulse context (`impulse_impact_pos`, `impulse_grace_time`)
+        /// before the tick recorded this blow's: a blow that did not land
+        /// restores it, so an earlier context the blow reused survives.
+        prev_impulse: Option<[f64; 3]>,
+        prev_grace: i32,
+    },
+    /// `LivingEntity.postPiercingAttack` at the end of `Mob.doHurtTarget`,
+    /// unconditional on the blow landing: the held weapon's
+    /// `post_piercing_attack` effects (Lunge's dash) on the attacker.
+    /// `player_target` routes it with a guest's blow, so the dash's wear
+    /// cannot break the weapon before that blow reads it.
+    PostPiercingAttack {
+        attacker: u32,
+        player_target: bool,
     },
     /// `AbstractCubeMob.dealDamage` on the player (`playerTouch`): the hit,
     /// then, only when `hurtServer` let it land, the cube's
@@ -3076,10 +3124,12 @@ impl MobEvent {
             | Self::StabDismount { target }
             | Self::Ignite(target, _)
             | Self::IgniteIfHit(target, _)
+            | Self::MaceHurtEnemyIfHit { target, .. }
             | Self::IronGolemHit { target, .. }
             | Self::HoglinAttackTarget { target, .. }
             | Self::SetTarget { target, .. }
             | Self::PiglinAngerTarget { target, .. } => *target == Who::Player,
+            Self::PostPiercingAttack { player_target, .. } => *player_target,
             Self::Projectile(projectile) => matches!(
                 &projectile.kind,
                 crate::projectiles::ProjectileKind::ShulkerBullet {

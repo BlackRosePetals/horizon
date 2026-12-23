@@ -1152,6 +1152,45 @@ impl Mob {
         self.movement_emission(w, movement, events);
         self.position = before;
     }
+    /// `LivingEntity.setIgnoreFallDamageFromCurrentImpulse`: waive fall
+    /// damage from the current impulse (a mace smash), credited only below
+    /// `impact` for the grace the context keeps (40 ticks, counted down in
+    /// the tick beside `base_tick`).
+    pub(super) fn set_ignore_fall_damage(&mut self, ignore: bool, impact: Option<Vec3>) {
+        if ignore {
+            self.impulse_grace_time = self.impulse_grace_time.max(40);
+            self.impulse_impact_pos = impact;
+        } else {
+            self.impulse_grace_time = 0;
+        }
+    }
+    /// `LivingEntity.resetCurrentImpulseContext`.
+    pub(super) fn reset_impulse(&mut self) {
+        self.impulse_grace_time = 0;
+        self.impulse_impact_pos = None;
+    }
+    /// `LivingEntity.tryResetCurrentImpulseContext`: the context ends once
+    /// its grace has run out.
+    pub(super) fn try_reset_impulse(&mut self) {
+        if self.impulse_grace_time == 0 {
+            self.reset_impulse();
+        }
+    }
+    /// Whether a fall waiver is in force (`isIgnoringFallDamageFromCurrentImpulse`).
+    pub(super) fn is_ignoring_fall_damage(&self) -> bool {
+        self.impulse_impact_pos.is_some()
+    }
+    /// Take back an impulse context recorded for a blow that turned out not
+    /// to land (`MaceItem.hurtEnemy` runs only inside `wasHurt`, which the
+    /// tick cannot know), restoring the context that stood before the blow:
+    /// only if the recorded one still stands, so a landing that already
+    /// ended it keeps it ended.
+    pub fn restore_impulse(&mut self, recorded: Vec3, prev: Option<Vec3>, prev_grace: i32) {
+        if self.impulse_impact_pos == Some(recorded) {
+            self.impulse_impact_pos = prev;
+            self.impulse_grace_time = prev_grace;
+        }
+    }
     /// `Entity.updateFallDistanceAndCheckFallDamage(moved.y, onGround, …)`
     /// dispatching to the species' `checkFallDamage`: the drop accumulates
     /// in double and scales by the fluids multiplier (water 0, lava 0.5)
@@ -1727,9 +1766,24 @@ impl Mob {
         // AbstractHorse.causeFallDamage hurts the horse first and passes the fall
         // on to its riders only when it was hurt.
         let horse = super::equine::is_equine(self.species());
+        // The impulse context caps the fall: only the part below the impact
+        // point counts, a landing at or below it ends the context at once,
+        // and past the grace the context is dropped before the fall counts
+        // whole (`LivingEntity.causeFallDamage`).
+        let mut distance = distance;
+        if let Some(impact) = self.impulse_impact_pos {
+            let below = impact.y - self.position.y;
+            if distance > below {
+                distance = below;
+            }
+            if distance <= 0.0 {
+                self.reset_impulse();
+            } else {
+                self.try_reset_impulse();
+            }
+        }
         // `Block.fallOn` is told the fall as it was before the mods' changes.
         let landed = distance;
-        let mut distance = distance;
         let mut modifier = modifier;
         if !horse {
             let mut cancel = false;
@@ -1767,6 +1821,9 @@ impl Mob {
             self.fall_to_passengers(distance, modifier, events);
         }
         if damage > 0.0 {
+            // A fall that hurt ends the impulse context, as a landing at or
+            // below the impact point does above.
+            self.reset_impulse();
             // Llama.causeFallDamage: shorter damaging falls play the block
             // sound but do not hurt the llama or its riders.
             if super::llama::is_llama(self.species()) && distance < 6.0 {
@@ -4100,6 +4157,90 @@ mod tests {
             super::super::DamageKind::Fall,
         ));
         assert_eq!(custom.health, 10.0);
+    }
+    /// The impulse waiver (`setIgnoreFallDamageFromCurrentImpulse`): a fall
+    /// counts only below the impact point while the grace runs, the whole
+    /// fall counts again once the grace has run out, and a landing at or
+    /// below the impact point ends the context. Safe fall distance 3.
+    #[test]
+    fn an_impulse_waiver_credits_only_the_fall_below_its_impact() {
+        use std::sync::Arc;
+        let mut kind = crate::mobs::sensor_scan_tests::kind();
+        Arc::make_mut(&mut kind).id = "minecraft:pig".into();
+        let context = crate::test_resources::server_loop_context();
+        let mut test_level = crate::health::TestLevel::new(0);
+        let level = &mut test_level.level();
+        let mut events = Vec::new();
+        let mut fall = |m: &mut Mob, distance: f64, health: f32, events: &mut Vec<MobEvent>| {
+            m.health = health;
+            // Each fall is a fresh landing, not a hit inside the last one's
+            // hurt cooldown (which would eat the overlapping damage).
+            m.invulnerable = 0;
+            m.last_hurt = 0.0;
+            assert!(m.cause_fall_damage_at(
+                context,
+                level,
+                distance,
+                1.0,
+                events,
+                None,
+                super::super::DamageKind::Fall,
+            ));
+        };
+        // Within grace: a 15-block fall struck at y=10 credits 10 below it:
+        // floor(10 - 3) = 7 damage, and the hurt ends the context.
+        let mut waived = Mob::new(1, kind.clone(), Vec3::ZERO, 0.0);
+        waived.attrs.max_health = 30.0;
+        waived.set_ignore_fall_damage(true, Some(Vec3::new(0.0, 10.0, 0.0)));
+        assert_eq!(waived.impulse_grace_time, 40);
+        fall(&mut waived, 15.0, 30.0, &mut events);
+        assert_eq!(
+            waived.health, 23.0,
+            "only the credited 10 below the impact hurt"
+        );
+        assert_eq!(waived.impulse_impact_pos, None, "a hurting landing ends it");
+        // Past grace (the tick counted it down): vanilla still caps this
+        // fall at the impact point and drops the context in the same call,
+        // so the next fall counts whole: floor(15 - 3) = 12.
+        let mut expired = Mob::new(2, kind.clone(), Vec3::ZERO, 0.0);
+        expired.attrs.max_health = 30.0;
+        expired.set_ignore_fall_damage(true, Some(Vec3::new(0.0, 10.0, 0.0)));
+        expired.impulse_grace_time = 0;
+        fall(&mut expired, 15.0, 30.0, &mut events);
+        assert_eq!(
+            expired.health, 23.0,
+            "this fall is still capped at the impact"
+        );
+        assert_eq!(
+            expired.impulse_impact_pos, None,
+            "the expired context is dropped"
+        );
+        fall(&mut expired, 15.0, 23.0, &mut events);
+        assert_eq!(
+            expired.health, 11.0,
+            "the next fall counts whole past the grace"
+        );
+        // Landing at the impact point: nothing below it to credit, no hurt,
+        // and the context ends.
+        let mut landed = Mob::new(3, kind, Vec3::ZERO, 0.0);
+        landed.attrs.max_health = 30.0;
+        landed.health = 30.0;
+        landed.set_ignore_fall_damage(true, Some(Vec3::new(0.0, 0.0, 0.0)));
+        assert!(!landed.cause_fall_damage_at(
+            context,
+            level,
+            15.0,
+            1.0,
+            &mut events,
+            None,
+            super::super::DamageKind::Fall,
+        ));
+        assert_eq!(landed.health, 30.0);
+        assert_eq!(
+            landed.impulse_impact_pos, None,
+            "landing clears the context"
+        );
+        assert_eq!(landed.impulse_grace_time, 0);
     }
 }
 

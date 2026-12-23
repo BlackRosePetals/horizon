@@ -1,3 +1,10 @@
 # A mob's Fire Aspect and Knockback weapon on a blow that landed or not: prepared resources.
 # PACKAGE TEST TARGET daily REASON, sorted.
+horizon-client game::combat::mob_weapon_hit_tests::a_falling_mobs_mace_smash_carries_density_and_stops_its_fall lib daily resources
+horizon-client game::combat::mob_weapon_hit_tests::a_mace_smash_uses_the_fall_the_blow_was_struck_at lib daily resources
 horizon-client game::combat::mob_weapon_hit_tests::a_mobs_fire_aspect_and_knockback_follow_only_a_blow_that_landed lib daily resources
+horizon-client game::combat::mob_weapon_hit_tests::a_mobs_lunge_spear_dashes_after_its_blow lib daily resources
+horizon-client game::combat::mob_weapon_hit_tests::a_mobs_lunge_spear_dashes_even_after_a_refused_blow lib daily resources
+horizon-client game::combat::mob_weapon_hit_tests::a_rejected_mace_blow_restores_the_fall_and_the_earlier_impulse_context lib daily resources
+horizon-client game::combat::mob_weapon_hit_tests::a_smash_spares_only_the_struck_players_own_wolf lib daily resources
+horizon-client game::combat::mob_weapon_hit_tests::smite_runs_through_the_registry_for_a_mobs_blow lib daily resources
