@@ -193,6 +193,7 @@ impl Game<'_> {
                     r.input = Default::default();
                     r.pending_keys.clear();
                     r.flash_on_set_health = false;
+                    r.own_synced = Default::default();
                     // handleLogin makes a new ClientLevel: its predictions count from 0.
                     r.sequence = 0;
                     // handleLogin: the new LocalPlayer starts at tickCount 0.
@@ -347,6 +348,7 @@ impl Game<'_> {
                 if let Some(r) = self.remote.as_mut() {
                     r.death_message = None;
                     r.health = (20.0, 20, 5.0);
+                    r.own_synced = Default::default();
                     // handleRespawn: the new LocalPlayer is the camera and starts at tickCount 0.
                     r.camera = None;
                     self.spectated_camera_last.set(None);
@@ -1599,6 +1601,10 @@ impl Game<'_> {
             // Then the received health again, which the old maximum clamped.
             C::UpdateAttributes(p) if self.remote.as_ref().is_some_and(|r| r.entity_id == p.id) => {
                 let nameplate = self.remote_nameplate_values(&p.values);
+                let max_health = self.remote_attribute_value("minecraft:max_health", &p.values);
+                if let Some(r) = self.remote.as_mut() {
+                    r.own_synced.max_health |= max_health.is_some();
+                }
                 self.apply_own_attributes(p.values);
                 if let Some(m) = self.player_model.as_mut() {
                     if let Some(value) = nameplate.name_tag {
@@ -1628,6 +1634,7 @@ impl Game<'_> {
                         r.death_message = None;
                     }
                     r.health = (p.health, p.food, p.saturation);
+                    r.own_synced.health = true;
                     std::mem::replace(&mut r.flash_on_set_health, true)
                 });
                 if flash && let Some(pl) = self.player.as_mut() {
@@ -1818,6 +1825,11 @@ impl Game<'_> {
             }
             C::ContainerSetContent(p) => {
                 self.remote_menu_state(p.container, p.state);
+                if p.container == 0
+                    && let Some(r) = self.remote.as_mut()
+                {
+                    r.own_synced.inventory = true;
+                }
                 for (slot, item) in p.items.iter().enumerate() {
                     let stack = self.to_stack(item);
                     self.set_menu_slot(p.container, slot as i32, stack);

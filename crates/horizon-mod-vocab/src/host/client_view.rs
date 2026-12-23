@@ -330,6 +330,22 @@ pub trait ClientViewClientHost {
     /// native_view_hit, this never traces distant terrain.
     #[access(ClientSetup)]
     fn crosshair_target(&self) -> Option<CrosshairTarget>;
+
+    /// Side: client.
+    /// A read-only snapshot of the living entity `entity` as this client
+    /// holds it: the local player, or an entity the server tracks to this
+    /// window, for a Jade or WAILA style tooltip over the crosshair target.
+    /// `None` for a stale handle, an entity this client does not track, a
+    /// non-living entity (a dragon part included), or outside a client
+    /// world. Each field is filled only from state the client already
+    /// holds; a field the client was never sent, or that does not apply to
+    /// the kind, is `None` in the snapshot, never a seeded default. This
+    /// read asks the server for nothing and reveals no untracked entity.
+    /// It does not widen `Host::living`: on a client that still resolves
+    /// only the local player, because `LivingRef` carries writes and this
+    /// snapshot carries none.
+    #[access(ClientSetup)]
+    fn client_living_snapshot(&self, entity: EntityRef) -> Option<ClientLivingSnapshot>;
     /// Side: client.
     /// Current targeting controls. Stale entity overrides are omitted. Reach comes from the
     /// player's vanilla interaction-range attributes, including server and equipment modifiers:

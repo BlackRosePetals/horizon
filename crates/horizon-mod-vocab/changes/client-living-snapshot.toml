@@ -1,0 +1,3 @@
+ids = ["method:prelude::ClientViewClientHost::client_living_snapshot", "type:ClientLivingSnapshot"]
+why = "Client mods can read the tracked living entity under the crosshair (health, maximum health, absorption, equipment, effects, baby, tamed and sitting state) from state the client already holds, for Jade or WAILA style tooltips on any server. Host::living stays local-player-only on a client because LivingRef carries writes; the snapshot is a separate read-only value with per-field unknown rules."
+migrate = "Additive. Read ClientHost::client_living_snapshot(entity); None means stale, untracked, non-living or no client world, and a None field inside the snapshot means unknown here, not zero, empty or false."

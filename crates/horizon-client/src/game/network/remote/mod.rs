@@ -554,6 +554,18 @@ pub(super) enum OwnProfile {
     Done(Option<horizon_client::skins::Textures>),
 }
 
+/// What the server has told this client of its own player since the last login or respawn, whose
+/// new player starts from the defaults.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::game) struct OwnSynced {
+    /// A `SetHealth` came.
+    pub health: bool,
+    /// Its maximum health attribute came.
+    pub max_health: bool,
+    /// The inventory's whole content came.
+    pub inventory: bool,
+}
+
 pub(super) struct Remote {
     pub(super) professions: Arc<horizon_client::mobs::villager::ResolvedProfessions>,
     pub session: Session,
@@ -765,6 +777,7 @@ pub(super) struct Remote {
     /// mid-session (`studio::entity_mirror`).
     pub(super) entity_mirror: horizon_client::studio::entity_mirror::EntityMirror,
     pub(super) health: (f32, i32, f32),
+    pub(in crate::game) own_synced: OwnSynced,
     /// `LocalPlayer.flashOnSetHealth`: set by the first health the server
     /// sends; from then on a drop starts the hurt animation.
     flash_on_set_health: bool,

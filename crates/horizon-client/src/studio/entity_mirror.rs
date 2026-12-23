@@ -9,8 +9,8 @@ use horizon_protocol::{
     entity_data::Value,
     item::Stack,
     packets::play::{
-        self, AddEntity, Clientbound as C, SetEntityData, SetEntityLink, SetEquipment,
-        SetPassengers,
+        self, AddEntity, AttributeSnapshot, Clientbound as C, SetEntityData, SetEntityLink,
+        SetEquipment, SetPassengers, UpdateAttributes,
     },
 };
 use std::collections::HashMap;
@@ -29,6 +29,8 @@ struct Entity {
     data: Vec<(u8, i32, Value)>,
     /// Its worn and held items by `EquipmentSlot` ordinal.
     equipment: Vec<(u8, Option<Stack>)>,
+    /// Its attributes by registry id. Not part of [`EntityMirror::packets`].
+    attributes: Vec<AttributeSnapshot>,
     /// Who holds its lead.
     leash_holder: Option<i32>,
     /// What rides it.
@@ -55,6 +57,7 @@ impl EntityMirror {
                         base: p.position,
                         data: Vec::new(),
                         equipment: Vec::new(),
+                        attributes: Vec::new(),
                         leash_holder: None,
                         passengers: Vec::new(),
                     },
@@ -84,6 +87,17 @@ impl EntityMirror {
                             Some(held) if *held == *slot => {}
                             Some(held) => *held = slot.clone(),
                             None => entity.equipment.push(slot.clone()),
+                        }
+                    }
+                }
+            }
+            C::UpdateAttributes(UpdateAttributes { id, values }) => {
+                if let Some(entity) = self.entities.get_mut(id) {
+                    for value in values {
+                        let mut held = entity.attributes.iter_mut();
+                        match held.find(|held| held.attribute == value.attribute) {
+                            Some(held) => held.clone_from(value),
+                            None => entity.attributes.push(value.clone()),
                         }
                     }
                 }
@@ -191,6 +205,27 @@ impl EntityMirror {
     /// Forgets every entity: the client's level is gone and the server shows its entities again.
     pub fn clear(&mut self) {
         self.entities.clear();
+    }
+
+    /// The synched data the server sent for `id`, `None` until some arrived. The server leaves out
+    /// an entry at its default (`SynchedEntityData.getNonDefaultValues`).
+    pub fn data(&self, id: i32) -> Option<&[(u8, i32, Value)]> {
+        let data = &self.entities.get(&id)?.data;
+        (!data.is_empty()).then_some(data)
+    }
+
+    /// The attributes the server sent for `id`, `None` until some arrived. The server leaves out
+    /// one the entity never had an instance of.
+    pub fn attributes(&self, id: i32) -> Option<&[AttributeSnapshot]> {
+        let attributes = &self.entities.get(&id)?.attributes;
+        (!attributes.is_empty()).then_some(attributes)
+    }
+
+    /// Whether the server sent what `id` wears and holds. It sends nothing for empty slots.
+    pub fn equipment_sent(&self, id: i32) -> bool {
+        self.entities
+            .get(&id)
+            .is_some_and(|entity| !entity.equipment.is_empty())
     }
 
     /// How many entities it holds.

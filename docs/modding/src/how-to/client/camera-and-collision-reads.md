@@ -171,6 +171,25 @@ in distant terrain or return a block behind a targeted entity.
 `true` for an alive living target inside the current main-hand attack reach,
 and `false` otherwise or without a logged-in local client player.
 
+`ClientHost::client_living_snapshot(entity)` reads a tracked living entity
+as this client holds it, for a Jade or WAILA style tooltip over the
+crosshair target: kind, health, maximum health, absorption, alive, baby,
+tamed, sitting, the eight equipment slots in `EquipmentSlot` order, and
+the active effects the client holds. It answers for the local player and
+for entities the server tracks to this window, on any server, from state
+already sent for rendering; it asks the server for nothing. `None` means
+a stale handle, an untracked or non-living entity, or no client world. A
+`None` field inside the snapshot means unknown here, never zero, empty or
+false: a kind that cannot be tamed reads `tamed: None`, everything about an
+entity reads `None` until the server's data for it arrived (the local
+player's health until its first health packet, its equipment until its
+inventory), and a tracked mob's effects read `None` until the server
+sends effect state (it does so for its riders), while the local player's
+empty effect list is `Some` because the client knows it. The snapshot is
+a plain read-only value with no conversion into `LivingRef`;
+`Host::living` on a client still resolves only the local player, because
+that handle carries writes.
+
 A client `EntityRef` supports `bounding_box(host)`, `eye_height(host)` and
 `eye_position(host)`. For the local player these use the current predicted body and pose;
 for a tracked target they use the client's displayed body. Stale handles and entities the

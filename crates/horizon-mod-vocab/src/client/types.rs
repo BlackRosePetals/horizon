@@ -1395,6 +1395,87 @@ pub enum CrosshairTarget {
     },
 }
 
+/// A read-only snapshot of a living entity as this client holds it, from
+/// `ClientHost::client_living_snapshot`: the local player, or an entity the
+/// server tracks to this window. It is a plain value taken at call time, with
+/// no write methods and no conversion into a `LivingRef`, so holding one can
+/// never change the entity; it goes stale harmlessly as the entity changes.
+///
+/// Every field but `entity` is its own `Option`, filled only from state the
+/// client already holds for rendering. `None` means unknown here: the server
+/// never sent it, or the question does not apply to this kind. It never means
+/// zero, empty or false, so a tooltip hides the line instead of printing a
+/// wrong one. A synced zero, an empty equipment slot inside `Some`, and a
+/// synced adult `baby: Some(false)` stay distinct from unknown.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct ClientLivingSnapshot {
+    /// The entity this snapshot was taken of, as passed to the read.
+    pub entity: EntityRef,
+    /// The entity's type (`Entity.getType`), when the client can name it.
+    pub kind: Option<EntityTypeKey>,
+    /// Current health (`LivingEntity.getHealth`) as synced to this client.
+    /// The server leaves out a health of 1, so an entity whose other data
+    /// arrived without one has 1.
+    pub health: Option<f32>,
+    /// Maximum health (`LivingEntity.getMaxHealth`) as this client holds it.
+    /// The server leaves out one it never touched, so once the entity's data
+    /// or attributes have arrived an unsent maximum is its type's default.
+    pub max_health: Option<f32>,
+    /// Absorption (`LivingEntity.getAbsorptionAmount`) as synced to this client,
+    /// which happens for the local player alone.
+    pub absorption: Option<f32>,
+    /// Whether the entity is alive (`LivingEntity.isAlive`): a dying entity
+    /// mid death animation is not, and still answers while tracked.
+    pub alive: Option<bool>,
+    /// Whether the entity is a baby (`LivingEntity.isBaby`). `None` for a
+    /// kind that cannot be a baby and for armor stands and the dragon.
+    pub baby: Option<bool>,
+    /// Whether a tamable kind is tamed (`TamableAnimal.isTame`,
+    /// `AbstractHorse.isTamed`). `None` for a kind that cannot be tamed, so a
+    /// tooltip never prints wild for a wolf whose state was not synced. The
+    /// owner is never part of the snapshot.
+    pub tamed: Option<bool>,
+    /// Whether a tamable animal is in its sitting pose
+    /// (`TamableAnimal.isInSittingPose`). `None` for horses, camels and every
+    /// kind that is not a tamable animal.
+    pub sitting: Option<bool>,
+    /// The eight equipment slots in `EquipmentSlot` order
+    /// (`LivingEntity.getItemBySlot` for each), when the client holds
+    /// equipment state for the entity. A slot inside `Some` is `None` when
+    /// known empty or unsupported for the kind; the whole field is `None`
+    /// when the client holds no equipment state, as for the dragon.
+    pub equipment: Option<[Option<ItemStack>; 8]>,
+    /// The active effects (`LivingEntity.getActiveEffects`) the client holds,
+    /// in their stored order. `Some` with an empty list only when the client
+    /// knows the entity has none, as for the local player. For a tracked
+    /// entity the server sends effects only in some cases (to its riders), so
+    /// an empty held list reads `None`, unknown, never known-none. Armor
+    /// stands and the dragon keep no effects and read `None`.
+    pub effects: Option<Vec<ActiveEffect>>,
+}
+
+impl ClientLivingSnapshot {
+    /// A snapshot of `entity` of type `kind` with every field unknown; the
+    /// game fills in what this client holds before handing it to a mod.
+    pub fn new(entity: EntityRef, kind: Option<EntityTypeKey>) -> Self {
+        Self {
+            entity,
+            kind,
+            health: None,
+            max_health: None,
+            absorption: None,
+            alive: None,
+            baby: None,
+            tamed: None,
+            sitting: None,
+            equipment: None,
+            effects: None,
+        }
+    }
+}
+
 /// A custom boss bar (vanilla's `CustomBossEvent`, the `/bossbar` ones) of an
 /// open server world. It holds the world's epoch and the bar's UUID, so a bar
 /// that was removed (even if its id was added again) or a handle from an
