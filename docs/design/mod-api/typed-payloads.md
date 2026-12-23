@@ -124,7 +124,12 @@ physical/provider credit before acceptance. Root commit publishes staged sends;
 rollback publishes none. Replies enter a subsequent receiving turn, including
 integrated play. Play delivery shares the connection's ordinary gameplay inbox, so
 movement/actions before a raw message are applied before its MAIN handler, and
-later inputs wait until that handler's root transaction finishes.
+later inputs wait until that handler's root transaction finishes. A client play
+MAIN payload releases the network reader once its event joins that inbox; the
+inbox budget bounds how many can wait there, and they run in order. Server play
+and configuration payloads instead keep the receiving turn until their handlers
+finish: server play shares the LAN host inbox across players, and the configuration
+batch has no ordered per-connection inbox.
 
 Work and prepared sends bind to a physical connection and protocol incarnation.
 Reconfiguration invalidates old queued work; returning to Play cannot revive an old

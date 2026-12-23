@@ -606,6 +606,8 @@ impl Session {
                     &thread_cancelled,
                 )
             });
+            // A disconnect or transfer right after a MAIN payload still runs its handler.
+            thread_payloads.wait_main();
             thread_payloads.close();
             thread_far.cancel();
             let from_server = result.is_ok();
@@ -2353,6 +2355,7 @@ fn receive_play(
                 let _ = emit(send, &mut batch, Event::PackPop(p.id));
             }
             play::Clientbound::StartConfiguration(_) => {
+                payloads.wait_main();
                 payloads.begin_configuration();
                 let next_epoch = {
                     // The game encodes its answers by `configuring`, read under this

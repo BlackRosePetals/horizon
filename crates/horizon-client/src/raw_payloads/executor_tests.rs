@@ -10,7 +10,7 @@ use mod_api::{
 };
 use std::sync::{
     Mutex, Weak,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc,
 };
 use std::time::Duration;
@@ -175,6 +175,225 @@ fn queue(probe: &Probe, endpoint: &Endpoint) -> MainQueue {
         endpoint: endpoint.clone(),
         conn: Some(1),
     }
+}
+
+struct MainHandler(Arc<AtomicUsize>);
+impl IPayloadHandler for MainHandler {
+    fn handle(
+        &self,
+        _: PayloadBytes,
+        _: &mut dyn IPayloadContext,
+    ) -> Result<(), mod_api::PayloadHandleError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+struct MainRegistration(Arc<MainHandler>);
+#[mod_api::__subscriptions]
+impl Hooks for MainRegistration {
+    fn register(&self, registrar: &mut dyn Registrar, _: &mod_api::RegistrationContext) {
+        registrar
+            .payload_handlers()
+            .registrar("1")
+            .play_bidirectional(
+                PayloadId(CHANNEL.into()),
+                self.0.clone(),
+                Some(self.0.clone()),
+            );
+    }
+}
+
+#[test]
+fn main_payloads_are_queued_without_parking_the_receiver() {
+    let handler = Arc::new(MainHandler(Arc::new(AtomicUsize::new(0))));
+    let calls = handler.0.clone();
+    mod_platform::testing::with_mods(
+        vec![ModEntry::new(
+            "executor_probe",
+            Box::new(MainRegistration(handler)),
+        )]
+        .into(),
+        || {
+            mod_platform::__private::part_tests::install_parts_fixture(mod_api::__private::mods())
+                .unwrap();
+            let transport = Transport::capture(Side::Client).unwrap();
+            transport
+                .accept(transport.local.manifest.entries())
+                .unwrap();
+            transport.finish_configuration().unwrap();
+            let (events, receiver) = crate::net::ingress::channel(1 << 20, |_| 2048).unwrap();
+            let stats = events.clone();
+            let writer: Arc<Mutex<Option<crate::net::queued_writer::QueuedWriter>>> =
+                Arc::new(Mutex::new(None));
+            let endpoint = Endpoint::client(
+                writer,
+                Arc::new(AtomicBool::new(false)),
+                transport.clone(),
+                events.clone(),
+            );
+            let incoming = |byte: u8| {
+                Incoming::new(
+                    &transport,
+                    negotiation::Phase::Play,
+                    horizon_protocol::packets::custom_payload::CustomPayload {
+                        channel: CHANNEL.into(),
+                        data: vec![byte],
+                    },
+                )
+                .unwrap()
+            };
+            let first = incoming(1);
+            let first_credit = Arc::downgrade(&first.lease);
+            let second = incoming(2);
+            let second_credit = Arc::downgrade(&second.lease);
+            let (done, completion) = mpsc::channel();
+            let worker = mod_api::testing::inherit_mods(move |_: &()| {
+                for incoming in [first, second] {
+                    dispatch(
+                        incoming,
+                        endpoint.clone(),
+                        MainQueue::Client(events.clone()),
+                    );
+                }
+                done.send(()).unwrap();
+            });
+            let thread = std::thread::spawn(move || worker(&()));
+            if completion.recv_timeout(Duration::from_secs(2)).is_err() {
+                // Old behaviour: dispatch stays parked until main consumes the event.
+                let _ = receiver.take_turn();
+                transport.close();
+                let _ = receiver.take_turn();
+                thread.join().unwrap();
+                panic!("dispatch parked the receiver until main ran a main payload");
+            }
+            thread.join().unwrap();
+            assert_eq!(
+                calls.load(Ordering::SeqCst),
+                0,
+                "main handlers never run on the receiver thread"
+            );
+            assert_eq!(stats.stats().queued_items, 2);
+            // The reader's end (a disconnect or reconfiguration) still waits for both handlers.
+            let (ended, end) = mpsc::channel();
+            let reader = transport.clone();
+            std::thread::spawn(move || {
+                reader.wait_main();
+                ended.send(()).unwrap();
+            });
+            assert!(end.recv_timeout(Duration::from_millis(100)).is_err());
+            let turn = receiver.take_turn();
+            assert_eq!(turn.len(), 2);
+            let mut bodies = Vec::new();
+            for receipt in turn {
+                match receipt.into_parts().0 {
+                    crate::net::Event::RawPayload(incoming) => {
+                        assert_eq!(incoming.receiver.thread, HandlerThread::Main);
+                        let Body::Payload(bytes) = &incoming.body else {
+                            panic!("a message, not work");
+                        };
+                        bodies.push(bytes.0.clone());
+                    }
+                    _ => panic!("only main payload deliveries were queued"),
+                }
+            }
+            assert_eq!(bodies, [vec![1], vec![2]]);
+            assert!(
+                first_credit.upgrade().is_none() && second_credit.upgrade().is_none(),
+                "dropping the queued events releases both ingress credits"
+            );
+            assert_eq!(stats.stats().queued_items, 0);
+            assert!(!transport.closed());
+            end.recv_timeout(Duration::from_secs(2)).unwrap();
+        },
+    );
+}
+
+#[test]
+fn configuration_queue_keeps_the_receiving_turn_until_main_runs() {
+    let handler = Arc::new(MainHandler(Arc::new(AtomicUsize::new(0))));
+    mod_platform::testing::with_mods(
+        vec![ModEntry::new(
+            "executor_probe",
+            Box::new(MainRegistration(handler)),
+        )]
+        .into(),
+        || {
+            mod_platform::__private::part_tests::install_parts_fixture(mod_api::__private::mods())
+                .unwrap();
+            let transport = Transport::capture(Side::Server).unwrap();
+            transport
+                .accept(transport.local.manifest.entries())
+                .unwrap();
+            transport.finish_configuration().unwrap();
+            let (sender, _out) = PlayerSender::payload_executor_test_sender(transport.clone());
+            let endpoint = Endpoint::server(sender);
+            let (events, receiver) = crate::lan::event_channel();
+            let stats = events.clone();
+            let incoming = |byte: u8| {
+                Incoming::new(
+                    &transport,
+                    negotiation::Phase::Play,
+                    horizon_protocol::packets::custom_payload::CustomPayload {
+                        channel: CHANNEL.into(),
+                        data: vec![byte],
+                    },
+                )
+                .unwrap()
+            };
+            let first = incoming(1);
+            let first_credit = Arc::downgrade(&first.lease);
+            let second = incoming(2);
+            let second_credit = Arc::downgrade(&second.lease);
+            let (done, completion) = mpsc::channel();
+            let (first_returned, first_done) = mpsc::channel();
+            let worker = mod_api::testing::inherit_mods(move |_: &()| {
+                let queue = || MainQueue::Server {
+                    events: events.clone(),
+                    endpoint: endpoint.clone(),
+                    conn: None,
+                };
+                dispatch(first, endpoint.clone(), queue());
+                first_returned.send(()).unwrap();
+                dispatch(second, endpoint.clone(), queue());
+                done.send(()).unwrap();
+            });
+            let thread = std::thread::spawn(move || worker(&()));
+            let first_receipt = receiver
+                .recv_timeout_owned(Duration::from_secs(2))
+                .expect("configuration payload queued once");
+            assert!(
+                first_done.recv_timeout(Duration::from_millis(100)).is_err(),
+                "configuration receiver must not dispatch the next payload while its turn is held"
+            );
+            assert_eq!(stats.stats().queued_items, 0);
+            let inspect = |receipt: crate::net::ingress::OwnedReceipt<NetEvent>, byte: u8| {
+                let NetEvent::RawPayload(delivery) = receipt.into_parts().0 else {
+                    panic!("only a main payload delivery was queued");
+                };
+                assert!(delivery.conn.is_none());
+                assert_eq!(delivery.incoming.receiver.thread, HandlerThread::Main);
+                let Body::Payload(bytes) = &delivery.incoming.body else {
+                    panic!("a message, not work");
+                };
+                assert_eq!(bytes.0, [byte]);
+            };
+            inspect(first_receipt, 1);
+            first_done.recv_timeout(Duration::from_secs(2)).unwrap();
+            let second_receipt = receiver
+                .recv_timeout_owned(Duration::from_secs(2))
+                .expect("second configuration payload queued after the first turn");
+            assert!(
+                completion.recv_timeout(Duration::from_millis(100)).is_err(),
+                "configuration receiver must keep the second turn too"
+            );
+            inspect(second_receipt, 2);
+            completion.recv_timeout(Duration::from_secs(2)).unwrap();
+            thread.join().unwrap();
+            assert!(first_credit.upgrade().is_none() && second_credit.upgrade().is_none());
+            assert_eq!(stats.stats().queued_items, 0);
+            assert!(!transport.closed());
+        },
+    );
 }
 
 fn reply_count(snapshot: &dyn Fn() -> Vec<Vec<u8>>) -> usize {

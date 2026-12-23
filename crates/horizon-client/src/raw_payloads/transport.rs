@@ -68,6 +68,13 @@ impl Transport {
             .as_ref()
             .and_then(|connection| connection.connection_type())
     }
+    /// The reader calls this before it ends the epoch: the MAIN payloads it received no longer
+    /// hold it, so it waits for their handlers. Closing the connection ends the wait.
+    pub fn wait_main(&self) {
+        if let Some(epoch) = self.epoch() {
+            epoch.wait_main();
+        }
+    }
     pub fn begin_configuration(&self) {
         if let Some(connection) = &self.connection {
             connection.begin_configuration();

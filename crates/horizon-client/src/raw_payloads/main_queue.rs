@@ -30,6 +30,15 @@ impl MainQueue {
     pub(crate) fn client_bundled(events: Producer<Event>, batch: Arc<Mutex<Vec<Event>>>) -> Self {
         Self::ClientBundled { events, batch }
     }
+    /// Whether published main events stay ordered behind earlier MAIN payloads
+    /// without holding the connection's receiving turn: the client's ordered
+    /// event stream or its bundle batch. A Busy retry deferred on the connection
+    /// keeps its turn regardless. Server play keeps the turn so one player's
+    /// backlog cannot consume the shared LAN host inbox headroom, and server
+    /// configuration keeps it because that batch has no ordered inbox.
+    pub(crate) fn releases_main_turn(&self) -> bool {
+        matches!(self, Self::Client(_) | Self::ClientBundled { .. })
+    }
 }
 pub(crate) enum PreparedMain {
     Client(Prepared<Event>),

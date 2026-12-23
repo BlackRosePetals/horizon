@@ -81,10 +81,21 @@ fn execute(
     }
     if matches!(incoming.body, Body::Work(_)) || incoming.receiver.thread == HandlerThread::Main {
         let epoch = incoming.epoch.clone();
+        // The client's ordered main stream keeps later inputs behind this handler.
+        // Only there can the connection's receiving turn leave the event and release
+        // the reader when publication finishes; server play and configuration keep
+        // the turn until the handler completes to protect the shared state behind
+        // their queues.
+        let turn = if main.releases_main_turn() {
+            incoming.turn.take()
+        } else {
+            None
+        };
         let prepared = match main.prepare(incoming) {
             Ok(prepared) => prepared,
             Err(error) => {
                 endpoint.disconnect(failure(&format!("payload main refused: {error:?}")));
+                drop(turn);
                 return None;
             }
         };
@@ -92,6 +103,8 @@ fn execute(
         let mut prepared = Some(prepared);
         let result = epoch.with_active(|| prepared.take().unwrap().publish());
         drop(prepared);
+        // Published (or refused and invalidated): release the connection turn now.
+        drop(turn);
         if let Some(Err(error)) = result {
             let reason = error.reason();
             drop(error);
