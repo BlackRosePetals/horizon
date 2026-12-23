@@ -702,8 +702,16 @@ pub fn compare_ignore_case(a: &str, b: &str) -> Ordering {
         }
     }
     let unit = |u: u16| char::from_u32(u32::from(u));
-    let (x, y): (Vec<u16>, Vec<u16>) = (a.encode_utf16().collect(), b.encode_utf16().collect());
-    for (&p, &q) in x.iter().zip(&y) {
+    // No UTF-16 buffers: the sidebar sorts while scanning large lobby boards,
+    // and one allocation per comparison dominated that scan (#27216).
+    let (mut x, mut y) = (a.encode_utf16(), b.encode_utf16());
+    loop {
+        let (p, q) = match (x.next(), y.next()) {
+            (Some(p), Some(q)) => (p, q),
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+        };
         if p == q {
             continue;
         }
@@ -718,7 +726,33 @@ pub fn compare_ignore_case(a: &str, b: &str) -> Ordering {
             }
         }
     }
-    x.len().cmp(&y.len())
+}
+
+/// The sidebar's top 15 visible scores: `SCORE_DISPLAY_ORDER`, highest value
+/// first, then owners case-insensitively; equal owners keep holder order as
+/// vanilla's stable sort does. Scanning the borrowed scores keeps only 15
+/// entries instead of cloning and sorting a whole lobby board (#27216).
+fn sidebar_entries<'a>(
+    board: &'a crate::scoreboard::Scoreboard,
+    objective: &'a str,
+) -> Vec<(&'a str, &'a crate::scoreboard::Score)> {
+    let mut entries: Vec<(&'a str, &'a crate::scoreboard::Score)> = Vec::with_capacity(16);
+    for (owner, score) in board.scores_for(objective) {
+        if owner.starts_with('#') {
+            continue;
+        }
+        let at = entries.partition_point(|&(o, s)| {
+            s.value > score.value
+                || (s.value == score.value && compare_ignore_case(o, owner) != Ordering::Greater)
+        });
+        if at < 15 {
+            entries.insert(at, (owner, score));
+            if entries.len() > 15 {
+                entries.pop();
+            }
+        }
+    }
+    entries
 }
 
 /// `Hud.displayScoreboardSidebar` for `objective`; `background` and
@@ -734,31 +768,29 @@ pub fn sidebar(
 ) -> Vec<GuiDraw> {
     use crate::scoreboard::NumberFormat;
     let format = objective.format_or_default(NumberFormat::sidebar_default());
-    let mut entries: Vec<_> = board
-        .list_scores(&objective.name)
-        .into_iter()
-        .filter(|e| !e.is_hidden())
-        .collect();
-    // SCORE_DISPLAY_ORDER: highest value first, then owners case-insensitively.
-    java_sort(&mut entries, |a, b| {
-        b.value
-            .cmp(&a.value)
-            .then_with(|| compare_ignore_case(&a.owner, &b.owner))
-    });
-    entries.truncate(15);
+    let entries = sidebar_entries(board, &objective.name);
     // Font draws each literal through StringDecomposer.iterateFormatted:
     // legacy `§` codes style what follows and are not drawn.
     let rows: Vec<(Text, Text, i32)> = entries
-        .iter()
-        .map(|e| {
-            let name = match board.players_team(&e.owner) {
-                Some(team) => team.formatted_name(e.owner_name()),
-                None => e.owner_name(),
+        .into_iter()
+        .map(|(owner, score)| {
+            let owner_name = match &score.display {
+                Some(display) => crate::scoreboard::comp_text(display),
+                None => Text::untrusted(owner.to_owned()),
+            };
+            let name = match board.players_team(owner) {
+                Some(team) => team.formatted_name(owner_name),
+                None => owner_name,
             }
             .resolve_legacy();
-            let score = e.format_value(&format).resolve_legacy();
-            let score_width = width(font, &score);
-            (name, score, score_width)
+            let value = score
+                .number_format
+                .as_ref()
+                .unwrap_or(&format)
+                .format(score.value)
+                .resolve_legacy();
+            let score_width = width(font, &value);
+            (name, value, score_width)
         })
         .collect();
     let title = objective.display_text().resolve_legacy();
@@ -1597,3 +1629,40 @@ mod boss_bar_room_tests;
 
 #[cfg(test)]
 mod effect_order_tests;
+
+#[cfg(test)]
+mod sidebar_entry_tests {
+    use super::*;
+    use crate::scoreboard::{RenderType, Scoreboard};
+
+    #[test]
+    fn sidebar_keeps_only_the_top_fifteen_in_vanillas_order() {
+        let mut board = Scoreboard::default();
+        board.add_objective(
+            "obj",
+            "dummy",
+            serde_json::json!("Title"),
+            RenderType::Integer,
+            false,
+            None,
+        );
+        for i in 0..40 {
+            board.score_mut(&format!("p{i:02}"), "obj").value = i;
+        }
+        board.score_mut("#hidden", "obj").value = 1000;
+        // Equal values compare owners ignoring case; exact ties keep holder order.
+        board.score_mut("B", "obj").value = 39;
+        board.score_mut("b", "obj").value = 39;
+        let top: Vec<&str> = sidebar_entries(&board, "obj")
+            .into_iter()
+            .map(|(owner, _)| owner)
+            .collect();
+        assert_eq!(
+            top,
+            [
+                "B", "b", "p39", "p38", "p37", "p36", "p35", "p34", "p33", "p32", "p31", "p30",
+                "p29", "p28", "p27"
+            ]
+        );
+    }
+}

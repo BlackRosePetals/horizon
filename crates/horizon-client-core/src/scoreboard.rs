@@ -1108,6 +1108,17 @@ impl Scoreboard {
             })
             .collect()
     }
+    /// Borrowed [`Self::list_scores`]: the HUD sidebar filters and keeps a
+    /// handful of rows every frame, so it must not clone every holder's
+    /// display and number format on a board with thousands of entries.
+    pub fn scores_for<'a>(
+        &'a self,
+        objective: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a Score)> + 'a {
+        self.holder_order.iter().filter_map(move |owner| {
+            Some((owner.as_str(), self.scores.get(owner)?.get(objective)?))
+        })
+    }
     /// A holder's scores as (objective, value) in objective order.
     pub fn holder_scores(&self, holder: &str) -> Vec<(&Objective, i32)> {
         let Some(s) = self.scores.get(holder) else {
