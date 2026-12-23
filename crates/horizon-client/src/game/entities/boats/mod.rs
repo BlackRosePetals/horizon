@@ -1537,8 +1537,9 @@ impl Game<'_> {
         let (eye, dir) = self.aim()?;
         let reach: f64 = self.entity_interaction_range();
         let mut best: Option<(usize, f64)> = None;
+        let in_chain = self.camera_chain();
         for (i, b) in self.boats.iter().enumerate() {
-            if self.same_camera_vehicle_chain(b.id) {
+            if in_chain(b.id) {
                 continue;
             }
             let bb = self.client_boat_bounds(b);

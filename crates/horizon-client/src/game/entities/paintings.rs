@@ -473,8 +473,9 @@ impl Game<'_> {
         let (eye, dir) = self.aim()?;
         let reach: f64 = self.entity_interaction_range();
         let mut best: Option<(usize, f64)> = None;
+        let in_chain = self.camera_chain();
         for (i, p) in self.paintings.iter().enumerate() {
-            if self.same_camera_vehicle_chain(p.id) {
+            if in_chain(p.id) {
                 continue;
             }
             let mut canceled = false;

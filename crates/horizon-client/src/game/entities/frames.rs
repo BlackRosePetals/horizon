@@ -442,8 +442,9 @@ impl Game<'_> {
         let (eye, dir) = self.aim()?;
         let reach: f64 = self.entity_interaction_range();
         let mut best: Option<(usize, f64)> = None;
+        let in_chain = self.camera_chain();
         for (i, f) in self.item_frames.iter().enumerate() {
-            let mut canceled = self.same_camera_vehicle_chain(f.id);
+            let mut canceled = in_chain(f.id);
             if !canceled {
                 self.native_client_targeting(
                     if f.glow {

@@ -156,8 +156,9 @@ impl Game<'_> {
         let (eye, dir) = self.aim()?;
         let reach: f64 = self.entity_interaction_range();
         let mut best: Option<(usize, f64, [f64; 3])> = None;
+        let in_chain = self.camera_chain();
         for (i, c) in self.cushions.iter().enumerate() {
-            if self.same_camera_vehicle_chain(c.id) {
+            if in_chain(c.id) {
                 continue;
             }
             let Some(d) = ray_box(eye, dir, reach, aabb(c.bounds())) else {

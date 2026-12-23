@@ -218,10 +218,11 @@ impl Game<'_> {
     /// first and LeashFenceKnotEntity.interact takes the click. The fence block behind only ties
     /// the player's own mobs (LeadItem.useOn), it never takes one back.
     fn remote_knot_hit(&self) -> Option<(i32, f64, [f64; 3])> {
+        let in_chain = self.camera_chain();
         let (eye, dir) = self.aim()?;
         self.remote_knots
             .iter()
-            .filter(|&(&id, _)| !self.same_camera_vehicle_chain(id))
+            .filter(|&(&id, _)| !in_chain(id))
             .filter_map(|(&id, &block)| {
                 let (p, bounds) = knot_box(block);
                 ray_box(eye, dir, self.entity_interaction_range(), bounds)
@@ -234,8 +235,9 @@ impl Game<'_> {
     /// pick measures from the eye. This one starts at the minimum reach and
     /// can graze an entity by the item's margin, so it needs the boxes.
     pub(super) fn camera_object_boxes(&self, boxes: &mut Vec<(usize, Aabb)>) {
+        let in_chain = self.camera_chain();
         let mut offer = |id: u32, bounds: Aabb| {
-            if !self.same_camera_vehicle_chain(id) {
+            if !in_chain(id) {
                 boxes.push((id as usize, bounds));
             }
         };
@@ -304,7 +306,7 @@ impl Game<'_> {
             )
         });
         for (id, kind, b) in paintings.chain(frames) {
-            if self.same_camera_vehicle_chain(id) {
+            if in_chain(id) {
                 continue;
             }
             let mut canceled = false;
@@ -326,6 +328,7 @@ impl Game<'_> {
     /// The nearest pickable non-mob object within reach; also End crystals when attacking,
     /// and fence knots when using.
     pub(super) fn remote_object_hit(&self, attacking: bool) -> Option<ObjectHit> {
+        let in_chain = self.camera_chain();
         let (eye, dir) = self.aim()?;
         let at = |d: f64| {
             [
@@ -385,7 +388,7 @@ impl Game<'_> {
         // to its scripts, for both uses and attacks.
         let reach = self.entity_interaction_range();
         for (&id, i) in &self.interactions {
-            if self.same_camera_vehicle_chain(id as u32) {
+            if in_chain(id as u32) {
                 continue;
             }
             let bounds = self.client_interaction_bounds(id as u32, i);
@@ -405,7 +408,7 @@ impl Game<'_> {
             for c in self
                 .crystals
                 .iter()
-                .filter(|c| c.id != 0 && !self.same_camera_vehicle_chain(c.id))
+                .filter(|c| c.id != 0 && !in_chain(c.id))
             {
                 let p = c.position;
                 let bounds = self.client_crystal_bounds(c);

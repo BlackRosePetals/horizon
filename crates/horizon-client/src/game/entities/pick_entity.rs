@@ -9,7 +9,7 @@ use horizon_client::{
 };
 use horizon_core::geometry::Vec3;
 use mod_api::{BlockPos, CrosshairTarget, EntityRef};
-use std::collections::HashMap;
+use std::{cell::OnceCell, collections::HashMap};
 
 /// `Entity.canBePickedFromInside`, with `SulfurCube`'s override: a sulfur
 /// cube carrying a block cannot be picked when the view ray starts inside
@@ -240,12 +240,30 @@ impl Game<'_> {
             .is_some_and(|root| self.pick_root_vehicle(id) == root)
     }
 
+    /// [`Self::same_camera_vehicle_chain`] for a pick over many candidates: the camera's root and
+    /// the parent links are read once, at the first candidate, not searched for again for each.
+    pub(super) fn camera_chain(&self) -> impl Fn(u32) -> bool + '_ {
+        let chain = OnceCell::new();
+        move |id| {
+            let (root, parents) = chain.get_or_init(|| {
+                let root = self.camera_root_vehicle();
+                let parents = root.map(|_| self.vehicle_parents()).unwrap_or_default();
+                (root, parents)
+            });
+            id != 0
+                && root.is_some_and(|root| {
+                    root_with_parents(id, &|id| parents.get(&id).copied()) == root
+                })
+        }
+    }
+
     /// `LocalPlayer.pick`: a live, tracked falling block is pickable using its 0.98 cube.
     pub(super) fn falling_block_hit(&self, reach: f64) -> Option<(&super::FallingBlock, f64)> {
         let (eye, direction) = self.aim()?;
+        let in_chain = self.camera_chain();
         self.falling
             .iter()
-            .filter(|f| f.id != 0 && !self.same_camera_vehicle_chain(f.id))
+            .filter(|f| f.id != 0 && !in_chain(f.id))
             .filter_map(|f| {
                 let distance = ray_box(eye, direction, reach, self.client_falling_block_bounds(f))?;
                 (distance < reach).then_some((f, distance))
@@ -258,6 +276,7 @@ impl Game<'_> {
     /// camera's root vehicle chain.
     pub(super) fn general_entity_hit(&self, reach: f64) -> Option<(i32, f64, [f64; 3])> {
         let (eye, direction) = self.aim()?;
+        let in_chain = self.camera_chain();
         if let Some(remote) = self.remote.as_ref() {
             let catalog = super::general::general_type_catalog();
             return remote
@@ -268,7 +287,7 @@ impl Game<'_> {
                         && row
                             .pickable
                             .unwrap_or_else(|| catalog.pickable(row.type_slot))
-                        && !self.same_camera_vehicle_chain(row.id as u32)
+                        && !in_chain(row.id as u32)
                 })
                 .filter_map(|row| {
                     let (width, height) = catalog.dimensions(row.type_slot);
@@ -295,7 +314,7 @@ impl Game<'_> {
                         .persist
                         .removals
                         .contains(&crate::game::commands::Target::General(row.id))
-                    && !self.same_camera_vehicle_chain(row.id)
+                    && !in_chain(row.id)
             })
             .filter_map(|row| {
                 let distance = ray_box(eye, direction, reach, row.bounds())?;
