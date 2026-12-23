@@ -374,6 +374,67 @@ fn a_new_screen_fires_opening_then_closing_of_the_old_one() {
     });
 }
 
+/// Horizon's own screens and a container that shrank close through the hooks too, once each.
+#[test]
+#[ignore = "daily"]
+fn horizon_screens_and_a_shrunken_container_fire_closing() {
+    run(|game, log, answer| {
+        let wheel = &crate::game::cosmetics::emote_wheel::WHEEL;
+        game.open_hud_editor(false);
+        take(log);
+        game.close_hud_editor();
+        game.observe_screen();
+        assert_eq!(game.screen, Screen::Playing);
+        assert_eq!(
+            take(log),
+            ["opening hud_editor->playing", "closing hud_editor"]
+        );
+
+        game.set_screen(Screen::Options);
+        take(log);
+        game.open_hud_editor(true);
+        assert_eq!(
+            take(log),
+            ["opening options->hud_editor", "closing options"]
+        );
+        game.close_hud_editor();
+        assert_eq!(game.screen, Screen::Options);
+        assert_eq!(
+            take(log),
+            ["opening hud_editor->options", "closing hud_editor"]
+        );
+        game.set_screen(Screen::Playing);
+
+        game.open_overlay_screen(wheel);
+        let id = Screen::Overlay("emote_wheel").id();
+        take(log);
+        *answer.lock().unwrap() = Some(ScreenOpening::Cancel);
+        game.close_overlay();
+        assert_eq!(game.screen, Screen::Overlay("emote_wheel"));
+        *answer.lock().unwrap() = None;
+        take(log);
+        game.close_overlay();
+        game.observe_screen();
+        assert_eq!(game.screen, Screen::Playing);
+        assert_eq!(
+            take(log),
+            [format!("opening {id}->playing"), format!("closing {id}")]
+        );
+
+        game.set_screen(Screen::Inventory);
+        take(log);
+        let key = (3, 64, 2);
+        game.container = Some(key);
+        game.open_container_slots = Some((key, 54));
+        game.tick_container_reach();
+        assert_eq!(game.screen, Screen::Playing);
+        assert_eq!(
+            take(log),
+            ["opening inventory->playing", "closing inventory"]
+        );
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn cancelling_opening_keeps_the_current_screen() {

@@ -533,7 +533,7 @@ impl Game<'_> {
             self.container == Some(open) && self.open_container_size() < slots
         }) {
             self.close_container();
-            self.screen = super::Screen::Playing;
+            self.set_screen(super::Screen::Playing);
             self.capture(true);
             return;
         }

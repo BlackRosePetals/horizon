@@ -59,23 +59,32 @@ impl Game<'_> {
         if self.player.is_none() || self.title.is_some() {
             return;
         }
+        self.set_screen(Screen::HudEditor);
+        if self.screen != Screen::HudEditor {
+            // A mod's `screen_opening` answered.
+            return;
+        }
         self.native_input.mappings.release_all();
         self.keys.clear();
         self.pvp.editor = Some(HudEditor {
             from_options,
             ..HudEditor::default()
         });
-        self.screen = Screen::HudEditor;
         self.capture(false);
     }
     pub(super) fn close_hud_editor(&mut self) {
-        let from_options = self.pvp.editor.take().is_some_and(|e| e.from_options);
         self.settings.save(&Self::options_path());
-        if from_options {
+        if self.pvp.editor.as_ref().is_some_and(|e| e.from_options) {
             self.open_options_at(false, horizon_client::options_ui::Page::Pvp);
         } else {
-            self.screen = Screen::Playing;
-            self.audio.resume();
+            self.set_screen(Screen::Playing);
+        }
+        if self.screen == Screen::HudEditor {
+            // A mod's `screen_opening` kept the editor.
+            return;
+        }
+        self.pvp.editor = None;
+        if self.screen == Screen::Playing {
             self.capture(true);
         }
     }
