@@ -1,7 +1,7 @@
 //! The server's run/stop boundary, shared by integrated and dedicated servers.
 
 use super::Game;
-use horizon_client::Result;
+use horizon_client::{Result, spans::startup};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 impl Game<'_> {
@@ -169,8 +169,9 @@ impl Game<'_> {
             // IntegratedServer.stopServer: teardownPublishedState.
             self.stop_serving();
         }
-        self.award_leave_game_to_all();
-        self.save_leaving_guests();
+        startup::quiet_time("stop.players.stats", || self.award_leave_game_to_all());
+        startup::quiet_time("stop.players.save", || self.save_leaving_guests());
+        let _step = startup::quiet_step("stop.players.kick");
         let mut has_remote = false;
         if let Some(host) = self.lan.as_mut() {
             has_remote = host.hub.guests.iter().any(|g| g.conn != 0);
@@ -282,7 +283,8 @@ impl Game<'_> {
         }
         // IntegratedServer.teardownPublishedState must happen even if an
         // earlier callback panicked.
-        self.stop_serving();
+        startup::quiet_time("stop.stop_serving", || self.stop_serving());
+        let free_beds = startup::quiet_step("stop.free_beds");
         let mut result = match catch_unwind(AssertUnwindSafe(|| {
             if crashed {
                 Ok(())
@@ -296,6 +298,8 @@ impl Game<'_> {
                 Err(shutdown_panic(payload.as_ref()).into())
             }
         };
+        drop(free_beds);
+        let save_game = startup::quiet_step("stop.save_game");
         let saved = match catch_unwind(AssertUnwindSafe(|| {
             if self.world_adopted && self.session_lock.is_some() {
                 self.save_game_for_shutdown_if_storage_healthy().map(drop)
@@ -310,6 +314,8 @@ impl Game<'_> {
             }
         };
         result = result.and(saved);
+        drop(save_game);
+        let lan_close = startup::quiet_step("stop.lan_disconnect");
         // The players were saved before the world, and no player's file is written after it:
         // the sharing ends and the guests are sent away without another save.
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.friends_lan_closed())) {
@@ -323,6 +329,8 @@ impl Game<'_> {
         {
             result = Err(shutdown_panic(payload.as_ref()).into());
         }
+        drop(lan_close);
+        let flush = startup::quiet_step("stop.flush_durable");
         match catch_unwind(AssertUnwindSafe(|| self.save.flush_durable())) {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
@@ -337,6 +345,8 @@ impl Game<'_> {
                 }
             }
         }
+        drop(flush);
+        let _closed = startup::quiet_step("stop.close_world");
         if result.is_ok()
             && let Err(payload) =
                 catch_unwind(AssertUnwindSafe(|| self.native_lifecycle_world_closed()))

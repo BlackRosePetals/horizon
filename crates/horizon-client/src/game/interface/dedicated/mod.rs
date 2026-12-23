@@ -2161,7 +2161,10 @@ mod new_world_preset_tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
-        write("pack.mcmeta", r#"{"pack":{"description":"fixture","min_format":107,"max_format":107}}"#);
+        write(
+            "pack.mcmeta",
+            r#"{"pack":{"description":"fixture","min_format":107,"max_format":107}}"#,
+        );
         write(
             "data/fixture/worldgen/world_preset/islands.json",
             r#"{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","settings":"minecraft:overworld","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"}}}}}"#,
@@ -2170,8 +2173,8 @@ mod new_world_preset_tests {
         let game = server_game(&mut resources);
         let file = root.join("server.properties");
         std::fs::write(&file, format!("level-type={level_type}\n")).unwrap();
-        let props =
-            super::ServerProperties::from_file(&file, &mut super::SystemEntropy::default()).unwrap();
+        let props = super::ServerProperties::from_file(&file, &mut super::SystemEntropy::default())
+            .unwrap();
         game.write_world_gen(&root, &props, false, false).unwrap();
         let (preset, _) = horizon_client::save::read_saved_preset(&root).unwrap();
         let _ = std::fs::remove_dir_all(&root);
@@ -3099,7 +3102,8 @@ impl Game<'_> {
             || self
                 .lan
                 .as_ref()
-                .is_some_and(|h| h.hub.anticheat_command_level().is_some()) {
+                .is_some_and(|h| h.hub.anticheat_command_level().is_some())
+        {
             self.refresh_provenance_commands();
         }
         drop(tail_step);
@@ -4405,16 +4409,21 @@ impl Game<'_> {
     }
 
     pub(super) fn stop_dedicated(&mut self, crashed: bool) -> Result<()> {
+        use horizon_client::spans::startup;
+        let _stop = startup::quiet_step("stop.total");
         // The close request starts before player and world saves.
-        self.native_lifecycle.begin_close();
-        self.native_configs_server_stop();
+        startup::quiet_time("stop.native_close", || {
+            self.native_lifecycle.begin_close();
+            self.native_configs_server_stop();
+        });
         log("INFO", "Stopping server");
         // Each resident region stops on its own game, with none brought home: its players leave, are saved and
         // sent away there, and its part of the level is written (region_saves.rs). The leave, saves and kicks below
         // are for the players the server's own game holds.
         if !crashed {
-            self.stop_regions();
+            startup::quiet_time("stop.regions", || self.stop_regions());
         }
+        let players_step = startup::quiet_step("stop.players");
         self.native_players_leaving();
         log("INFO", "Saving players");
         // PlayerList.removeAll and the shutdown kick, shared with the integrated stop: each
@@ -4423,6 +4432,7 @@ impl Game<'_> {
         // after it, so what a player takes along is in exactly one of the two. A player the
         // crash interrupted is unplaced and keeps their last file.
         self.remove_all_players(false);
+        drop(players_step);
         self.lan_recorder_stop();
         log("INFO", "Saving worlds");
         let save = self.save.clone();
@@ -4433,9 +4443,9 @@ impl Game<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.hub.provenance_sink());
-        let result = self.finish_server_save(crashed);
+        let result = startup::quiet_time("stop.worlds", || self.finish_server_save(crashed));
         if result.is_ok() && save.storage_failure().is_none() {
-            self.log_saved_levels();
+            startup::quiet_time("stop.log_levels", || self.log_saved_levels());
             if !crashed && let Some(sink) = provenance {
                 // A player whose latest file didn't land (in an autosave, at logout or now) has
                 // an older file than the ledger knows: the next start checks the world again.
@@ -4445,7 +4455,9 @@ impl Game<'_> {
                         "Horizon antidupe: a player's file is not saved, so the ledger is not marked clean; the next start checks the world as after a crash",
                     );
                 } else {
-                    sink.flush(horizon_core::provenance::Flush::Shutdown);
+                    startup::quiet_time("stop.ledger_mark", || {
+                        sink.flush(horizon_core::provenance::Flush::Shutdown)
+                    });
                 }
             }
         }
@@ -4715,8 +4727,14 @@ mod tests {
                 "{owner}"
             );
         }
-        assert_eq!(super::user_cache_legacy_owner_uuid_in(&cache, "ExpiredOwner"), None);
-        assert_eq!(super::user_cache_legacy_owner_uuid_in(&cache, "NobodyHere"), None);
+        assert_eq!(
+            super::user_cache_legacy_owner_uuid_in(&cache, "ExpiredOwner"),
+            None
+        );
+        assert_eq!(
+            super::user_cache_legacy_owner_uuid_in(&cache, "NobodyHere"),
+            None
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

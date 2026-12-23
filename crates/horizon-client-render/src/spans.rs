@@ -580,10 +580,29 @@ pub mod startup {
     pub fn init(origin: Instant) {
         ORIGIN.get_or_init(|| origin);
         let sink = SINK.get_or_init(|| {
-            let path = std::env::var_os("HORIZON_STARTUP_TRACE")?;
+            let mut path = std::env::var_os("HORIZON_STARTUP_TRACE")?;
+            // `{pid}` in the name: a restarted server does not overwrite the old process's trace.
+            if let Some(text) = path.to_str()
+                && text.contains("{pid}")
+            {
+                path = text
+                    .replace("{pid}", &std::process::id().to_string())
+                    .into();
+            }
             std::fs::File::create(&path).ok().map(Mutex::new)
         });
         ON.store(sink.is_some(), Ordering::Relaxed);
+        if sink.is_some() {
+            // Places this trace's times on the wall clock, beside another process's.
+            let unix = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .saturating_sub(origin.elapsed());
+            write(format_args!(
+                r#""ph":"i","name":"trace.origin","ts":0,"s":"p","args":{{"unix_us":{}}}"#,
+                unix.as_micros()
+            ));
+        }
     }
 
     /// Whether a trace is being written.
@@ -691,6 +710,26 @@ pub mod startup {
     #[inline]
     pub fn time<T>(name: &'static str, f: impl FnOnce() -> T) -> T {
         let _step = step(name);
+        f()
+    }
+
+    /// [`step`] without the platform's [`tick`], for play and the stop: there a step only
+    /// records, and with tracing off does nothing.
+    #[inline]
+    pub fn quiet_step(name: &'static str) -> Option<Step> {
+        let traced = on();
+        (traced || horizon_threads::HEAP_CENSUS).then(|| Step {
+            name,
+            started: Instant::now(),
+            traced,
+            _heap: horizon_threads::heap_tag(name),
+        })
+    }
+
+    /// Runs `f` as a [`quiet_step`] named `name`.
+    #[inline]
+    pub fn quiet_time<T>(name: &'static str, f: impl FnOnce() -> T) -> T {
+        let _step = quiet_step(name);
         f()
     }
 

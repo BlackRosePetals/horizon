@@ -417,6 +417,7 @@ pub(super) fn start_game<'a>(
     if game.options.execution_role == execution_role::ExecutionRole::DedicatedServer {
         let result = game.run_dedicated();
         game.native_game_shutting_down();
+        horizon_client::spans::startup::mark("stop.server_done");
         // Everything is saved and only the exit is left: dropping the game still runs
         // every destructor, but freeing its gigabytes first is wasted time. A failed
         // stop keeps the ordinary teardown.

@@ -59,7 +59,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     path::PathBuf,
     sync::{
-        Arc, LazyLock, Mutex, OnceLock,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
@@ -110,6 +110,9 @@ horizon-bots: load-test bots for a Minecraft Java Edition 26.4.1 server (offline
   --attack-rounds N      stop after N rounds of attacks (each hits every target seen so far once);
                          default no limit
   --no-swing             attack without swinging (a kill aura hiding its swing, for the anticheat's tests)
+  --reconnect            join again when the connection is lost (a server restart), until the run ends; prints a
+                         JSON line when a bot is back in play (\"ready\": it holds every chunk round it) and when it
+                         stops being so (\"lost\"), each with the wall-clock time (unix_ms)
   --stdin-stop           end the run, with its report, when a line `stop` arrives on standard input (a bench that
                          starts its measure window once the bots hold their chunks)
   --no-respawn           stay dead: no respawn request at SetHealth 0 (a player left on the death screen)
@@ -255,6 +258,8 @@ struct Options {
     no_respawn: bool,
     /// --stdin-stop: a line `stop` on standard input ends the run.
     stdin_stop: bool,
+    /// --reconnect: join again after the connection is lost, and say when each bot is in play.
+    reconnect: bool,
     /// --run: (tick after joining, command) every bot types.
     run: Vec<(u64, String)>,
     height: f64,
@@ -285,7 +290,7 @@ struct Options {
     far_dump: Option<String>,
 }
 
-fn options() -> Result<Options, String> {
+fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut o = Options {
         host: "127.0.0.1".into(),
         port: 25565,
@@ -312,6 +317,7 @@ fn options() -> Result<Options, String> {
         no_loaded: false,
         no_respawn: false,
         stdin_stop: false,
+        reconnect: false,
         run: Vec::new(),
         height: 24.0,
         ground: false,
@@ -332,7 +338,6 @@ fn options() -> Result<Options, String> {
         far_follow: false,
         far_dump: None,
     };
-    let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "-h" || arg == "--help" {
             print!("{HELP}");
@@ -352,6 +357,10 @@ fn options() -> Result<Options, String> {
         }
         if arg == "--stdin-stop" {
             o.stdin_stop = true;
+            continue;
+        }
+        if arg == "--reconnect" {
+            o.reconnect = true;
             continue;
         }
         if arg == "--no-respawn" {
@@ -565,6 +574,11 @@ fn options() -> Result<Options, String> {
     if o.sealed_capture.is_some() && (o.capture.is_some() || o.host != "127.0.0.1" || o.no_read) {
         return Err("--sealed-capture requires a reading loopback bot without --capture".into());
     }
+    if o.reconnect && (o.capture.is_some() || o.sealed_capture.is_some()) {
+        return Err(
+            "--reconnect can't record a capture: each connection would overwrite it".into(),
+        );
+    }
     Ok(o)
 }
 
@@ -580,6 +594,10 @@ struct Bot {
     resent: AtomicU64,
     /// Different chunks received over the run.
     unique: AtomicU64,
+    /// Which those are, across every connection.
+    seen: Mutex<HashSet<(i32, i32)>>,
+    /// --reconnect: the last event said was `ready`.
+    said_ready: AtomicBool,
     forgotten: AtomicU64,
     /// Teleports after the spawn one that land near the bot or its anchor: the server refused a move.
     pulled_back: AtomicU64,
@@ -601,8 +619,8 @@ struct Bot {
     sent: Mutex<Option<[f64; 3]>>,
     error: Mutex<Option<String>>,
     joined_after_ms: AtomicU64,
-    /// The connection's byte counters (wire bytes, after compression and encryption), set once it is open.
-    counters: OnceLock<Arc<Counters>>,
+    /// Each connection's byte counters (wire bytes, after compression and encryption).
+    counters: Mutex<Vec<Arc<Counters>>>,
     /// The bot stopped reading (--no-read).
     deaf: AtomicBool,
     /// A proxy sent the connection back to configuration: the bot sends nothing of the play state until it is over.
@@ -616,6 +634,8 @@ struct Bot {
     /// The bot holds every chunk round the cache centre out to the view distance less one (checked once a
     /// second): its view has loaded. The report's `ready` counts these.
     ready: AtomicBool,
+    /// A proxy logged the bot in again: it says it is loaded once the server places it.
+    relogged: AtomicBool,
     /// --no-respawn: the bot stays dead.
     no_respawn: AtomicBool,
     /// Respawn requests sent (SetHealth reached 0).
@@ -628,6 +648,16 @@ struct Bot {
 }
 
 impl Bot {
+    /// Forgets what the last connection told, as a client does at a new login.
+    fn forget_level(&self) {
+        *lock(&self.cache_center) = None;
+        lock(&self.held).clear();
+        *lock(&self.teleport) = None;
+        *lock(&self.moved) = None;
+        *lock(&self.entities) = Default::default();
+        self.ready.store(false, Ordering::Relaxed);
+    }
+
     fn view_loaded(&self, here: (i32, i32), reach: i32) -> bool {
         let (x, z) = lock(&self.cache_center).unwrap_or(here);
         let held = lock(&self.held);
@@ -637,14 +667,16 @@ impl Bot {
     }
 
     fn bytes_in(&self) -> u64 {
-        self.counters
-            .get()
-            .map_or(0, |c| c.bytes_in.load(Ordering::Relaxed).max(0) as u64)
+        lock(&self.counters)
+            .iter()
+            .map(|c| c.bytes_in.load(Ordering::Relaxed).max(0) as u64)
+            .sum()
     }
     fn bytes_out(&self) -> u64 {
-        self.counters
-            .get()
-            .map_or(0, |c| c.bytes_out.load(Ordering::Relaxed).max(0) as u64)
+        lock(&self.counters)
+            .iter()
+            .map(|c| c.bytes_out.load(Ordering::Relaxed).max(0) as u64)
+            .sum()
     }
 }
 
@@ -1014,7 +1046,10 @@ fn err(e: impl std::fmt::Display) -> String {
 
 /// Handshake, offline login and configuration; returns the connection in the play state.
 fn join(o: &Options, name: &str, far: &far::Far) -> Result<Connection, String> {
-    let mut c = Connection::connect(&o.host, o.port, Duration::from_secs(10)).map_err(err)?;
+    // Under `--reconnect` a server still loading is waited for as vanilla's client waits (30 s), not left
+    // with a half-made login behind.
+    let wait = Duration::from_secs(if o.reconnect { 30 } else { 10 });
+    let mut c = Connection::connect(&o.host, o.port, wait).map_err(err)?;
     c.send(
         &handshake::Serverbound::Intention(Intention {
             protocol: PROTOCOL_VERSION,
@@ -1302,7 +1337,6 @@ fn read(
     use ids::play::clientbound as cb;
     use ids::play::serverbound as sb;
     let send = |body: Vec<u8>| lock(&writer).send(&body);
-    let mut seen = HashSet::new();
     let mut batch = BatchSize::new();
     // The spot the bot's walk centres on, as the teleports tell it: the spawn (the first), then the last far one.
     let mut anchor: Option<[f64; 3]> = None;
@@ -1415,7 +1449,7 @@ fn read(
                     if !lock(&bot.held).insert((x, z)) {
                         bot.resent.fetch_add(1, Ordering::Relaxed);
                     }
-                    if seen.insert((x, z)) {
+                    if lock(&bot.seen).insert((x, z)) {
                         bot.unique.fetch_add(1, Ordering::Relaxed);
                     }
                 }
@@ -1539,6 +1573,9 @@ fn read(
             // (the proxy replays what it said at its first login) and play goes on.
             cb::START_CONFIGURATION => {
                 bot.configuring.store(true, Ordering::SeqCst);
+                bot.forget_level();
+                bot.relogged.store(true, Ordering::SeqCst);
+                anchor = None;
                 bot.far.reconfiguring();
                 // The writer's lock is let go before `configure` takes it again for each answer.
                 let acknowledged = lock(&writer)
@@ -1601,8 +1638,60 @@ fn send_play(bot: &Bot, writer: &Mutex<ConnWriter>, body: &[u8], fixture: bool) 
     true
 }
 
-/// One bot: join, then move every 50 ms until `until`.
+/// A bot's `--reconnect` event line.
+fn event(o: &Options, what: &str, index: usize) {
+    if o.reconnect {
+        let unix_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        println!(
+            "{}",
+            json!({ "event": what, "bot": index, "unix_ms": unix_ms })
+        );
+    }
+}
+
+/// With `--reconnect`, a `ready` or `lost` line each time that changes.
+fn say_ready(o: &Options, bot: &Bot, index: usize, ready: bool) {
+    if bot.said_ready.swap(ready, Ordering::Relaxed) != ready {
+        event(o, if ready { "ready" } else { "lost" }, index);
+    }
+}
+
+/// One bot's run: one connection, or with `--reconnect` one after another until `until`.
 fn run_bot(
+    o: Arc<Options>,
+    index: usize,
+    behaviour: Behaviour,
+    bots: Arc<HashSet<u128>>,
+    bot: Arc<Bot>,
+    until: Arc<Mutex<Option<Instant>>>,
+) {
+    loop {
+        run_session(
+            o.clone(),
+            index,
+            behaviour,
+            bots.clone(),
+            bot.clone(),
+            until.clone(),
+        );
+        let over =
+            STOPPED.load(Ordering::SeqCst) || lock(&until).is_some_and(|u| Instant::now() >= u);
+        if !o.reconnect || over {
+            return;
+        }
+        say_ready(&o, &bot, index, false);
+        bot.forget_level();
+        bot.configuring.store(false, Ordering::SeqCst);
+        // A player's next try; the server is down for seconds.
+        thread::sleep(Duration::from_millis(100));
+        *lock(&bot.error) = None;
+    }
+}
+
+/// One connection: join, then move every 50 ms until `until` or until it is lost.
+fn run_session(
     o: Arc<Options>,
     index: usize,
     behaviour: Behaviour,
@@ -1620,7 +1709,7 @@ fn run_bot(
         }
     };
     let (reader, writer) = connection.split();
-    let _ = bot.counters.set(reader.counters.clone());
+    lock(&bot.counters).push(reader.counters.clone());
     let writer = Arc::new(Mutex::new(writer));
     *lock(&bot.target) = o
         .attack
@@ -1663,6 +1752,11 @@ fn run_bot(
         if !bot.online.load(Ordering::SeqCst) || asked.elapsed() > Duration::from_secs(60) {
             if lock(&bot.error).is_none() {
                 *lock(&bot.error) = Some("no spawn position within 60 s".into());
+            }
+            bot.online.store(false, Ordering::SeqCst);
+            lock(&writer).shutdown();
+            if o.reconnect {
+                let _ = reading.join();
             }
             return;
         }
@@ -1736,6 +1830,13 @@ fn run_bot(
         // A teleport from the server wins over where the bot thought it was. One that moved it far makes where
         // it landed the walk's centre, and its target, so the bot walks around there.
         if let Some(at) = lock(&bot.teleport).take() {
+            if bot.relogged.swap(false, Ordering::SeqCst) {
+                if !o.no_loaded {
+                    send(raw(sb::PLAYER_LOADED, |_| {}));
+                }
+                spawn = at;
+                target = at;
+            }
             // A roam bot walks about wherever it was put last (a respawn is far from where it died).
             // A roam bot that was pulled back (a wall in its way) picks another goal: the same one would
             // push it into the same wall every tick.
@@ -1752,10 +1853,14 @@ fn run_bot(
             }
         }
         let here = ((pos[0].floor() as i32) >> 4, (pos[2].floor() as i32) >> 4);
-        if tick % 20 == 0 {
+        // Every second, and with `--reconnect` every tick until the view is there: the time it took counts.
+        // The reader clears `ready` on a respawn or a reconfiguration.
+        say_ready(&o, &bot, index, bot.ready.load(Ordering::Relaxed));
+        if tick % 20 == 0 || o.reconnect && !bot.ready.load(Ordering::Relaxed) {
             let reach = i32::from(o.view_distance).max(2) - 1;
-            let complete = bot.view_loaded(here, reach);
+            let complete = bot.view_loaded(here, reach) && !bot.configuring.load(Ordering::SeqCst);
             bot.ready.store(complete, Ordering::Relaxed);
+            say_ready(&o, &bot, index, complete);
         }
         // The abusive client doesn't wait for its chunk, as a real client must.
         let mut survival_move = false;
@@ -2059,7 +2164,8 @@ fn run_bot(
     // fails, an EOF after this stop seals a complete fixture.
     bot.online.store(false, Ordering::SeqCst);
     lock(&writer).shutdown();
-    if fixture && reading.join().is_err() {
+    // A reader left running would take the next connection's bot offline.
+    if (fixture || o.reconnect) && reading.join().is_err() {
         *lock(&bot.error) = Some("fixture reader panicked".into());
     }
 }
@@ -2104,7 +2210,7 @@ fn behaviour_of(mode: &str, index: usize) -> Behaviour {
 }
 
 fn main() {
-    let o = match options() {
+    let o = match options(std::env::args().skip(1)) {
         Ok(o) => Arc::new(o),
         Err(e) => {
             eprintln!("horizon-bots: {e}");
@@ -2201,7 +2307,8 @@ fn main() {
         previous_chunks = chunks;
         let far_over = o.far_exit && o.far > 0 && far_done == o.bots;
         let over = far_over || lock(&until).is_some_and(|u| Instant::now() >= u);
-        let all_failed = failed == o.bots;
+        // With `--reconnect` every bot is lost for a moment at a restart.
+        let all_failed = failed == o.bots && !o.reconnect;
         if over || all_failed || (first.is_none() && start.elapsed() > Duration::from_secs(120)) {
             *lock(&until) = Some(Instant::now());
             break;
@@ -2302,6 +2409,33 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reconnecting_bot_dials_again_after_the_server_drops_it() {
+        use std::net::TcpListener;
+
+        for (extra, again) in [(None, false), (Some("--reconnect"), true)] {
+            let server = TcpListener::bind("127.0.0.1:0").unwrap();
+            server.set_nonblocking(true).unwrap();
+            let address = server.local_addr().unwrap().to_string();
+            let args = ["--server".to_owned(), address];
+            let o = options(args.into_iter().chain(extra.map(str::to_owned))).unwrap();
+            let until = Arc::new(Mutex::new(Some(Instant::now() + Duration::from_secs(2))));
+            let bot = thread::spawn(move || {
+                let bot = Arc::new(Bot::default());
+                run_bot(Arc::new(o), 0, Behaviour::Idle, Arc::default(), bot, until)
+            });
+            let mut dials = 0;
+            while !bot.is_finished() {
+                match server.accept() {
+                    Ok(_) => dials += 1,
+                    Err(_) => thread::sleep(Duration::from_millis(5)),
+                }
+            }
+            bot.join().unwrap();
+            assert_eq!(dials > 1, again, "{dials} connections with {extra:?}");
+        }
+    }
 
     #[test]
     fn a_roaming_bot_checks_the_sent_view_even_while_predicting_a_step_across_its_edge() {
@@ -2787,7 +2921,7 @@ mod tests {
         let counters = Arc::new(Counters::default());
         counters.bytes_in.store(1234, Ordering::Relaxed);
         counters.bytes_out.store(56, Ordering::Relaxed);
-        let _ = bot.counters.set(counters);
+        lock(&bot.counters).push(counters);
         assert_eq!((bot.bytes_in(), bot.bytes_out()), (1234, 56));
     }
 }

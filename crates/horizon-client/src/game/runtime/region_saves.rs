@@ -205,10 +205,11 @@ impl Game<'_> {
                     // while we hold exclusive access to its game, guarded against panics.
                     if let Some(w) = slot.game.as_deref_mut() {
                         let scope = w.regions.pass_owner.scope();
-                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            w.take_save_ask(save);
-                            w.try_save_region_if_due()
-                        }));
+                        let outcome =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                w.take_save_ask(save);
+                                w.try_save_region_if_due()
+                            }));
                         drop(scope);
                         match outcome {
                             Ok(RegionSaveStep::Ok) => {
@@ -436,11 +437,16 @@ impl Game<'_> {
         self.stop_players.get_or_insert_default();
         self.stop_pearls_taken.clear();
         self.native_players_leaving();
-        self.save_leaving_guests();
+        horizon_client::spans::startup::quiet_time("stop.regions.players", || {
+            self.save_leaving_guests()
+        });
         // A region has a recorder of its own: its open alert windows are made here, while the
         // server's writer still takes them.
         self.lan_recorder_stop();
-        let autosave_err = self.finish_player_autosaves(true).err();
+        let autosave_err =
+            horizon_client::spans::startup::quiet_time("stop.regions.autosaves", || {
+                self.finish_player_autosaves(true).err()
+            });
         if let Some(h) = self.lan.as_mut() {
             let conns: Vec<u32> = h.hub.guests.iter().map(|g| g.conn).collect();
             for conn in conns {
@@ -460,7 +466,9 @@ impl Game<'_> {
         // crossed entity is left stranded outside the entity lists.
         self.adopt_parcels_for_terminal_write();
         let mut save_err = None;
-        if let Err(e) = self.save_level_pass_inner(true, true, true, true, true) {
+        if let Err(e) = horizon_client::spans::startup::quiet_time("stop.regions.level", || {
+            self.save_level_pass_inner(true, true, true, true, true)
+        }) {
             if is_region_abandoned_err(&*e) || !self.region_write_allowed() {
                 return Ok(());
             }
@@ -573,7 +581,11 @@ mod tests {
         };
         a.absorb(&mut b, true);
         assert_eq!(a.saved, 3, "merged saved is min");
-        assert_eq!(a.due, Some((7, true)), "merged due is max round and OR flush");
+        assert_eq!(
+            a.due,
+            Some((7, true)),
+            "merged due is max round and OR flush"
+        );
         assert!(a.resave, "merged resave is OR");
         assert_eq!(b.saved, 0);
         assert_eq!(b.due, None);
