@@ -6280,11 +6280,13 @@ impl Game<'_> {
             }
         }
     }
-    /// `AmethystBlock.onProjectileHit`, inherited by every cluster, bud and
-    /// budding amethyst: a projectile that strikes one rings the chime there.
+    /// `onProjectileHit` of `AmethystBlock` (budding amethyst inherits it) and
+    /// `AmethystClusterBlock` (the cluster and the buds): a projectile that
+    /// strikes one rings the chime there.
     pub(super) fn amethyst_projectile_hit(&mut self, pos: [i32; 3]) {
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        if !self.res.facts().get(state).has_class("AmethystBlock") {
+        let facts = self.res.facts().get(state);
+        if !facts.has_class("AmethystBlock") && !facts.has_class("AmethystClusterBlock") {
             return;
         }
         let pitch = 0.5 + self.world.random.next_float() * 1.2;
