@@ -10,6 +10,7 @@ def boat_item_hits(motion_diagnostic=False):
     cases=[('stone',5.5,5.5,0,50,True),('turned',5.3,5.8,37.5,41.25,True),
            ('water-near',5.5,5.5,0,38,False),('water-far',5.5,5.5,0,30,True),
            ('slab',5.5,5.5,0,45,True),('pig',5.5,5.5,0,50,False),
+           ('eye-inside',5.5,5.5,0,50,False),
            ('wall',5.5,5.5,0,10,False)]
     for sequence,(name,x,z,yaw,pitch,placed) in enumerate(cases,1):
         out += setup('/gamemode creative','/kill @e[type=!player]', '/clear @s',
@@ -26,6 +27,14 @@ def boat_item_hits(motion_diagnostic=False):
         if name=='pig':
             out += [cmd('/summon pig 5.5 200 6.9 {UUID:[I;310,0,0,1],NoAI:1b,Tags:["boat_blocker"]}',expect_result=1),
                     cmd('/execute if entity @e[type=pig,tag=boat_blocker,nbt={UUID:[I;310,0,0,1],Health:10f,NoAI:1b}]',expect_result=1)]
+        if name=='eye-inside':
+            # The pig's box (feet 201.1, 0.9 high) encloses the player's eye
+            # (5.5, 201.62, 5.5) while the aim below still hits the clear
+            # floor: vanilla PASSes and places nothing. The `stone` case is
+            # the clear-eye control for this same aim (it places).
+            out += [cmd('/summon pig 5.5 201.1 5.5 {UUID:[I;310,0,0,2],NoAI:1b,Tags:["boat_eye_blocker"]}',expect_result=1),
+                    cmd('/execute if entity @e[type=pig,tag=boat_eye_blocker,nbt={UUID:[I;310,0,0,2],Health:10f,NoAI:1b}]',expect_result=1),
+                    cmd('/data get entity @e[type=pig,tag=boat_eye_blocker] Pos')]
         out += setup(f'/tp @s {x} 200 {z} {yaw} {pitch}', '/gamemode survival',
                      '/item replace entity @s weapon.mainhand with oak_boat')
         out += [cmd('/execute if entity @s[type=player,gamemode=survival]',expect_result=1),

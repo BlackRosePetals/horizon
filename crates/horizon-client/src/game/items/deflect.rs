@@ -12,8 +12,8 @@ use horizon_core::geometry::{Aabb, Vec3};
 use horizon_protocol::packets::configuration::UpdateTags;
 use std::collections::HashSet;
 
-/// `AbstractHurtingProjectile.getPickRadius`: the crosshair finds it a block
-/// round its box.
+/// `Projectile.getPickRadius`: a pickable projectile is found a block round
+/// its box.
 const PICK_RADIUS: f64 = 1.0;
 
 /// `#minecraft:redirectable_projectile` (`EntityTypeTags.REDIRECTABLE_PROJECTILE`):
@@ -79,21 +79,18 @@ pub(super) fn aim_deflect(
     )
 }
 
-/// `Entity.getPickRadius`: only `AbstractHurtingProjectile` has one (1); a shulker
-/// bullet's is 0.
-fn pick_radius(p: &Projectile) -> f64 {
-    if matches!(p.kind, ProjectileKind::ShulkerBullet { .. }) {
-        0.0
-    } else {
-        PICK_RADIUS
-    }
+/// `Projectile.getPickRadius`: 1 when the projectile is pickable, else 0.
+/// Pickable here are the `#minecraft:redirectable_projectile` kinds and the
+/// shulker bullet (`ShulkerBullet.isPickable` unconditionally, no
+/// `getPickRadius` override), so every kind this helper is asked about has 1.
+fn pick_radius(_p: &Projectile) -> f64 {
+    PICK_RADIUS
 }
 
 /// Its box for the crosshair: the entity's (a fireball 1 x 1, a wind charge or a
 /// shulker bullet 0.3125, a wind charge's 0.15 below its feet) grown by the pick
-/// radius, which only `AbstractHurtingProjectile` has (`getPickRadius`: 1; a
-/// shulker bullet's is 0).
-fn pick_box(p: &Projectile) -> Aabb {
+/// radius (`Projectile.getPickRadius`: 1 for a pickable projectile).
+pub(in crate::game) fn pick_box(p: &Projectile) -> Aabb {
     let radius = pick_radius(p);
     p.bounds().inflate(Vec3::new(radius, radius, radius))
 }
@@ -428,8 +425,9 @@ mod tests {
             "nor the other way round"
         );
 
-        // A shulker bullet takes a blow whatever the tag holds, with no pick
-        // radius round its box; a small fireball takes none.
+        // A shulker bullet takes a blow whatever the tag holds, and is
+        // pickable with a pick radius of 1 round its box like the redirectable
+        // projectiles; a small fireball takes none.
         let bullet = Projectile::new(
             ProjectileKind::ShulkerBullet {
                 target: Some(Who::Player),
@@ -444,7 +442,7 @@ mod tests {
         assert!(attackable_in(&bullet, &packed) && !redirectable_in(&bullet, &packed));
         assert!(!attackable_in(&small, &packed));
         let b = pick_box(&bullet);
-        assert_eq!(b.max_position().y, 64.3125);
+        assert_eq!(b.max_position().y, 65.3125);
         // The pick box: a block round the fireball's 1 x 1 box.
         let b = pick_box(&large);
         assert_eq!(b.min_position().x, -1.5);

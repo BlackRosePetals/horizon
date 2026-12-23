@@ -27,7 +27,7 @@ use horizon_client::{
     collisions::{EntityCollisions, SceneCollisions},
     items::ItemStack,
     mesher::Vertex,
-    mobs::anim::Poses,
+    mobs::{anim::Poses, leash::knot_state},
     motion::{BubbleColumn, RiddenBoat, bubble_column_at},
 };
 use horizon_core::{
@@ -1360,6 +1360,144 @@ impl Game<'_> {
         self.swing_arm();
         true
     }
+    /// `BoatItem.use` after its raycast: PASS when the player's eye is
+    /// inside a pickable entity's box grown by its pick radius (0 for most
+    /// entities, 1 for a pickable projectile), so no boat is placed or used
+    /// up. The acting player themself is never a candidate (vanilla queries
+    /// the entities other than the player).
+    fn eye_inside_pickable(&self) -> bool {
+        let Some([x, y, z]) = self.eye_position() else {
+            return false;
+        };
+        let eye = Vec3::new(x, y, z);
+        // `EntitySelector.CAN_BE_PICKED` is `isPickable`: a living entity is
+        // pickable while `!isRemoved`, dead or dying included (the crosshair
+        // pick's rule in `mob_hit_within`), and a player in spectator mode is
+        // skipped (`NO_SPECTATORS`).
+        if self
+            .mobs
+            .iter()
+            .filter(|m| !m.removed && !m.extra.spectator)
+            .any(|m| m.bounds().contains(eye))
+        {
+            return true;
+        }
+        if self
+            .pickable_object_targets()
+            .iter()
+            .any(|(_, b)| b.contains(eye))
+        {
+            return true;
+        }
+        if self.special_targets().iter().any(|(_, b)| b.contains(eye)) {
+            return true;
+        }
+        // `EnderDragonPart.isPickable` is unconditional while the parent is
+        // present, dying included; `special_targets` keeps Horizon's
+        // alive-gated crosshair model, so a dying dragon's parts join the
+        // guard here.
+        if let Some(d) = self.dragon.as_ref()
+            && d.part_boxes().iter().any(|b| b.contains(eye))
+        {
+            return true;
+        }
+        // Paintings and cushions are `BlockAttachedEntity`s (pickable), their
+        // boxes as ([f64; 3], [f64; 3]) pairs.
+        let tuple_box = |(lo, hi): ([f64; 3], [f64; 3])| {
+            Aabb::new(
+                Vec3::new(lo[0], lo[1], lo[2]),
+                Vec3::new(hi[0], hi[1], hi[2]),
+            )
+            .contains(eye)
+        };
+        if self.paintings.iter().any(|p| tuple_box(p.bounds()))
+            || self.cushions.iter().any(|c| tuple_box(c.bounds()))
+        {
+            return true;
+        }
+        // `FallingBlockEntity.isPickable` and `Interaction.isPickable`: the
+        // resident ones in `others`, a remote server's in `interactions`
+        // (`spawn_remote_object`).
+        if self.falling.iter().any(|f| f.bounds().contains(eye)) {
+            return true;
+        }
+        if self
+            .others
+            .iter()
+            .filter_map(|o| o.interaction.as_ref().map(|s| s.bounds(o.position)))
+            .any(|b| b.contains(eye))
+            || self
+                .interactions
+                .values()
+                .any(|i| i.bounds().contains(eye))
+        {
+            return true;
+        }
+        // Leash knots are pickable `BlockAttachedEntity`s too: 0.375 by 0.5
+        // at the knot position (`mobs::leash::knot_state`). They live in
+        // `others` (a remote guest's knot), in `resident_entities.knots`
+        // (natural fence knots) and in `remote_knots` (a remote world's).
+        let knot_box = |p: Vec3| {
+            Aabb::new(
+                Vec3::new(p.x - 0.1875, p.y, p.z - 0.1875),
+                Vec3::new(p.x + 0.1875, p.y + 0.5, p.z + 0.1875),
+            )
+        };
+        if self
+            .others
+            .iter()
+            .filter(|o| o.kind == "minecraft:leash_knot")
+            .any(|o| knot_box(o.position).contains(eye))
+            || self
+                .resident_entities
+                .knots
+                .iter()
+                .any(|k| knot_box(knot_state(k.fence).position).contains(eye))
+            || self
+                .remote_knots
+                .values()
+                .any(|f| knot_box(knot_state(*f).position).contains(eye))
+        {
+            return true;
+        }
+        if let Some(host) = self.lan.as_ref()
+            && host
+                .hub
+                .guests
+                .iter()
+                .filter(|g| {
+                    Some(g.conn) != self.lan_acting
+                        && host.hub.here(g)
+                        && g.loaded
+                        && g.body_present()
+                        && !g.spectator()
+                })
+                .any(|g| g.bounds().contains(eye))
+        {
+            return true;
+        }
+        // During a guest turn the outer bodies (the host's saved body, guest
+        // ancestors) are not in the hub list above: they live in
+        // `lan_building_boxes`, which already omits the actor and players in
+        // other dimensions.
+        if self.lan_acting.is_some()
+            && self
+                .lan_building_boxes
+                .boxes(self.dim, self.lan.as_ref())
+                .iter()
+                .any(|(lo, hi)| tuple_box((*lo, *hi)))
+        {
+            return true;
+        }
+        // `Projectile.isPickable`: the `#minecraft:redirectable_projectile`
+        // types (a data pack can edit the tag) and the shulker bullet, each
+        // with a pick radius of 1.
+        self.creatures
+            .projectiles
+            .iter()
+            .filter(|p| self.attackable_projectile(p))
+            .any(|p| crate::game::deflect::pick_box(p).contains(eye))
+    }
     /// The boat `BoatItem.use` would place for `stack` (its SUCCESS), or
     /// None when it aims at nothing (PASS) or the spot is taken (FAIL).
     pub(super) fn boat_to_place(&self, stack: &ItemStack) -> Option<Boat> {
@@ -1368,6 +1506,9 @@ impl Game<'_> {
             return None;
         }
         let hit = self.boat_item_hit()?;
+        if self.eye_inside_pickable() {
+            return None;
+        }
         let mut boat = Boat::new(
             self.next_entity + 1,
             Arc::from(wood),
@@ -1942,6 +2083,175 @@ mod tests {
             assert_eq!(b.velocity.y, 0.0, "and the collision zeroes it");
             // The source at y=201 has air above: 201 + 8/9.
             assert_eq!(game.water_level_above(&b), 201.0 + 8.0 / 9.0);
+        });
+    }
+
+    /// `BoatItem.use` after its raycast hit: an eye inside a pickable entity
+    /// (here a pig standing at the player's head) PASSes, so no boat is
+    /// placed, while a clear eye aiming at the same spot places.
+    #[test]
+    #[ignore = "daily"]
+    fn a_boat_aimed_from_inside_a_mob_is_not_placed() {
+        use horizon_client::motion::PlayerMotion;
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            game.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+            );
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            for x in 6..=11 {
+                for z in 6..=14 {
+                    game.world.set(x, 63, z, stone).unwrap();
+                }
+            }
+            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)).unwrap());
+            game.yaw = 0.0;
+            game.pitch = 30.0;
+            let stack = ItemStack::new("minecraft:oak_boat", 1);
+            assert!(game.boat_to_place(&stack).is_some(), "a clear eye places");
+            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+            game.mobs.push(horizon_client::mobs::Mob::new(
+                72,
+                kind,
+                Vec3::new(8.5, 65.0, 8.5),
+                0.0,
+            ));
+            assert!(game.eye_inside_pickable(), "the eye is inside the pig");
+            assert!(
+                game.boat_to_place(&stack).is_none(),
+                "eye inside a pickable entity: PASS"
+            );
+            assert!(!game.place_boat(&stack), "nothing placed or consumed");
+            assert!(game.boats.is_empty());
+            // A dying mob is still pickable (`!isRemoved`, not alive): health
+            // 0 keeps the PASS. A spectator player mob does not block.
+            game.mobs.last_mut().unwrap().health = 0.0;
+            assert!(game.eye_inside_pickable(), "a dying pig is still pickable");
+            assert!(game.boat_to_place(&stack).is_none());
+            game.mobs.last_mut().unwrap().extra.spectator = true;
+            assert!(!game.eye_inside_pickable(), "a spectator does not block");
+            assert!(game.boat_to_place(&stack).is_some());
+            // Pickable projectiles only: a wind charge at the eye PASSes, a
+            // wither skull (not pickable in vanilla) there does not, and a
+            // shulker bullet PASSes from its 1-block pick shell around its box.
+            use horizon_client::projectiles::{Projectile, ProjectileKind};
+            game.mobs.retain(|m| m.id != 72);
+            assert!(game.boat_to_place(&stack).is_some(), "the pig is gone");
+            let at_eye = Vec3::new(8.5, 65.62, 8.5);
+            game.creatures.projectiles.push(Projectile::new(
+                ProjectileKind::WindCharge,
+                at_eye,
+                None,
+            ));
+            assert!(game.eye_inside_pickable(), "inside the wind charge's shell");
+            assert!(game.boat_to_place(&stack).is_none());
+            game.creatures.projectiles.clear();
+            game.creatures.projectiles.push(Projectile::new(
+                ProjectileKind::WitherSkull { dangerous: false },
+                at_eye,
+                None,
+            ));
+            assert!(
+                !game.eye_inside_pickable(),
+                "a wither skull is not pickable"
+            );
+            assert!(game.boat_to_place(&stack).is_some());
+            game.creatures.projectiles.clear();
+            game.creatures.projectiles.push(Projectile::new(
+                ProjectileKind::ShulkerBullet {
+                    target: None,
+                    dir: None,
+                    steps: 0,
+                    delta: [0.0; 3],
+                    seed: 0,
+                },
+                Vec3::new(8.5, 64.9, 8.5),
+                None,
+            ));
+            assert!(
+                game.eye_inside_pickable(),
+                "the eye is in the shulker bullet's pick shell, outside its box"
+            );
+            assert!(game.boat_to_place(&stack).is_none());
+            game.creatures.projectiles.clear();
+            // A cushion (`BlockAttachedEntity`) at the eye PASSes too.
+            game.cushions.push(horizon_client::entities::Cushion {
+                attachment_lifetime: Default::default(),
+                join: Default::default(),
+                id: 90,
+                position: Vec3::new(8.5, 65.5, 8.5),
+                pos: [8, 65, 8],
+                yaw: 0.0,
+                color: 0,
+                check_interval: 0,
+                custom_name: None,
+                size_answer: None,
+            });
+            assert!(game.eye_inside_pickable(), "inside the cushion");
+            assert!(game.boat_to_place(&stack).is_none());
+            // A leash knot (`BlockAttachedEntity`) at the eye PASSes too.
+            game.cushions.clear();
+            game.others.push(crate::game::commands::OtherEntity {
+                attachment_lifetime: Default::default(),
+                join: Default::default(),
+                id: 91,
+                kind: "minecraft:leash_knot".into(),
+                position: Vec3::new(8.5, 65.5, 8.5),
+                yaw: 0.0,
+                pitch: 0.0,
+                item_transformation: None,
+                interaction: None,
+                knot_check: Some(0),
+                eye: None,
+            });
+            assert!(game.eye_inside_pickable(), "inside the leash knot");
+            assert!(game.boat_to_place(&stack).is_none());
+            // Natural fence knots (`resident_entities`) and a remote world's
+            // knots (`remote_knots`) are the same pickable entity.
+            game.others.clear();
+            game.resident_entities.knots.push(crate::game::leads::Knot {
+                attachment_lifetime: Default::default(),
+                id: 92,
+                join: Default::default(),
+                fence: [8, 65, 8],
+                base: Default::default(),
+            });
+            assert!(game.eye_inside_pickable(), "inside a resident fence knot");
+            assert!(game.boat_to_place(&stack).is_none());
+            game.resident_entities.knots.clear();
+            game.remote_knots.insert(93, [8, 65, 8]);
+            assert!(game.eye_inside_pickable(), "inside a remote fence knot");
+            assert!(game.boat_to_place(&stack).is_none());
+            game.remote_knots.clear();
+            assert!(game.boat_to_place(&stack).is_some(), "all knots gone");
+            // A remote server's `Interaction` (`interactions`, not
+            // `others[].interaction`) at the eye PASSes too.
+            game.interactions.insert(
+                94,
+                crate::game::interactions::RemoteInteraction::new([8.5, 65.0, 8.5]),
+            );
+            assert!(game.eye_inside_pickable(), "inside a remote interaction");
+            assert!(game.boat_to_place(&stack).is_none());
+            game.interactions.clear();
+            assert!(game.boat_to_place(&stack).is_some(), "interaction gone");
+            // A dying dragon's parts stay pickable (`EnderDragonPart` is
+            // unconditionally pickable while the parent is present), even
+            // though `special_targets` drops them with the dragon's health.
+            game.summon_with_nbt("minecraft:ender_dragon", [8.5, 65.0, 8.5], "{}")
+                .unwrap();
+            let dragon = game.dragon.as_mut().expect("the summoned dragon");
+            dragon.health = 0.0;
+            dragon.parts[0].0 = Vec3::new(8.5, 65.0, 8.5);
+            assert!(
+                game.eye_inside_pickable(),
+                "inside a dying dragon's head part"
+            );
+            assert!(game.boat_to_place(&stack).is_none());
         });
     }
 

@@ -131,7 +131,6 @@ impl Sprites {
 struct Env {
     grass: Vec<i32>,
     local_time: String,
-    bundle_weight: bool,
     prototypes: std::sync::Arc<BTreeMap<String, Value>>,
 }
 impl ItemEnv for Env {
@@ -145,28 +144,64 @@ impl ItemEnv for Env {
     fn local_time(&self, _: &str, _: &str, _: Option<&str>) -> String {
         self.local_time.clone()
     }
-    fn bundle_fullness(&self, stack: &StackView, components: &Components) -> f32 {
-        // Sum of count / max stack size over the contents, as a double fraction.
+    fn bundle_fullness(&self, _stack: &StackView, components: &Components) -> f32 {
+        // `BundleItem.getFullnessDisplay`: the typed bundle contents weight
+        // (`BundleContents.getWeight`), unclamped -- the same
+        // answer the client host gives. A nested bundle weighs its contents
+        // plus 1/16 (an empty one 1/16, through its prototype default), a
+        // beehive carrying bees weighs a full 1, the rest 1 / max stack size,
+        // each times its count.
+        fn max_stack(prototypes: &BTreeMap<String, Value>, id: &str) -> f64 {
+            prototypes
+                .get(id)
+                .and_then(|c| c.get("minecraft:max_stack_size"))
+                .and_then(Value::as_i64)
+                .unwrap_or(1) as f64
+        }
+        fn item_weight(prototypes: &BTreeMap<String, Value>, item: &Value) -> f64 {
+            let id = item["id"].as_str().unwrap_or("");
+            let patches = item.get("components").and_then(Value::as_object);
+            let removed = patches.is_some_and(|c| c.contains_key("!minecraft:bundle_contents"));
+            if !removed {
+                if let Some(nested) = patches
+                    .and_then(|c| c.get("minecraft:bundle_contents"))
+                    .and_then(Value::as_array)
+                {
+                    return contents_weight(prototypes, nested) + 1.0 / 16.0;
+                }
+                if prototypes
+                    .get(id)
+                    .and_then(|c| c.get("minecraft:bundle_contents"))
+                    .is_some()
+                {
+                    return 1.0 / 16.0;
+                }
+            }
+            let bees = patches
+                .and_then(|c| c.get("minecraft:bees"))
+                .and_then(Value::as_array)
+                .is_some_and(|b| !b.is_empty());
+            if bees {
+                1.0
+            } else {
+                1.0 / max_stack(prototypes, id)
+            }
+        }
+        fn contents_weight(prototypes: &BTreeMap<String, Value>, items: &[Value]) -> f64 {
+            items
+                .iter()
+                .map(|item| {
+                    item_weight(prototypes, item) * item["count"].as_i64().unwrap_or(1) as f64
+                })
+                .sum()
+        }
         let Some(items) = components
             .get("minecraft:bundle_contents")
             .and_then(Value::as_array)
         else {
             return 0.0;
         };
-        let _ = (stack, self.bundle_weight);
-        let mut total = 0.0f64;
-        for item in items {
-            let id = item["id"].as_str().unwrap_or("");
-            let count = item["count"].as_i64().unwrap_or(1) as f64;
-            let max = self
-                .prototypes
-                .get(id)
-                .and_then(|c| c.get("minecraft:max_stack_size"))
-                .and_then(Value::as_i64)
-                .unwrap_or(1) as f64;
-            total += count / max;
-        }
-        total as f32
+        contents_weight(&self.prototypes, items) as f32
     }
 }
 
@@ -265,7 +300,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut env = Env {
         grass,
         local_time: String::new(),
-        bundle_weight: true,
         prototypes: models.prototypes.clone(),
     };
     let mut baked_cache: BTreeMap<String, BakedItemModel> = BTreeMap::new();

@@ -956,6 +956,20 @@ mod tooltip_tests {
         let dirt = ItemStack::new("minecraft:dirt", 1);
         assert!(tooltip_layout(&items, &dirt, 0.0, 0.0, 96.0, 2).is_none());
     }
+    /// Deeply nested bundles with large counts multiply past Java's integer
+    /// bounds: the checked fraction arithmetic refuses them instead of
+    /// overflowing (or recursing without bound) on the unchecked path.
+    #[test]
+    fn deeply_nested_overweight_contents_are_refused() {
+        let Some(items) = items() else { return };
+        let mut inner = ItemStack::new("minecraft:stone", 64);
+        for _ in 0..20 {
+            let mut bundle = ItemStack::new("minecraft:bundle", 99);
+            bundle.data_mut().bundle_contents = vec![inner];
+            inner = bundle;
+        }
+        assert!(Contents::from_items(&items, vec![inner]).is_none());
+    }
     /// `getEmptyBundleBackgroundHeight`: the description's wrapped height (9 a
     /// line) plus the bar's 13 and the tooltip's 8, not a fixed two lines.
     #[test]

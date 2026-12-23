@@ -1,0 +1,2 @@
+# Bundle fullness display weights (bees, nested bundles, full cap), through the prepared resources.
+horizon-client game::item_draw::tests::bundle_fullness_weighs_bees_nested_bundles_and_overfull lib daily resources

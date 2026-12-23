@@ -1,0 +1,2 @@
+# BowItem.use FAIL without ammunition, through the prepared resources.
+horizon-client game::use_hand::bow_enchantment_tests::a_bow_without_ammunition_fails_instead_of_starting lib daily resources

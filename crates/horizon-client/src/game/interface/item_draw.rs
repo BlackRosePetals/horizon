@@ -262,26 +262,25 @@ impl ItemEnv for Env<'_, '_> {
             .grass_color(temperature, downfall)
     }
     fn bundle_fullness(&self, _stack: &StackView, components: &Components) -> f32 {
-        // `BundleContents.weight`: count / max stack size, summed.
+        // `BundleItem.getFullnessDisplay`: the contents weight (`BundleContents`),
+        // capped at a full bundle. The typed contents carry the weights a flat
+        // count/max sum misses: a beehive with bees weighs 1, a nested bundle
+        // its contents plus 1/16.
         let Some(items) = components
             .get("minecraft:bundle_contents")
             .and_then(Value::as_array)
         else {
             return 0.0;
         };
-        let prototypes = &self.game.pack.item_renderer.models.prototypes;
-        let mut total = 0.0f64;
-        for item in items {
-            let id = item["id"].as_str().unwrap_or("");
-            let count = item["count"].as_i64().unwrap_or(1) as f64;
-            let max = prototypes
-                .get(id)
-                .and_then(|c| c.get("minecraft:max_stack_size"))
-                .and_then(Value::as_i64)
-                .unwrap_or(1) as f64;
-            total += count / max;
-        }
-        total as f32
+        let inside: Vec<ItemStack> = items
+            .iter()
+            .filter_map(horizon_client::item_data::stack_from_hover)
+            .collect();
+        // Overweight (vanilla-invalid) contents are refused by the checked
+        // weight arithmetic; the display saturates them to a full bundle. A valid overfull
+        // bundle keeps its real weight (vanilla's property is unclamped).
+        horizon_client::bundle::Contents::from_items(self.game.items(), inside)
+            .map_or(1.0, |contents| contents.weight_fraction())
     }
     fn has_shift_down(&self) -> bool {
         self.game.has_shift_down()
@@ -1557,6 +1556,60 @@ mod tests {
                 let one = StackView::new("minecraft:stick", 1);
                 assert_eq!(env.item_model_select_property("example:mode", &one), None);
             });
+        });
+    }
+
+    /// `BundleItem.getFullnessDisplay` over `BundleContents.weight`: a beehive
+    /// with bees is full (1), a nested bundle weighs its contents plus 1/16,
+    /// an empty nested bundle still weighs 1/16, and an overfull bundle keeps
+    /// its weight (2 for two bee-filled beehives) -- none of which a flat count/max sum sees.
+    #[test]
+    #[ignore = "daily"]
+    fn bundle_fullness_weighs_bees_nested_bundles_and_overfull() {
+        super::super::native_entity_refs::tests::with_game(|game| {
+            let env = Env { game };
+            let stack = StackView::new("minecraft:bundle", 1);
+            let fullness = |contents: Value| {
+                let mut components = Components::new();
+                components.insert("minecraft:bundle_contents".into(), contents);
+                env.bundle_fullness(&stack, &components)
+            };
+            let beehive = json!({
+                "id": "minecraft:beehive",
+                "count": 1,
+                "components": {
+                    "minecraft:bees": [{
+                        "entity_data": {"id": "minecraft:bee"},
+                        "ticks_in_hive": 0,
+                        "min_ticks_in_hive": 600
+                    }]
+                }
+            });
+            assert_eq!(fullness(json!([])), 0.0);
+            assert_eq!(
+                fullness(json!([{"id": "minecraft:stone", "count": 16}])),
+                0.25
+            );
+            assert_eq!(fullness(json!([beehive.clone()])), 1.0);
+            assert_eq!(
+                fullness(json!([{
+                    "id": "minecraft:bundle",
+                    "count": 1,
+                    "components": {
+                        "minecraft:bundle_contents": [{"id": "minecraft:stone", "count": 32}]
+                    }
+                }])),
+                0.5 + 1.0 / 16.0
+            );
+            assert_eq!(
+                fullness(json!([{"id": "minecraft:bundle", "count": 1}])),
+                1.0 / 16.0
+            );
+            assert_eq!(
+                fullness(json!([beehive, beehive])),
+                2.0,
+                "overfull stays unclamped"
+            );
         });
     }
 

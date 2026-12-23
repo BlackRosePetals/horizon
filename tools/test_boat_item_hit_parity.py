@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """BoatItem server UseItem: exact placement, consumption and one-tick identity.
 
-Seven independently reset stone/turned/water/slab/entity/wall cases. The
-optional Motion observations are additive raw diagnostics for boat physics.
+Eight independently reset stone/turned/water/slab/entity/eye/wall cases,
+including the eye-inside-a-pickable-entity PASS (the stone case is its
+clear-eye control, same aim).
+The optional Motion observations are additive raw diagnostics for boat physics.
 """
 import argparse
 from pathlib import Path

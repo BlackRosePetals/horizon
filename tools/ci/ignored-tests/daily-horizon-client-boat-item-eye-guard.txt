@@ -1,0 +1,2 @@
+# BoatItem eye-inside-pickable PASS, through the prepared resources.
+horizon-client game::boats::tests::a_boat_aimed_from_inside_a_mob_is_not_placed lib daily resources

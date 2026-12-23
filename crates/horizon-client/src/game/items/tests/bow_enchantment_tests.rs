@@ -168,6 +168,30 @@ fn a_multishot_bow_fires_three_arrows_ten_degrees_apart() {
     }
 }
 
+/// `BowItem.use`: no ammunition and not creative is FAIL -- the use does not
+/// start and the result is no consuming success -- while ammunition (or
+/// creative) starts the draw as before.
+#[test]
+#[ignore = "daily"]
+fn a_bow_without_ammunition_fails_instead_of_starting() {
+    let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+    let mut resources = None;
+    let mut game = game_with_player(&root, &mut resources);
+    game.creative = false;
+    *game.held_mut() = Some(ItemStack::new("minecraft:bow", 1));
+    assert!(
+        !game.use_hand(None).unwrap(),
+        "FAIL does not consume the action: the other hand gets its turn"
+    );
+    assert!(game.use_failed, "no ammunition: FAIL, not a consuming use");
+    assert!(game.using.is_none(), "the bow is not drawn");
+    game.use_failed = false;
+    game.inventory[9] = Some(ItemStack::new("minecraft:arrow", 1));
+    assert!(game.use_hand(None).unwrap());
+    assert!(!game.use_failed, "with an arrow the draw starts");
+    assert!(game.using.is_some());
+}
+
 /// `EnchantmentHelper.processAmmoUse` through `useAmmo`: Infinity's
 /// `ammo_use` set 0 for a plain arrow draws it intangible and uses no arrow
 /// from the stack, in survival.
