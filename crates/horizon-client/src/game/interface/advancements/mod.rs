@@ -3555,11 +3555,18 @@ impl Game<'_> {
                 log::warn!("Unknown advancement {id}");
                 continue;
             };
-            // The client only shows whether a criterion is obtained, not when.
+            // Keep when each criterion was obtained, in the save format, so
+            // a progress read can report the real date the server sent.
             let obtained: BTreeMap<String, String> = criteria
                 .into_iter()
-                .filter(|(_, at)| at.is_some())
-                .map(|(name, _)| (name, String::new()))
+                .filter_map(|(name, at)| {
+                    at.map(|millis| {
+                        (
+                            name,
+                            adv::date_text(millis.div_euclid(1000)),
+                        )
+                    })
+                })
                 .collect();
             self.adv.progress.criteria.insert(id, obtained);
             self.adv.progress.memo = None;

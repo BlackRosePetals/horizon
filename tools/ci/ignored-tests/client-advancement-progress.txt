@@ -1,0 +1,2 @@
+# The local advancement progress client read: the test game boots a logged-in client session.
+horizon-client game::native_client_session::tests::local_advancement_progress_reads_the_synced_tree lib daily resources

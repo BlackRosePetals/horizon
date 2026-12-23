@@ -365,6 +365,35 @@ impl Game<'_> {
         Some(self.inventory.clone())
     }
 
+    /// The local player's synced progress on advancement `id`, from the tree and
+    /// progress the server sent this client, as the advancements screen reads
+    /// them. None outside a logged-in client world and for an id the client
+    /// does not hold. Sends nothing.
+    pub(in crate::game) fn local_advancement_progress(
+        &self,
+        id: &mod_api::Identifier,
+    ) -> Option<mod_api::AdvancementProgress> {
+        self.native_session()?;
+        let tree = &self.adv.tree;
+        let advancement = tree.get(&id.to_string())?;
+        // A held child whose parent chain does not reach a root is not part of
+        // the tree the screen shows: treat it as unknown. Bounded so a cycle
+        // cannot loop forever.
+        let mut current = advancement;
+        for _ in 0..=tree.list.len() {
+            match current.parent.as_deref() {
+                None => {
+                    return Some(super::advancements::progress_snapshot(
+                        advancement,
+                        &self.adv.progress,
+                    ));
+                }
+                Some(parent) => current = tree.get(parent)?,
+            }
+        }
+        None
+    }
+
     /// Two of the local player's 36 main inventory slots swapped, hotbar first
     /// (`local_inventory`'s order), as a player's clicks swap them. True when the swap
     /// was made; false, with nothing changed, outside a logged-in client world, for a
@@ -1825,6 +1854,163 @@ pub(super) mod tests {
             let _swimming = game.local_is_swimming();
             let _fall_flying = game.local_is_fall_flying();
             game.screen = Screen::Inventory;
+        });
+    }
+
+    /// `local_advancement_progress` reads the synced local tree: untouched,
+    /// partial with the packet's real obtained date, and complete; unknown,
+    /// orphan, removed, and reset-away ids read `None`, as does a read with
+    /// no logged-in client world. A snapshot already read does not change
+    /// when later progress arrives.
+    #[test]
+    #[ignore = "daily"]
+    fn local_advancement_progress_reads_the_synced_tree() {
+        use horizon_protocol::packets::play::{
+            Advancement as WireAdvancement, Clientbound, UpdateAdvancements,
+        };
+        fn wire(id: &str, parent: Option<&str>, requirements: Vec<Vec<&str>>) -> WireAdvancement {
+            WireAdvancement {
+                id: id.to_owned(),
+                parent: parent.map(str::to_owned),
+                display: None,
+                requirements: requirements
+                    .into_iter()
+                    .map(|group| group.into_iter().map(str::to_owned).collect())
+                    .collect(),
+                telemetry: false,
+                x: 0.0,
+                y: 0.0,
+            }
+        }
+        let two_step = mod_api::Identifier::parse("testmod:two_step").unwrap();
+        let untouched = mod_api::Identifier::parse("testmod:untouched").unwrap();
+        let orphan = mod_api::Identifier::parse("testmod:orphan").unwrap();
+        let missing = mod_api::Identifier::parse("testmod:missing").unwrap();
+        with_client_game(|game| {
+            // No logged-in client world yet.
+            assert_eq!(game.local_advancement_progress(&two_step), None);
+            let _server = logged_client(game);
+            // Logged in, but no tree sent yet: unknown, not not-started.
+            assert_eq!(game.local_advancement_progress(&two_step), None);
+            game.apply_packet(Clientbound::UpdateAdvancements(UpdateAdvancements {
+                reset: true,
+                added: vec![
+                    wire(
+                        "testmod:two_step",
+                        None,
+                        vec![vec!["alpha", "beta"], vec!["gamma"]],
+                    ),
+                    wire("testmod:untouched", None, vec![vec!["done"]]),
+                    wire("testmod:orphan", Some("testmod:absent"), vec![vec!["done"]]),
+                ],
+                removed: Vec::new(),
+                progress: vec![(
+                    "testmod:two_step".to_owned(),
+                    vec![
+                        // 2026-11-11 10:00:00 UTC in epoch milliseconds.
+                        ("alpha".to_owned(), Some(1_794_391_200_000)),
+                        ("beta".to_owned(), None),
+                        ("gamma".to_owned(), None),
+                    ],
+                )],
+                show: false,
+            }))
+            .unwrap();
+            let partial = game.local_advancement_progress(&two_step).unwrap();
+            assert_eq!(
+                partial.criteria,
+                vec![
+                    mod_api::CriterionProgress::new(
+                        "alpha".into(),
+                        Some("2026-11-11 10:00:00 +0000".into()),
+                    ),
+                    mod_api::CriterionProgress::new("beta".into(), None),
+                    mod_api::CriterionProgress::new("gamma".into(), None),
+                ],
+                "the packet's obtained time reads back as a real date, never empty"
+            );
+            assert_eq!(partial.completed_requirements, 1);
+            assert!(!partial.done);
+            let fresh = game.local_advancement_progress(&untouched).unwrap();
+            assert_eq!(
+                fresh.criteria,
+                vec![mod_api::CriterionProgress::new("done".into(), None)]
+            );
+            assert_eq!(fresh.completed_requirements, 0);
+            assert!(!fresh.done);
+            assert_eq!(game.local_advancement_progress(&orphan), None);
+            assert_eq!(game.local_advancement_progress(&missing), None);
+            // Completing the last group flips done; the earlier snapshot stays.
+            game.apply_packet(Clientbound::UpdateAdvancements(UpdateAdvancements {
+                reset: false,
+                added: Vec::new(),
+                removed: Vec::new(),
+                progress: vec![(
+                    "testmod:two_step".to_owned(),
+                    vec![
+                        ("alpha".to_owned(), Some(1_794_391_200_000)),
+                        ("gamma".to_owned(), Some(1_794_391_500_000)),
+                    ],
+                )],
+                show: false,
+            }))
+            .unwrap();
+            let complete = game.local_advancement_progress(&two_step).unwrap();
+            assert_eq!(complete.completed_requirements, 2);
+            assert!(complete.done);
+            assert_eq!(
+                complete.criteria[2].obtained_at.as_deref(),
+                Some("2026-11-11 10:05:00 +0000")
+            );
+            assert!(!partial.done, "a held snapshot does not change");
+            // A removal drops the id back to unknown.
+            game.remote_advancements(UpdateAdvancements {
+                reset: false,
+                added: Vec::new(),
+                removed: vec!["testmod:two_step".to_owned()],
+                progress: Vec::new(),
+                show: false,
+            });
+            assert_eq!(game.local_advancement_progress(&two_step), None);
+            // Give `untouched` obtained progress so the reset has something to clear.
+            game.apply_packet(Clientbound::UpdateAdvancements(UpdateAdvancements {
+                reset: false,
+                added: Vec::new(),
+                removed: Vec::new(),
+                progress: vec![(
+                    "testmod:untouched".to_owned(),
+                    vec![("done".to_owned(), Some(1_794_391_200_000))],
+                )],
+                show: false,
+            }))
+            .unwrap();
+            let seeded = game.local_advancement_progress(&untouched).unwrap();
+            assert_eq!(
+                seeded.criteria,
+                vec![mod_api::CriterionProgress::new(
+                    "done".into(),
+                    Some("2026-11-11 10:00:00 +0000".into()),
+                )],
+                "seeded progress reads back before the reset"
+            );
+            assert!(seeded.done);
+            // A reset replaces the tree wholesale; nothing leaks across.
+            game.remote_advancements(UpdateAdvancements {
+                reset: true,
+                added: vec![wire("testmod:untouched", None, vec![vec!["done"]])],
+                removed: Vec::new(),
+                progress: Vec::new(),
+                show: false,
+            });
+            assert_eq!(game.local_advancement_progress(&two_step), None);
+            let after_reset = game.local_advancement_progress(&untouched).unwrap();
+            assert_eq!(
+                after_reset.criteria,
+                vec![mod_api::CriterionProgress::new("done".into(), None)],
+                "the reset cleared the seeded progress"
+            );
+            assert_eq!(after_reset.completed_requirements, 0);
+            assert!(!after_reset.done);
         });
     }
 
