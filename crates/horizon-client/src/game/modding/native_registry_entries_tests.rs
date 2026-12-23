@@ -51,6 +51,33 @@ fn id(value: &str) -> mod_api::Identifier {
     mod_api::Identifier::parse(value).unwrap()
 }
 
+/// A dedicated server has no player whose progress loads the tree, so right after the open it
+/// is still being read on its own thread.
+#[test]
+#[ignore = "daily"]
+fn advancement_entries_are_complete_on_a_first_open() {
+    let _publication = horizon_client::datapack_net::isolate_server_publication();
+    let scratch = tempfile::tempdir().unwrap();
+    with_game(|game| {
+        game.options.dedicated = Some(Vec::new());
+        game.load_world(request(scratch.path())).unwrap();
+        let root = id("minecraft:story/root");
+        assert!(
+            host(game)
+                .registry_entries("minecraft:advancement")
+                .unwrap()
+                .contains(&root)
+        );
+        assert!(
+            host(game)
+                .registry_entry("minecraft:advancement", "minecraft:story/root")
+                .is_some()
+        );
+        // The read left the tree for the game to put in place.
+        assert!(game.advancement(&root).is_some());
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn generic_entries_follow_real_server_tables_and_atomic_reload() {
