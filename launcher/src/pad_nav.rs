@@ -1044,6 +1044,7 @@ mod tests {
         }
     }
 
+    #[cfg(debug_assertions)] // `debug_bounds`
     #[gpui::test]
     fn keyboard_tab_scrolls_the_focused_control_into_view(cx: &mut gpui::TestAppContext) {
         let (view, visual) = cx.add_window_view(|_, _| ScrollList {
@@ -1103,6 +1104,7 @@ mod tests {
         );
     }
 
+    #[cfg(debug_assertions)] // `debug_bounds`
     #[gpui::test]
     fn keyboard_tab_scrolls_a_partly_clipped_control_into_view(cx: &mut gpui::TestAppContext) {
         let (view, visual) = cx.add_window_view(|_, _| ScrollList {
@@ -1149,6 +1151,7 @@ mod tests {
         );
     }
 
+    #[cfg(debug_assertions)] // `debug_bounds`
     #[gpui::test]
     fn keyboard_tab_scrolls_a_horizontally_clipped_control_into_view(
         cx: &mut gpui::TestAppContext,
@@ -1249,6 +1252,7 @@ mod tests {
         );
     }
 
+    #[cfg(debug_assertions)] // `debug_bounds`
     #[gpui::test]
     fn keyboard_tab_scrolls_an_enclosing_scroll_area(cx: &mut gpui::TestAppContext) {
         struct NestedScroll {
@@ -1371,6 +1375,7 @@ mod tests {
         );
     }
 
+    #[cfg(debug_assertions)] // `debug_bounds`
     #[gpui::test]
     fn keyboard_tab_keeps_a_clipped_control_in_its_own_list(cx: &mut gpui::TestAppContext) {
         struct TwoLists {
@@ -1492,6 +1497,7 @@ mod tests {
         );
     }
 
+    #[cfg(debug_assertions)] // `debug_bounds`
     #[gpui::test]
     fn keyboard_tab_avoids_a_sibling_scroll_area_when_scrolling_its_parent(
         cx: &mut gpui::TestAppContext,
@@ -1607,6 +1613,7 @@ mod tests {
         );
     }
 
+    #[cfg(debug_assertions)] // `debug_bounds`
     #[gpui::test]
     fn keyboard_tab_brings_back_a_list_scrolled_out_of_its_parent(cx: &mut gpui::TestAppContext) {
         struct PickerAbove {

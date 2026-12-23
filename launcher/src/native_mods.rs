@@ -4425,7 +4425,17 @@ pub(crate) mod tests {
             Some(new)
         );
         backend::need_prepared(native).unwrap();
-        let refused = backend::remove_version(old).unwrap_err();
+        // Windows counts a version as running while another program holds one of its executables
+        // for itself. Something did so for a moment right after the install, once on CI, so wait
+        // that out: the refusal checked here is the native build's.
+        let mut refused = backend::remove_version(old).unwrap_err();
+        for _ in 0..50 {
+            if refused.contains(native) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            refused = backend::remove_version(old).unwrap_err();
+        }
         assert!(refused.contains(native), "{refused}");
         // (c) Switching the selected version leaves the build and its base as they are.
         let mut settings = backend::Settings::load();
