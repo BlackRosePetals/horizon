@@ -21,6 +21,18 @@ pub(super) fn mesh_section(
     sy: i32,
     recycled: SectionMesh,
 ) -> SectionMesh {
+    let section = region[1][1]
+        .as_deref()
+        .map(|chunk| &chunk.sections[sy as usize]);
+    if let Some(section) = section.filter(|s| settings.defer && context.tables.may_defer(s)) {
+        let mut mesh = recycled;
+        mesh.clear();
+        mesh.visibility = context
+            .tables
+            .section_visibility(section, &context.hidden_states);
+        mesh.deferred = true;
+        return mesh;
+    }
     let visibility = match faces.take() {
         Some((tables, visibility)) if Arc::ptr_eq(&tables, &context.tables) => visibility,
         _ => context.tables.visibility.clone(),
@@ -78,6 +90,7 @@ impl Streaming {
             translucent_layers: self.translucent_layers.clone(),
             block_layers: self.block_layers.clone(),
             leaf_culling: self.leaf_culling,
+            defer: false,
             distant: false,
         }
     }
@@ -149,6 +162,7 @@ mod tests {
             translucent_layers: Arc::from([]),
             block_layers: Arc::default(),
             leaf_culling: LeafCullingMode::Off,
+            defer: false,
             distant,
         };
         let empty = Arc::new(Chunk::empty(0, 0));

@@ -652,6 +652,9 @@ pub struct SectionMesh {
     /// A far mesh was clipped around finer tiles or resident chunks. Keep
     /// the previous GPU mesh while its replacements fade in.
     pub keep: bool,
+    /// Visibility only: the section's geometry is meshed once cave culling
+    /// reaches it (`gfx::deferred`).
+    pub deferred: bool,
 }
 impl Default for SectionMesh {
     fn default() -> Self {
@@ -674,6 +677,7 @@ impl Default for SectionMesh {
             sprite_layers: Vec::new(),
             bounds: None,
             keep: false,
+            deferred: false,
         }
     }
 }
@@ -719,6 +723,7 @@ impl SectionMesh {
         self.visibility = ALL_VISIBLE;
         self.bounds = None;
         self.keep = false;
+        self.deferred = false;
     }
     pub(crate) fn capacity_bytes(&self) -> usize {
         self.solid.capacity() * std::mem::size_of::<TerrainVertex>()
@@ -2509,6 +2514,48 @@ pub struct MeshScratch {
     /// neighbour there may draw cutout ones.
     pub seal_leaf_borders: bool,
 }
+impl MeshTables {
+    /// `SectionMesh::visibility` alone: it depends on the section's own blocks only,
+    /// so it needs no neighbours and no geometry.
+    pub fn section_visibility(
+        &self,
+        section: &crate::chunk::Section,
+        hidden_states: &[bool],
+    ) -> u64 {
+        let opaque = |id: u32| {
+            self.solid[id as usize] && !hidden_states.get(id as usize).is_some_and(|&h| h)
+        };
+        if section.blocks.bits() == 0 {
+            return if opaque(section.blocks.get(0)) {
+                0
+            } else {
+                ALL_VISIBLE
+            };
+        }
+        let mut blocks = [0; 4096];
+        section.unpack(&mut blocks);
+        let mut open = [0; 256];
+        for (row, cells) in open.iter_mut().zip(blocks.as_chunks::<16>().0) {
+            for (x, &id) in cells.iter().enumerate() {
+                *row |= u16::from(!opaque(id)) << x;
+            }
+        }
+        visibility_rows(&open)
+    }
+    /// Whether a section's mesh may wait: not one with block entities, which
+    /// some draw from outside their section (beacon beams), nor with mods'
+    /// section geometry.
+    pub(crate) fn may_defer(&self, section: &crate::chunk::Section) -> bool {
+        !self.has_section_geometry()
+            && !section.blocks.is_global()
+            && !section.blocks.maybe_has(|id| {
+                self.info
+                    .get(id as usize)
+                    .is_some_and(|info| info.block_entity)
+            })
+    }
+}
+
 /// Fills `rows` with the padded section's `isSolidRender` blocks, one bit each (`MeshScratch::solid_rows`).
 fn solid_rows(pad: &Padded, solid: &[bool], rows: &mut Vec<u32>) {
     rows.clear();

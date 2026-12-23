@@ -330,6 +330,8 @@ struct MeshSettings {
     translucent_layers: Arc<[bool]>,
     block_layers: Arc<crate::mesher::BlockLayerTable>,
     leaf_culling: LeafCullingMode,
+    /// The job may answer with the section's visibility alone (`deferred`).
+    defer: bool,
     /// Meshed with less detail ([`DistantDetail`]).
     distant: bool,
 }
@@ -1357,6 +1359,7 @@ pub struct Streaming {
     lit: FxHashSet<(i32, i32)>,
     /// Columns whose sections have been meshed at least once.
     meshed: FxHashSet<(i32, i32)>,
+    deferral: deferred::Deferral,
     /// Dirty sections of loaded columns past the render distance, meshed once
     /// the player comes closer, and the area they were set aside for.
     waiting: FxHashMap<(i32, i32), SectionMask>,
@@ -2088,9 +2091,11 @@ mod distant_detail;
 mod dynamic_emission;
 mod queue_census;
 pub use queue_census::QueueCensus;
+mod deferred;
 mod forced_cover;
 mod forced_ring;
 pub mod immediate_mesh;
+pub use deferred::NEAR_CHUNKS;
 mod mesh_job;
 mod regenerate;
 mod relight_now;
@@ -2236,6 +2241,7 @@ impl Streaming {
             compile_started: Default::default(),
             lit: Default::default(),
             meshed: Default::default(),
+            deferral: Default::default(),
             waiting: Default::default(),
             edge_since: None,
             waiting_area: ((0, 0), 0, 0),
@@ -2423,6 +2429,7 @@ impl Streaming {
         for key in keys {
             self.lit.remove(&key);
             self.meshed.remove(&key);
+            self.deferral.built.remove(&key);
             if self.lighting.remove(&key).is_some() {
                 unfinished.push(key);
             }
@@ -2578,6 +2585,7 @@ impl Streaming {
         for &(x, z) in gone {
             self.lit.remove(&(x, z));
             self.meshed.remove(&(x, z));
+            self.deferral.built.remove(&(x, z));
             self.lighting.remove(&(x, z));
             world.dirty_sections.take_column(x, z);
             world.entities_pending.remove(&(x, z));
@@ -2996,6 +3004,10 @@ impl Streaming {
     pub fn pending(&self) -> usize {
         self.shared.queue.lock().unwrap().len()
     }
+    /// Whether any section is being meshed.
+    pub fn is_meshing_any(&self) -> bool {
+        !self.meshing.is_empty()
+    }
     /// Whether any chunk is queued or on its way from generation to a mesh.
     pub fn busy(&self) -> bool {
         self.edge_since.is_some()
@@ -3260,6 +3272,10 @@ impl Streaming {
                     self.meshing.remove(&(x, sy, z));
                     self.compile_started.insert((x, sy, z), seq);
                     self.meshed_total += 1;
+                    // Meshed in full though it could have waited: it had block entities.
+                    if !mesh.deferred {
+                        self.deferral.keep(x, sy, z);
+                    }
                     resume.uploads.push(((x, sy, z), mesh));
                 }
             }
@@ -3346,6 +3362,7 @@ impl Streaming {
                     world.entities_pending.remove(key);
                     self.lit.remove(key);
                     self.meshed.remove(key);
+                    self.deferral.built.remove(key);
                     self.lighting.remove(key);
                     self.light_snapshots.remove(key);
                     world.dirty_sections.take_column(key.0, key.1);
@@ -3881,6 +3898,8 @@ impl Streaming {
                 .unwrap()
                 .tables
                 .has_section_geometry();
+            self.deferral
+                .seen_first(&mut candidates, room, &self.meshed, world);
             // `self.meshing.len()` is the in-flight job proxy for admission: a
             // resubmitted section replaces its pending job but keeps one
             // `meshing` entry, so this is a section count, not a job count.
@@ -3892,6 +3911,7 @@ impl Streaming {
                 self.meshing.len(),
                 &settings,
                 &mut self.meshed,
+                &mut self.deferral,
                 &mut self.meshing,
                 skip_all_air,
                 &mut self.compile_started,
@@ -5933,6 +5953,7 @@ fn submit_mesh_candidates(
     in_flight_jobs: usize,
     settings: &MeshSettings,
     meshed: &mut FxHashSet<(i32, i32)>,
+    deferral: &mut deferred::Deferral,
     meshing: &mut FxHashMap<(i32, i32, i32), u64>,
     skip_all_air: bool,
     compile_started: &mut FxHashMap<(i32, i32, i32), u64>,
@@ -6027,7 +6048,10 @@ fn submit_mesh_candidates(
                     region.clone(),
                     model_data.clone(),
                     *sequence,
-                    settings.clone(),
+                    MeshSettings {
+                        defer: deferral.job(x, sy, z),
+                        ..settings.clone()
+                    },
                 ),
             });
             submitted += 1;
@@ -7596,6 +7620,7 @@ mod tests {
             translucent_layers: Arc::from([]),
             block_layers: Arc::default(),
             leaf_culling: LeafCullingMode::Off,
+            defer: false,
             distant: false,
         };
         let mut meshed = FxHashSet::default();
@@ -7632,6 +7657,7 @@ mod tests {
             0,
             &settings,
             &mut meshed,
+            &mut Default::default(),
             &mut meshing,
             false,
             &mut compile_started,
@@ -7673,6 +7699,7 @@ mod tests {
             0,
             &settings,
             &mut meshed,
+            &mut Default::default(),
             &mut meshing,
             false,
             &mut compile_started,
@@ -7706,6 +7733,7 @@ mod tests {
             0,
             &settings,
             &mut meshed,
+            &mut Default::default(),
             &mut meshing,
             false,
             &mut compile_started,
@@ -7760,6 +7788,7 @@ mod tests {
             translucent_layers: Arc::from([]),
             block_layers: Arc::default(),
             leaf_culling: LeafCullingMode::Off,
+            defer: false,
             distant: false,
         }
     }
@@ -7806,6 +7835,7 @@ mod tests {
             0,
             &settings,
             &mut meshed,
+            &mut Default::default(),
             &mut meshing,
             true,
             &mut compile_started,
@@ -7861,6 +7891,7 @@ mod tests {
             0,
             &settings,
             &mut meshed,
+            &mut Default::default(),
             &mut meshing,
             false,
             &mut compile_started,
@@ -7918,6 +7949,7 @@ mod tests {
             0,
             &settings,
             &mut meshed,
+            &mut Default::default(),
             &mut meshing,
             true,
             &mut compile_started,
@@ -7979,6 +8011,7 @@ mod tests {
             0,
             &settings,
             &mut meshed,
+            &mut Default::default(),
             &mut meshing,
             true,
             &mut compile_started,

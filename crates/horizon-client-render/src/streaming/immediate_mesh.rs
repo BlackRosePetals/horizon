@@ -313,6 +313,7 @@ impl Streaming {
                 );
                 self.sequence += 1;
                 self.compile_started.insert((x, sy, z), self.sequence);
+                self.deferral.keep(x, sy, z);
                 self.meshed_total += 1;
                 uploads.push(((x, sy, z), mesh));
             },

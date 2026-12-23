@@ -101,7 +101,7 @@ pub struct JoinedFrusta {
     len: usize,
 }
 impl JoinedFrusta {
-    pub(super) fn new(camera: Frustum, views: impl IntoIterator<Item = Frustum>) -> Self {
+    pub(crate) fn new(camera: Frustum, views: impl IntoIterator<Item = Frustum>) -> Self {
         let mut joined = Self {
             camera,
             views: [camera; MAX_DRAWN_WORLD_VIEWS],

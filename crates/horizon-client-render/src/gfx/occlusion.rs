@@ -1154,6 +1154,9 @@ pub struct Occlusion {
     generation: u64,
     /// Set when edits were dropped; the next search resends every column.
     resync: bool,
+    /// Full searches started, and the one `graph` is from.
+    started: u64,
+    landed: u64,
 }
 
 impl Occlusion {
@@ -1174,6 +1177,8 @@ impl Occlusion {
             scratch: SearchScratch::default(),
             generation: next_generation(),
             resync: false,
+            started: 0,
+            landed: 0,
         }
     }
     pub fn set(&mut self, key: SectionKey, vis: u64) {
@@ -1299,9 +1304,20 @@ impl Occlusion {
     }
     /// Changes whenever `contains` may answer differently: a search landed, a
     /// partial update reached more sections, or the graph went.
-    #[cfg(any(test, debug_assertions))]
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+    /// The number of the first full search that knows every `set` so far.
+    pub fn search_with_edits(&self) -> u64 {
+        self.started + u64::from(self.dirty)
+    }
+    /// The number of the full search the graph is from.
+    pub fn landed_search(&self) -> u64 {
+        self.landed
+    }
+    /// Whether the graph is the last camera's, with no search running or due.
+    pub fn is_current(&self) -> bool {
+        self.graph.is_some() && self.running.is_none() && !self.dirty
     }
     /// The graph `contains` reads; `None` while every section counts as
     /// visible.
@@ -1355,6 +1371,7 @@ impl Occlusion {
         let from = self.columns.section_of(camera);
         self.dirty = false;
         self.searched = Some((from, radius));
+        self.started += 1;
         if self.resync {
             self.resync_edits();
         }
@@ -1420,6 +1437,7 @@ impl Occlusion {
         }
     }
     fn land(&mut self, graph: Graph) {
+        self.landed = self.started;
         if let Some(old) = self.graph.replace(graph) {
             self.spare = old;
         }
@@ -1475,7 +1493,7 @@ impl Occlusion {
     /// Wait for the running search: tests, and A/B timing of the old
     /// blocking search.
     #[cfg(test)]
-    fn settle(&mut self, camera: DVec3, radius: i32) {
+    pub(super) fn settle(&mut self, camera: DVec3, radius: i32) {
         self.update(camera, radius);
         self.collect(true);
         self.propagate_changes(camera);

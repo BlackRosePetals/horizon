@@ -37,6 +37,7 @@ impl Renderer {
             sections,
             layout,
             occlusion,
+            deferred_sections,
             arena,
             translucent_arena,
             sorted_indices,

@@ -1047,6 +1047,9 @@ impl Game<'_> {
         // The player's section can become ready without a client tick while
         // the export waits for uploads and the loading screen's close delay.
         self.tick_client_load();
+        // An export draws without cave culling: what waits for it is dirty from here, so
+        // the terrain isn't ready before it is meshed and uploaded.
+        self.wake_hidden_meshes(glam::DVec3::ZERO, true);
         let ready = terrain_ready(
             self.player.as_ref().map(|p| p.position),
             self.streaming.center,

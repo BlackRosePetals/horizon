@@ -363,3 +363,7 @@ path = "../horizon-client/examples/memory_entity_bench.rs"
 [[example]]
 name = "ticket_levels_bench"
 path = "../horizon-client/examples/ticket_levels_bench.rs"
+
+[[example]]
+name = "hidden_mesh_bench"
+path = "../horizon-client/examples/hidden_mesh_bench.rs"

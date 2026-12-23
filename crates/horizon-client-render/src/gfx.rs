@@ -811,9 +811,11 @@ mod native_pack_async;
 pub use native_pack_async::{NativePackData, NativePackOutcome};
 mod native_post;
 use crate::render_slots as native_render;
+mod deferred;
 mod native_shadow;
 mod native_sky;
 mod occlusion;
+pub use occlusion::Occlusion;
 mod oit;
 mod oit_features;
 pub(crate) mod output;
@@ -1153,6 +1155,7 @@ struct MeshFacts<'a> {
     bounds: Option<[glam::Vec3; 2]>,
     /// It has no quads at all: that is its mesh.
     empty: bool,
+    deferred: bool,
 }
 impl<'a> MeshFacts<'a> {
     fn of(mesh: &'a SectionMesh) -> Self {
@@ -1162,6 +1165,7 @@ impl<'a> MeshFacts<'a> {
             lights: &mesh.lights,
             bounds: mesh.bounds,
             empty: mesh.solid.is_empty() && mesh.translucent.is_empty(),
+            deferred: mesh.deferred,
         }
     }
 }
@@ -2482,6 +2486,7 @@ pub struct Renderer {
     light_revision: u64,
     /// VisGraph face connectivity per meshed section (cave culling).
     occlusion: occlusion::Occlusion,
+    deferred_sections: deferred::Deferred,
     /// The column `occlusion`, `sections` and `detail_columns` count in: the
     /// level's (`clear_sections`).
     layout: crate::chunk::ColumnLayout,
@@ -5926,6 +5931,7 @@ impl Renderer {
             light_blocks: Default::default(),
             light_revision: 0,
             occlusion: occlusion::Occlusion::new(crate::chunk::MIN_Y, crate::chunk::HEIGHT / 16),
+            deferred_sections: Default::default(),
             layout: crate::chunk::ColumnLayout::VANILLA,
             world_post,
             frame_gen: frame_gen::FrameGen::new(frame_gen_supported),
@@ -6886,7 +6892,14 @@ impl Renderer {
             fading,
             ..section
         });
-        self.set_detail(key, section.is_some() || mesh.empty);
+        // A deferred section's say waits for the graph (`take_reached_sections`).
+        if mesh.deferred {
+            self.deferred_sections
+                .add(key, self.occlusion.search_with_edits());
+        } else {
+            self.deferred_sections.remove(key);
+            self.set_detail(key, section.is_some() || mesh.empty);
+        }
         if let Some(mut section) = section {
             let sections = self.layout.sections();
             if let Some(gpu) = &mut self.gpu_culling
@@ -7615,6 +7628,7 @@ impl Renderer {
         self.lod_tracker.clear();
         self.detail_columns.clear();
         self.detail_columns.shrink_to_fit();
+        self.deferred_sections.clear();
         self.detail_revision += 1;
         self.upload_retries.clear();
         // A dimension change drops every page at once: freed later, off this thread.
@@ -8014,6 +8028,7 @@ impl Renderer {
                 self.detail_revision += 1;
             }
             self.occlusion.remove_column(x, z);
+            self.deferred_sections.remove_column((x, z));
             let retiring = !self.lod_cutout.is_empty() && self.lod_cutout.contains(&(x, z));
             for sy in 0..self.layout.sections() as i32 {
                 let key = (x, sy, z);
@@ -8061,6 +8076,9 @@ impl Renderer {
             }
         }
         self.occlusion.remove_columns(&gone);
+        for &column in columns {
+            self.deferred_sections.remove_column(column);
+        }
         let kept = |key: &SectionKey| !gone.contains(&(key.0, key.2));
         let before = self.block_entities.len();
         self.block_entities.retain(|key, _| kept(key));

@@ -305,11 +305,18 @@ struct Active {
     faces: [Option<Vec<u8>>; 6],
     /// Frames since the last face was drawn.
     waited: u32,
+    /// No face is asked for yet (`Renderer::hold_cube_capture`).
+    held: bool,
 }
 
 impl Job {
     pub(super) fn busy(&self) -> bool {
         self.active.is_some()
+    }
+
+    /// Whether its faces are being drawn.
+    pub(super) fn drawing(&self) -> bool {
+        self.active.as_ref().is_some_and(|a| !a.held)
     }
 
     /// Whether this frame drew a face, which its submission must not defer.
@@ -320,7 +327,7 @@ impl Job {
     /// The face to draw this frame as a world view, from the eye the first one was asked from.
     pub(super) fn view(&mut self, camera: DVec3) -> Option<native_render::WorldView> {
         let active = self.active.as_mut()?;
-        if active.next >= FACES.len() || active.drawn.is_some() {
+        if active.held || active.next >= FACES.len() || active.drawn.is_some() {
             return None;
         }
         let eye = *active.eye.get_or_insert(camera);
@@ -364,8 +371,17 @@ impl Renderer {
             mappings: Vec::new(),
             faces: Default::default(),
             waited: 0,
+            held: false,
         });
         Ok(())
+    }
+
+    /// Keeps the capture under way from drawing its faces, or lets it: its terrain is still
+    /// being put in place.
+    pub fn hold_cube_capture(&mut self, held: bool) {
+        if let Some(active) = self.cube.active.as_mut() {
+            active.held = held;
+        }
     }
 
     /// The finished capture, or why it failed; once.
@@ -429,6 +445,7 @@ impl Renderer {
                 active.next += 1;
                 active.waited = 0;
             }
+            None if active.held => {}
             None if active.next < FACES.len() => {
                 active.waited += 1;
                 if active.waited > PATIENCE {
@@ -684,9 +701,13 @@ mod tests {
                 mappings: Vec::new(),
                 faces: Default::default(),
                 waited: 0,
+                held: false,
             }),
             result: None,
         };
+        job.active.as_mut().unwrap().held = true;
+        assert!(job.view(DVec3::new(9.0, 70.0, 9.0)).is_none(), "held");
+        job.active.as_mut().unwrap().held = false;
         let first = job.view(DVec3::new(1.0, 70.0, 2.0)).unwrap();
         assert_eq!(
             (first.yaw, first.pitch, first.fov_degrees),

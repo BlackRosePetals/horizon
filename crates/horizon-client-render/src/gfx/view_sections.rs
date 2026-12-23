@@ -43,6 +43,10 @@ impl Default for Sections {
 }
 
 impl Sections {
+    /// Whether a world view is asked for.
+    pub(super) fn any_view(&self) -> bool {
+        !self.views.views().is_empty()
+    }
     /// The views mods ask for (`native_render::world_views`) that a device whose textures are at
     /// most `max_side` pixels a side draws, the views seen in a view before it; none, and no
     /// call, while no mod listens.

@@ -115,7 +115,7 @@ impl Game<'_> {
             || self
                 .renderer
                 .as_ref()
-                .is_some_and(|r| r.native_pack_loading())
+                .is_some_and(|r| r.native_pack_loading() || !r.deferred_sections_settled())
     }
 
     /// Why a sequence can't start (or go on) now, if it can't.
