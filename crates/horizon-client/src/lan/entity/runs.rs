@@ -208,6 +208,7 @@ impl Entities {
                     && synced_ranges
                         .iter()
                         .any(|&(after, through)| e.id > after && e.id <= through);
+                let before = m.synced.then(|| s.last_sent());
                 if !s.added || m.synced {
                     if e.idle && !is_moved[m.index] && !e.needs_sync {
                         s.send_leash(e, &mut packets);
@@ -246,7 +247,8 @@ impl Entities {
                     } else {
                         joined.get(&e.id).unwrap_or(e)
                     };
-                    m.pairing = s.pairing_bodies(pairing_state, riding, &mut packets);
+                    let at = before.unwrap_or_else(|| s.last_sent());
+                    m.pairing = s.pairing_bodies(pairing_state, at, riding, &mut packets);
                 }
             }
         };

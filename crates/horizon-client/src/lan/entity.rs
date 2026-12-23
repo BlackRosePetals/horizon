@@ -319,6 +319,17 @@ impl Riding {
     }
 }
 
+/// What the clients tracking an entity were last sent of its movement
+/// (`ServerEntity.getPositionBase`, `getLastSentMovement` and its packed rotations).
+#[derive(Clone, Copy)]
+struct LastSent {
+    position: [f64; 3],
+    velocity: [f64; 3],
+    /// Pitch and yaw.
+    rotation: (i8, i8),
+    head: i8,
+}
+
 /// What a level's clients were last told about one entity (ServerEntity's
 /// fields), shared by every client that tracks it.
 // The cold lists below are boxed on purpose: `Option<Box<Vec<_>>>` is one
@@ -539,15 +550,24 @@ impl ServerEntity {
         }
     }
 
+    /// Where the clients tracking it have it now.
+    fn last_sent(&self) -> LastSent {
+        LastSent {
+            position: self.base,
+            velocity: self.velocity,
+            rotation: self.rotation,
+            head: self.head,
+        }
+    }
+
     /// Encode the pairing packets for this entity: `horizon:general_entity` for
-    /// a general row (using `self.base` so a client paired between updates
-    /// decodes the next relative move like everyone else), or vanilla
-    /// `AddEntity` for ordinary types. Returns `None` if the entity cannot be
-    /// paired (unknown vanilla type or unencodable general spawn), in which
-    /// case no client tracks it.
+    /// a general row, or vanilla `AddEntity` for ordinary types, introduced at
+    /// `at`. Returns `None` if the entity cannot be paired (unknown vanilla type
+    /// or unencodable general spawn), in which case no client tracks it.
     fn pairing_bodies(
         &self,
         e: &EntityState,
+        at: LastSent,
         riding: &Riding,
         packets: &mut Vec<play::Clientbound>,
     ) -> Option<Bodies> {
@@ -558,10 +578,10 @@ impl ServerEntity {
                     id: e.id,
                     uuid: e.uuid,
                     kind: e.kind.clone(),
-                    position: self.base,
+                    position: at.position,
                     yaw: e.yaw,
                     pitch: e.pitch,
-                    velocity: self.velocity,
+                    velocity: at.velocity,
                 },
             );
             let data = match horizon_protocol::general_entity::encode(&spawn) {
@@ -602,15 +622,18 @@ impl ServerEntity {
             return Some(Bodies::of(packets));
         }
         let kind = self.kind?;
-        self.pairing(e, kind, riding, packets);
+        self.pairing(e, at, kind, riding, packets);
         Some(Bodies::of(packets))
     }
 
     /// ServerEntity.sendPairingData: the packets that introduce the entity
-    /// to a client that starts tracking it.
+    /// to a client that starts tracking it, at the place, rotation and motion
+    /// `at` last sent (`ClientboundAddEntityPacket(entity, serverEntity, data)`):
+    /// the next relative move counts from there for this client too.
     fn pairing(
         &self,
         e: &EntityState,
+        at: LastSent,
         kind: i32,
         riding: &Riding,
         out: &mut Vec<play::Clientbound>,
@@ -619,11 +642,11 @@ impl ServerEntity {
             id: e.id,
             uuid: e.uuid,
             kind,
-            position: e.position,
-            velocity: e.velocity,
-            pitch: pack_degrees(e.pitch),
-            yaw: pack_degrees(e.yaw),
-            head_yaw: pack_degrees(e.head_yaw),
+            position: at.position,
+            velocity: at.velocity,
+            pitch: at.rotation.0,
+            yaw: at.rotation.1,
+            head_yaw: at.head,
             data: e.data,
         }));
         if !self.meta.is_empty() {
@@ -1665,9 +1688,9 @@ impl Entities {
                 {
                     continue;
                 }
-                let Some(bodies) =
-                    bodies.get_or_insert_with(|| s.pairing_bodies(e, riding, &mut self.packets))
-                else {
+                let Some(bodies) = bodies.get_or_insert_with(|| {
+                    s.pairing_bodies(e, s.last_sent(), riding, &mut self.packets)
+                }) else {
                     continue;
                 };
                 v.out.extend(bodies.to(v).iter().cloned());
@@ -2232,6 +2255,8 @@ impl Entities {
                     .synced
                     .iter()
                     .any(|&(after, through)| e.id > after && e.id <= through);
+            // The changes of a synced one follow its pairing, so that is from before them.
+            let before = synced.then(|| s.last_sent());
             if !s.added || synced {
                 // ChunkMap.tick: sendChanges for an entity that changed
                 // section, needs sync or is in entity-ticking range. An idle
@@ -2280,7 +2305,8 @@ impl Entities {
                 } else if f & SEES != 0
                     && !e.bare
                     && let Some(bodies) = pairing.get_or_insert_with(|| {
-                        s.pairing_bodies(pairing_state, riding, &mut Vec::new())
+                        let at = before.unwrap_or_else(|| s.last_sent());
+                        s.pairing_bodies(pairing_state, at, riding, &mut Vec::new())
                     })
                 {
                     v.out.extend(bodies.to(v).iter().cloned());
@@ -2759,7 +2785,13 @@ mod tests {
     fn moves_go_out_every_update_interval() {
         let mut s = added(&state(0.0));
         let mut spawn = Vec::new();
-        s.pairing(&state(0.0), 100, &Riding::default(), &mut spawn);
+        s.pairing(
+            &state(0.0),
+            s.last_sent(),
+            100,
+            &Riding::default(),
+            &mut spawn,
+        );
         assert!(matches!(spawn[..], [play::Clientbound::AddEntity(_)]));
         // Tick 0 is due and a multiple of 60: the position goes out unchanged.
         assert!(matches!(
@@ -3018,7 +3050,7 @@ mod tests {
         e.attributes = vec![speed(0.23), armor];
         let mut s = added(&e);
         let mut spawn = Vec::new();
-        s.pairing(&e, 100, &Riding::default(), &mut spawn);
+        s.pairing(&e, s.last_sent(), 100, &Riding::default(), &mut spawn);
         let Some(play::Clientbound::UpdateAttributes(p)) = spawn.get(1) else {
             panic!("expected the attributes after the add");
         };
@@ -3455,6 +3487,50 @@ mod tests {
         assert_eq!(c.out[0], c.out[1]);
     }
 
+    /// ServerEntity.sendPairingData introduces an entity where its other clients have it
+    /// (getPositionBase, getLastSentYRot, getLastSentMovement), not where it is: a client
+    /// that starts tracking it between two updates adds the next relative move to that, so
+    /// introducing it where it is now would move it twice.
+    #[test]
+    fn a_client_pairing_between_updates_ends_where_the_others_do() {
+        let decode = |bytes: &[u8]| {
+            let mut r = horizon_protocol::buf::Reader::new(bytes);
+            let id = r.varint().unwrap();
+            play::Clientbound::decode(id, r.rest()).unwrap()
+        };
+        let mut level = Entities::default();
+        let mut c = Clients::new();
+        c.positions[1] = [500.0, 64.0, 0.0];
+        let mut e = state(0.0);
+        c.tick(&mut level, &[&e]);
+        // Its first update; the next one is three ticks later.
+        c.tick(&mut level, &[&e]);
+        // It falls and turns, and the second client comes into range before that is sent.
+        e.position[1] = 63.5625;
+        (e.yaw, e.head_yaw) = (90.0, 90.0);
+        e.velocity = [0.0, -0.5, 0.0];
+        c.positions[1] = [0.0, 64.0, 0.0];
+        c.tick(&mut level, &[&e]);
+        assert!(c.out[0].is_empty());
+        let play::Clientbound::AddEntity(add) = decode(&c.out[1][0]) else {
+            panic!("expected the entity's introduction");
+        };
+        assert_eq!(add.position, [0.0, 64.0, 0.0]);
+        assert_eq!((add.yaw, add.head_yaw), (0, 0));
+        c.tick(&mut level, &[&e]);
+        c.tick(&mut level, &[&e]);
+        // The same relative move for both: down 0.4375 once (in 1/4096 blocks).
+        assert_eq!(c.out[0], c.out[1]);
+        let moves: Vec<_> = c.out[1]
+            .iter()
+            .filter_map(|b| match decode(b) {
+                play::Clientbound::MoveEntityPosRot(MoveEntityPosRot(m)) => m.delta,
+                _ => None,
+            })
+            .collect();
+        assert_eq!(moves, [VecDelta::Linear([0, -1792, 0])]);
+    }
+
     /// ChunkMap.tick runs sendChanges only for an entity in entity-ticking
     /// range, one that changed section or one that needs sync. An idle
     /// zombie sends nothing, not even the position every 60 ticks (its
@@ -3539,7 +3615,14 @@ mod tests {
         // Paired in the same pass: the bodies of ServerEntity.sendPairingData.
         c.tick(&mut level, &[&e]);
         let mut pairing = Vec::new();
-        added(&e).pairing(&e, 100, &Riding::default(), &mut pairing);
+        let paired = added(&e);
+        paired.pairing(
+            &e,
+            paired.last_sent(),
+            100,
+            &Riding::default(),
+            &mut pairing,
+        );
         let pairing: Vec<_> = pairing.into_iter().map(body).collect();
         assert!(!pairing.is_empty());
         assert_eq!(c.out, [pairing.clone(), pairing]);
