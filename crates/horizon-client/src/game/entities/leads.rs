@@ -1148,6 +1148,20 @@ impl Game<'_> {
         }
         attached
     }
+    /// Adds the fences of the level's knots that no drawn lead hangs on.
+    fn add_loose_knots(&self, knots: &mut Vec<[i32; 3]>) {
+        let mut seen: FxHashSet<[i32; 3]> = knots.iter().copied().collect();
+        let loose = self.loose_knots().map(|(_, fence)| fence);
+        knots.extend(loose.filter(|p| seen.insert(*p)));
+    }
+    /// The knots that are entities whether or not a lead hangs on them, with their fences:
+    /// summoned and loaded ones, and a server's.
+    fn loose_knots(&self) -> impl Iterator<Item = (u32, [i32; 3])> + '_ {
+        let summoned = self.others.iter().filter(|o| o.knot_check.is_some());
+        summoned
+            .map(|o| (o.id, o.position.components().map(|v| v.floor() as i32)))
+            .chain(self.remote_knots.iter().map(|(&id, &fence)| (id, fence)))
+    }
     /// `LeashFeatureRenderer` for every lead and `LeashKnotRenderer` for the knots.
     pub(super) fn leash_geometry(&self, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
         // The player's rope hold is the same for every rope this frame: ask it once.
@@ -1159,13 +1173,19 @@ impl Game<'_> {
                     .map(|p| self.player_rope_hold(p, alpha))
             })
         };
-        let (ropes, knots) = leash_ends(
+        let (ropes, mut knots) = leash_ends(
             &self.mobs,
             &self.boats,
             alpha,
             |id| self.render_canceled(id),
             &mut hold,
         );
+        self.add_loose_knots(&mut knots);
+        // LeashFenceKnotEntity.shouldRenderAtSqrDistance: within 32 blocks at any view scale.
+        knots.retain(|&p| {
+            glam::DVec3::from(leash::knot_state(p).position.components()).distance_squared(camera)
+                < 1024.0
+        });
         if ropes.is_empty() && knots.is_empty() {
             return;
         }
@@ -1299,11 +1319,13 @@ impl Game<'_> {
     }
     /// The entity id of the knot on `fence`, or 0.
     fn knot_id(&self, fence: [i32; 3]) -> u32 {
-        let own = self.knot_ids.get(&fence);
-        let mut remote = self.remote_knots.iter();
-        own.or_else(|| remote.find(|(_, at)| **at == fence).map(|(id, _)| id))
-            .copied()
-            .unwrap_or(0)
+        let own = self.knot_ids.get(&fence).copied();
+        own.or_else(|| {
+            self.loose_knots()
+                .find(|&(_, at)| at == fence)
+                .map(|(id, _)| id)
+        })
+        .unwrap_or(0)
     }
     /// `Player.getRopeHoldPosition` (and `LocalPlayer`'s in first person).
     fn player_rope_hold(
@@ -1385,6 +1407,10 @@ mod attach_tests;
 #[cfg(test)]
 #[path = "tests/leash_knot_uuid_tests.rs"]
 mod leash_knot_uuid_tests;
+
+#[cfg(test)]
+#[path = "leads/loose_knot_tests.rs"]
+mod loose_knot_tests;
 
 #[cfg(test)]
 #[path = "leads/holder_index_tests.rs"]

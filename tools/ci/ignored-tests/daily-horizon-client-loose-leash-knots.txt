@@ -1,0 +1,2 @@
+horizon-client game::leads::loose_knot_tests::a_servers_knot_draws_once_with_or_without_its_mob lib daily resources
+horizon-client game::leads::loose_knot_tests::a_summoned_knot_draws_without_a_lead_within_32_blocks lib daily resources
