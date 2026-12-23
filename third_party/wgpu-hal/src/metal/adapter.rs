@@ -773,7 +773,8 @@ impl super::CapabilitiesQuery {
         let os_type = super::OsType::new(version, device);
 
         let family_check = available!(macos = 10.15, ios = 13.0, tvos = 13.0, visionos = 1.0);
-        let metal3 = family_check && device.supportsFamily(MTLGPUFamily::Metal3);
+        let metal3_api = available!(macos = 13.0, ios = 16.0, tvos = 16.0, visionos = 1.0);
+        let metal3 = family_check && metal3_api && device.supportsFamily(MTLGPUFamily::Metal3);
         let metal4 = family_check && device.supportsFamily(MTLGPUFamily::Metal4);
         let mut sample_count_mask = crate::TextureFormatCapabilities::MULTISAMPLE_X4; // 1 and 4 samples are supported on all devices
         if device.supportsTextureSampleCount(2) {
@@ -911,12 +912,11 @@ impl super::CapabilitiesQuery {
         let indirect_command_buffers_optimize =
             !(family_check && device.supportsFamily(MTLGPUFamily::Apple4));
 
-        let mesh_shaders = family_check
-                && (device.supportsFamily(MTLGPUFamily::Metal3)
-                    || device.supportsFamily(MTLGPUFamily::Apple7)
-                    || device.supportsFamily(MTLGPUFamily::Mac2))
-                    // Mesh shaders don't work on virtual devices even if they should be supported. CI thing
-                && !is_virtual;
+        // Mesh shaders need Metal 3 (macOS 13 / iOS 16): older OSes lack
+        // the mesh encoder selectors even when the GPU reports a newer family
+        // (Mac2 on macOS 12 sent `setMeshBuffer:offset:atIndex:`, #26623).
+        // Mesh shaders don't work on virtual devices even where the family claims them.
+        let mesh_shaders = metal3 && !is_virtual;
 
         let msl_version = if should_probe_msl_version(os_type, metal3, is_virtual) {
             let selected = select_supported_msl_version(msl_version, legacy_intel, |candidate| {
