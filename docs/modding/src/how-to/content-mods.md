@@ -1369,8 +1369,8 @@ smallest group above its largest, a spawn cost that is not finite, a climate num
 Declared modifiers apply when the world loads, through the same content loader as file modifiers, to both the
 generator and the game's biome table, including when no data pack is enabled.
 
-`Registrar::declare_biome_modifier_selecting(path, selector, operation)` takes a `BiomeSelector { include, exclude, all }`
-instead of a `biomes` list. A biome matches when it is in `include` or `all` is set, and it is not in `exclude`; exclusion by id or tag wins over every inclusion, including `all`. The
+`Registrar::declare_biome_modifier_selecting(path, selector, operation)` takes a `BiomeSelector` instead of a
+`biomes` list: `BiomeSelector::including([..])` or `BiomeSelector::everywhere()`, then `.excluding([..])`. A biome matches when it is in `include` or `all` is set, and it is not in `exclude`; exclusion by id or tag wins over every inclusion, including `all`. The
 selector resolves against the world's final biomes and merged tags when the tables build, so biomes other mods
 and packs add are matched without being listed. An included biome or tag the world lacks is skipped with a log
 line, an excluded one the world lacks is inert, and a selector matching nothing logs that it resolved empty. A defined

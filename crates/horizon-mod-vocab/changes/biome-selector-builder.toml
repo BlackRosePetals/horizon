@@ -1,0 +1,3 @@
+ids = ["type:BiomeSelector"]
+why = "BiomeSelector is #[non_exhaustive] before the first SDK that has it, so it can gain fields later without breaking the mods that build it."
+migrate = "Build it with BiomeSelector::including(names) or BiomeSelector::everywhere(), then .excluding(names), instead of a literal. No published SDK had the literal."

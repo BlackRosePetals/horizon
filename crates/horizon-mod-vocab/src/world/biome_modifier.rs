@@ -199,8 +199,17 @@ pub enum BiomeModifierOperation {
 /// every inclusion.
 /// A selector resolves against the world's final biomes and tags when its tables build,
 /// so biomes other mods and packs add are matched without the declaring mod listing them.
+///
+/// Start with [`BiomeSelector::including`] or [`BiomeSelector::everywhere`]:
+///
+/// ```
+/// use mod_api::BiomeSelector;
+/// let forests = BiomeSelector::including(["#minecraft:is_forest"])
+///     .excluding(["minecraft:dark_forest"]);
+/// assert_eq!(forests.exclude, ["minecraft:dark_forest"]);
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-// exhaustive: a mod builds it with a literal; the game reads it
+#[non_exhaustive]
 #[derive(horizon_mod_api_macros::Wire)]
 pub struct BiomeSelector {
     /// Biome ids (`minecraft:plains`) or biome tags (`#minecraft:is_forest`) to include.
@@ -304,6 +313,28 @@ impl BiomeModifier {
 }
 
 impl BiomeSelector {
+    /// The biomes of these ids and tags.
+    pub fn including<S: Into<String>>(names: impl IntoIterator<Item = S>) -> Self {
+        Self {
+            include: names.into_iter().map(Into::into).collect(),
+            ..Self::default()
+        }
+    }
+
+    /// Every biome.
+    pub fn everywhere() -> Self {
+        Self {
+            all: true,
+            ..Self::default()
+        }
+    }
+
+    /// Without the biomes of these ids and tags, too.
+    pub fn excluding<S: Into<String>>(mut self, names: impl IntoIterator<Item = S>) -> Self {
+        self.exclude.extend(names.into_iter().map(Into::into));
+        self
+    }
+
     /// Whether every name is an id or a tag. A selector that names nothing is allowed: it matches
     /// no biome, or every one with `all`.
     pub fn check(&self) -> Result<(), BiomeModifierError> {
