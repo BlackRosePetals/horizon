@@ -522,7 +522,7 @@ fn replaced_screen_records_the_stock_screen_and_inherits_its_pause() {
         // no stock identity.
         game.set_screen(Screen::Playing);
         *answer.lock().unwrap() = Some(ScreenOpening::ModScreen);
-        assert!(!game.mod_screen_open("other"));
+        assert!(!game.open_mod_screen("other"));
         assert_eq!(game.screen, Screen::Mod);
         assert_eq!(game.mod_screen(), Some("screens"));
         assert_eq!(game.replaced_screen(), None);
@@ -1526,6 +1526,8 @@ fn connect_logged_in(game: &mut Game<'_>) -> horizon_protocol::connection::ConnR
         relatives: 0,
     }))
     .unwrap();
+    // The world is in: the loading screen, which no mod screen opens over, is gone.
+    game.remote.as_mut().unwrap().level_load.finish();
     drain_sent(&mut reader);
     reader
 }
@@ -2010,12 +2012,13 @@ fn title_and_pause_init_post_list_and_remove_own_controls() {
         game.run_screen_init_post(&pause_view);
         let pause_children = seen.lock().unwrap()[0].1.clone();
         assert_eq!(pause_children[0].id, "back-to-game");
+        // 26.4 puts the friends and other players icons first.
         assert_eq!(
             pause_children[3..7]
                 .iter()
                 .map(|c| c.id.as_str())
                 .collect::<Vec<_>>(),
-            ["report-bugs", "feedback", "friends", "player-reporting"]
+            ["friends", "player-reporting", "report-bugs", "feedback"]
         );
         assert!(pause_children.iter().any(|c| c.id == "options"));
         assert!(game.screen_state.removed_children.contains("options"));

@@ -48,7 +48,7 @@ static BLOB: AttachmentType<Vec<u8>> = AttachmentType {
 };
 
 /// A type whose spawn waits for the recipient's first attachment snapshot.
-pub(super) struct Route;
+struct Route;
 #[mod_api::__subscriptions]
 impl mod_api::Hooks for Route {
     fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
@@ -66,6 +66,22 @@ impl mod_api::Hooks for Route {
         )
         .unwrap();
     }
+}
+
+/// `test` on a client's game with [`Route`] installed. The registration phase is scoped around
+/// the fixture, which registers the installed mods again: a general type is only declared in
+/// that phase. The test itself runs in the world's.
+pub(super) fn with_route(test: impl FnOnce(&mut Game<'_>)) {
+    use mod_api::__private::{ModPhase, PhaseOwner};
+    mod_platform::__private::initialize().expect("test registration requires the mod API runtime");
+    let _registration = PhaseOwner::scope(ModPhase::Registration);
+    let mods = vec![mod_api::ModEntry::new("sync_route", Box::new(Route))].into();
+    mod_platform::testing::with_mods(mods, || {
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            let _world = PhaseOwner::scope(ModPhase::World);
+            test(game);
+        });
+    });
 }
 
 /// The server's own attachment store.
@@ -323,215 +339,212 @@ fn attachment_sync_follows_the_negotiated_route() {
     ) {
         return;
     }
-    let mods = vec![mod_api::ModEntry::new("sync_route", Box::new(Route))].into();
-    mod_platform::testing::with_mods(mods, || {
-        super::super::native_entity_refs::tests::with_client_game(|game| {
-            game.settings.render_distance = 2;
-            game.settings.simulation_distance = 2;
-            let options = horizon_client::title::WorldOptions {
-                world_type: horizon_client::save::WorldPreset::Flat,
-                ..Default::default()
-            };
-            game.open_integrated(
-                "sync_route",
-                Some("Sync route"),
-                Some(1),
-                true,
-                Some(&options),
-            )
+    with_route(|game| {
+        game.settings.render_distance = 2;
+        game.settings.simulation_distance = 2;
+        let options = horizon_client::title::WorldOptions {
+            world_type: horizon_client::save::WorldPreset::Flat,
+            ..Default::default()
+        };
+        game.open_integrated(
+            "sync_route",
+            Some("Sync route"),
+            Some(1),
+            true,
+            Some(&options),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !game
+            .remote
+            .as_ref()
+            .is_some_and(|r| r.logged_in && r.joined)
+        {
+            game.poll_remote().unwrap();
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        // Integrated memory connection: a commit reaches the window, a rollback does not.
+        set_level(game, 7, true);
+        wait_window(game, 7);
+        set_level(game, 9, false);
+        set_level(game, 10, true);
+        wait_window(game, 10);
+
+        let port = game
+            .integrated
+            .as_ref()
+            .unwrap()
+            .call(|server| {
+                server.publish(super::super::lan::LanSettings {
+                    port: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
+                })
+            })
+            .unwrap()
             .unwrap();
-            let deadline = Instant::now() + Duration::from_secs(60);
-            while !game
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.logged_in && r.joined)
-            {
-                game.poll_remote().unwrap();
-                assert!(Instant::now() < deadline);
-                std::thread::yield_now();
-            }
-            // Integrated memory connection: a commit reaches the window, a rollback does not.
-            set_level(game, 7, true);
-            wait_window(game, 7);
-            set_level(game, 9, false);
-            set_level(game, 10, true);
-            wait_window(game, 10);
+        let mut horizon = peer(port, "SyncHorizon", true);
+        let mut vanilla = peer(port, "SyncVanilla", false);
+        // A joining Horizon peer is sent the level's whole value, then each commit in
+        // order; a rolled-back edit sends nothing, and the authority keeps the old value.
+        assert_eq!(values_until(&mut horizon, Holder::Level, 10), [10]);
+        set_level(game, 11, false);
+        set_level(game, 12, true);
+        assert_eq!(values_until(&mut horizon, Holder::Level, 12), [12]);
+        let authority = game
+            .integrated
+            .as_ref()
+            .unwrap()
+            .call(|server| VALUE.get(store(server), Holder::Level))
+            .unwrap();
+        assert_eq!(authority, Ok(12));
+        // A vanilla peer is sent nothing, before or after.
+        assert_eq!(sync_packets_within(&mut vanilla, Duration::from_secs(2)), 0);
 
-            let port = game
-                .integrated
-                .as_ref()
-                .unwrap()
-                .call(|server| {
-                    server.publish(super::super::lan::LanSettings {
-                        port: 0,
-                        guest_commands: false,
-                        force_game_mode: false,
-                    })
+        // The first snapshot of a general entity is too large for TCP. Shrinking just
+        // the blob must deliver the unchanged value too, then resume ordinary deltas.
+        let integrated = game.integrated.as_ref().unwrap();
+        let id = integrated
+            .call(|server| {
+                let slot = crate::game::general::general_type_catalog()
+                    .slot("sync_route:widget")
+                    .unwrap();
+                let pos = server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .iter()
+                    .find(|g| g.name == "SyncHorizon")
+                    .unwrap()
+                    .position;
+                let id = server
+                    .spawn_fresh_general_row(slot, pos, [0.0; 3], [0.0; 2])
+                    .unwrap();
+                let holder = Holder::Entity(id);
+                VALUE.set(store(server), holder, 41).unwrap();
+                BLOB.set(store(server), holder, oversized_blob()).unwrap();
+                id
+            })
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !integrated
+            .call(move |server| {
+                server.lan.as_ref().unwrap().hub.guests.iter().any(|g| {
+                    g.name == "SyncHorizon" && g.tracker.pending_general_snapshots.contains(&id)
                 })
-                .unwrap()
-                .unwrap();
-            let mut horizon = peer(port, "SyncHorizon", true);
-            let mut vanilla = peer(port, "SyncVanilla", false);
-            // A joining Horizon peer is sent the level's whole value, then each commit in
-            // order; a rolled-back edit sends nothing, and the authority keeps the old value.
-            assert_eq!(values_until(&mut horizon, Holder::Level, 10), [10]);
-            set_level(game, 11, false);
-            set_level(game, 12, true);
-            assert_eq!(values_until(&mut horizon, Holder::Level, 12), [12]);
-            let authority = game
-                .integrated
-                .as_ref()
-                .unwrap()
-                .call(|server| VALUE.get(store(server), Holder::Level))
-                .unwrap();
-            assert_eq!(authority, Ok(12));
-            // A vanilla peer is sent nothing, before or after.
-            assert_eq!(sync_packets_within(&mut vanilla, Duration::from_secs(2)), 0);
+            })
+            .unwrap()
+        {
+            assert!(Instant::now() < deadline, "never paired the general entity");
+            wait_server_ticks(game, 1);
+        }
+        let holder = Holder::Entity(id);
+        integrated
+            .call(move |server| BLOB.set(store(server), holder, vec![1]).unwrap())
+            .unwrap();
+        let snapshot = next_sync(&mut horizon, holder, deadline);
+        assert!(snapshot.replace);
+        assert!(snapshot.changes.iter().any(|change| {
+            change.value.as_ref().and_then(|v| v.get(&"n".into())) == Some(&Tag::Int(41))
+        }));
+        integrated
+            .call(move |server| VALUE.set(store(server), holder, 42).unwrap())
+            .unwrap();
+        let delta = next_sync(&mut horizon, holder, deadline);
+        assert!(!delta.replace);
+        assert_eq!(delta.changes.len(), 1);
 
-            // The first snapshot of a general entity is too large for TCP. Shrinking just
-            // the blob must deliver the unchanged value too, then resume ordinary deltas.
-            let integrated = game.integrated.as_ref().unwrap();
-            let id = integrated
-                .call(|server| {
-                    let slot = crate::game::general::general_type_catalog()
-                        .slot("sync_route:widget")
-                        .unwrap();
-                    let pos = server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .iter()
-                        .find(|g| g.name == "SyncHorizon")
-                        .unwrap()
-                        .position;
-                    let id = server
-                        .spawn_fresh_general_row(slot, pos, [0.0; 3], [0.0; 2])
-                        .unwrap();
-                    let holder = Holder::Entity(id);
-                    VALUE.set(store(server), holder, 41).unwrap();
-                    BLOB.set(store(server), holder, oversized_blob()).unwrap();
-                    id
-                })
-                .unwrap();
-            let deadline = Instant::now() + Duration::from_secs(30);
-            while !integrated
-                .call(move |server| {
-                    server.lan.as_ref().unwrap().hub.guests.iter().any(|g| {
-                        g.name == "SyncHorizon" && g.tracker.pending_general_snapshots.contains(&id)
-                    })
-                })
-                .unwrap()
-            {
-                assert!(Instant::now() < deadline, "never paired the general entity");
-                wait_server_ticks(game, 1);
-            }
-            let holder = Holder::Entity(id);
-            integrated
-                .call(move |server| BLOB.set(store(server), holder, vec![1]).unwrap())
-                .unwrap();
-            let snapshot = next_sync(&mut horizon, holder, deadline);
-            assert!(snapshot.replace);
-            assert!(snapshot.changes.iter().any(|change| {
-                change.value.as_ref().and_then(|v| v.get(&"n".into())) == Some(&Tag::Int(41))
-            }));
-            integrated
-                .call(move |server| VALUE.set(store(server), holder, 42).unwrap())
-                .unwrap();
-            let delta = next_sync(&mut horizon, holder, deadline);
-            assert!(!delta.replace);
-            assert_eq!(delta.changes.len(), 1);
+        // Past the network frame limits: refused by name, the peer stays joined and is
+        // sent the next value. The memory connection has no frame limit.
+        let refused = game
+            .integrated
+            .as_ref()
+            .unwrap()
+            .call(|server| {
+                let blob = oversized_blob();
+                let message = attachment_sync::Message {
+                    holder: Holder::Level,
+                    replace: false,
+                    changes: vec![horizon_mod_runtime::attachments::AttachmentSync {
+                        namespace: "sync_route".into(),
+                        name: "blob".into(),
+                        value: Some([("b".into(), Tag::ByteArray(blob.clone()))].into()),
+                    }],
+                };
+                let body = attachment_sync::encode(&message).map_err(|e| e.to_string());
+                let peer = server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .iter()
+                    .find(|g| g.name == "SyncHorizon")
+                    .unwrap()
+                    .sender
+                    .clone();
+                let refused = server.queue_attachment_sync(&peer, &body);
+                // The same value through the level's own pass, as a mod's edit sends it.
+                BLOB.set(store(server), Holder::Level, blob).unwrap();
+                refused
+            })
+            .unwrap();
+        assert!(
+            matches!(
+                refused,
+                Err(mod_api::PayloadSendError::FrameTooLarge { .. })
+            ),
+            "{refused:?}"
+        );
+        wait_server_ticks(game, 2);
+        set_level(game, 13, true);
+        assert_eq!(values_until(&mut horizon, Holder::Level, 13), [13]);
 
-            // Past the network frame limits: refused by name, the peer stays joined and is
-            // sent the next value. The memory connection has no frame limit.
-            let refused = game
-                .integrated
-                .as_ref()
-                .unwrap()
-                .call(|server| {
-                    let blob = oversized_blob();
-                    let message = attachment_sync::Message {
-                        holder: Holder::Level,
-                        replace: false,
-                        changes: vec![horizon_mod_runtime::attachments::AttachmentSync {
-                            namespace: "sync_route".into(),
-                            name: "blob".into(),
-                            value: Some([("b".into(), Tag::ByteArray(blob.clone()))].into()),
-                        }],
-                    };
-                    let body = attachment_sync::encode(&message).map_err(|e| e.to_string());
-                    let peer = server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .iter()
-                        .find(|g| g.name == "SyncHorizon")
-                        .unwrap()
-                        .sender
-                        .clone();
-                    let refused = server.queue_attachment_sync(&peer, &body);
-                    // The same value through the level's own pass, as a mod's edit sends it.
-                    BLOB.set(store(server), Holder::Level, blob).unwrap();
-                    refused
-                })
-                .unwrap();
-            assert!(
-                matches!(
-                    refused,
-                    Err(mod_api::PayloadSendError::FrameTooLarge { .. })
-                ),
-                "{refused:?}"
-            );
-            wait_server_ticks(game, 2);
-            set_level(game, 13, true);
-            assert_eq!(values_until(&mut horizon, Holder::Level, 13), [13]);
-
-            // A message prepared against an epoch that ended before the root commit publishes
-            // nothing, on the TCP and the memory connection alike.
-            let stale = game
-                .integrated
-                .as_ref()
-                .unwrap()
-                .call(|server| {
-                    let senders: Vec<_> = server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .iter()
-                        .filter(|g| g.name != "SyncVanilla")
-                        .map(|g| g.sender.clone())
-                        .collect();
-                    let message = attachment_sync::Message {
-                        holder: Holder::Level,
-                        replace: false,
-                        changes: vec![horizon_mod_runtime::attachments::AttachmentSync {
-                            namespace: "sync_route".into(),
-                            name: "value".into(),
-                            value: Some([("n".into(), Tag::Int(99))].into()),
-                        }],
-                    };
-                    let seal = server.transaction_open();
-                    server.send_attachment_sync(&senders, &message);
-                    for sender in &senders {
-                        sender.payload_transport().begin_configuration();
-                    }
-                    server.transaction_close(&seal, true);
-                    senders.len()
-                })
-                .unwrap();
-            assert_eq!(stale, 2, "the window's and the Horizon peer's connections");
-            assert_eq!(sync_packets_within(&mut horizon, Duration::from_secs(2)), 0);
-            for _ in 0..20 {
-                game.poll_remote().unwrap();
-            }
-            assert_eq!(window_value(game), Some(13));
-            drop((horizon, vanilla));
-            game.leave_server(None).unwrap();
-        });
+        // A message prepared against an epoch that ended before the root commit publishes
+        // nothing, on the TCP and the memory connection alike.
+        let stale = game
+            .integrated
+            .as_ref()
+            .unwrap()
+            .call(|server| {
+                let senders: Vec<_> = server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .iter()
+                    .filter(|g| g.name != "SyncVanilla")
+                    .map(|g| g.sender.clone())
+                    .collect();
+                let message = attachment_sync::Message {
+                    holder: Holder::Level,
+                    replace: false,
+                    changes: vec![horizon_mod_runtime::attachments::AttachmentSync {
+                        namespace: "sync_route".into(),
+                        name: "value".into(),
+                        value: Some([("n".into(), Tag::Int(99))].into()),
+                    }],
+                };
+                let seal = server.transaction_open();
+                server.send_attachment_sync(&senders, &message);
+                for sender in &senders {
+                    sender.payload_transport().begin_configuration();
+                }
+                server.transaction_close(&seal, true);
+                senders.len()
+            })
+            .unwrap();
+        assert_eq!(stale, 2, "the window's and the Horizon peer's connections");
+        assert_eq!(sync_packets_within(&mut horizon, Duration::from_secs(2)), 0);
+        for _ in 0..20 {
+            game.poll_remote().unwrap();
+        }
+        assert_eq!(window_value(game), Some(13));
+        drop((horizon, vanilla));
+        game.leave_server(None).unwrap();
     });
 }
