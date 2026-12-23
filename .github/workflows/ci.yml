@@ -975,7 +975,8 @@ jobs:
     name: Windows x64 game and launcher tests
     if: github.event_name == 'workflow_dispatch' && inputs.windows
     runs-on: windows-latest
-    timeout-minutes: 90
+    # No Rust cache: 85 to over 90 minutes on 2026-12-23, most of it the game's build.
+    timeout-minutes: 150
     # Reads the checkout only: not the workflow's actions: read, which the push run's `queued` steps need.
     permissions:
       contents: read
