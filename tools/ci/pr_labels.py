@@ -140,7 +140,7 @@ def counted(path: str) -> bool:
     """Whether a file's lines count towards a pull request's size: tools/pr_ready.py `reviewed`, kept equal by a test
     (the workflow checks out this file alone)."""
     return not path.endswith(".md") and not path.startswith("tests/") and not re.search(
-        r"(^|/)tests?/|/test_\w+\.py$", path)
+        r"(^|/)tests?/|/test_\w+\.py$|(^|/)lang/[^/]+\.json$", path)
 
 
 def size_of(files: list[tuple[str, int]]) -> str:

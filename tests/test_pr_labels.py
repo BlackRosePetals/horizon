@@ -182,7 +182,8 @@ class SizeTests(unittest.TestCase):
     def test_counted_is_pr_readys_rule(self):
         for path in ("crates/a/src/lib.rs", "docs/a.md", "README.md", "tests/test_a.py", "crates/a/tests/it.rs",
                      "crates/a/src/test/x.rs", "tools/test_a_parity.py", "test_root.py", "tools/ci/pr_labels.py",
-                     "Cargo.lock", "mods/horizon/src/test/java/A.java", "crates/a/src/tests.rs", "attest/a.rs"):
+                     "Cargo.lock", "mods/horizon/src/test/java/A.java", "crates/a/src/tests.rs", "attest/a.rs",
+                     "launcher/lang/zh.json", "crates/a/src/lang/mod.rs"):
             self.assertEqual(pl.counted(path), pr_ready.reviewed(path), path)
 
     def test_one_size_replaces_the_old(self):

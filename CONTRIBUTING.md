@@ -164,9 +164,9 @@ it (edited on every push, never repeated): talk to its author in the thread befo
 - **One change per pull request**, under about 3000 lines of code; split bigger work into pieces that each make
   sense alone. Smaller pull requests get reviewed and merged faster. Bigger than that:
   [large pull requests](#large-pull-requests). What counts: lines added plus lines removed, outside Markdown (`.md`)
-  files and test files (any `tests/` or `test/` folder, and `test_*.py`). Tests inside a source file
-  (`#[cfg(test)]` modules) don't count, and neither do lines moved unchanged (same text, whitespace ignored, runs of
-  3 or more lines), so a refactor that moves code can be far bigger than 3000 lines.
+  files, test files (any `tests/` or `test/` folder, and `test_*.py`) and translations (`lang/*.json`). Tests inside
+  a source file (`#[cfg(test)]` modules) don't count, and neither do lines moved unchanged (same text, whitespace
+  ignored, runs of 3 or more lines), so a refactor that moves code can be far bigger than 3000 lines.
   pr_ready counts it the same way and warns when a pull request is over.
 - **Small fixes of one kind are one change.** The same defect in several tools, or several small fixes to one tool
   or harness, go in one pull request that lists each issue it fixes (`Fixes #1, Fixes #2`).
@@ -193,8 +193,8 @@ it (edited on every push, never repeated): talk to its author in the thread befo
   `perf`, `feature` (new for players), `extra` (Horizon-only, off by default), `tooling` or `docs`. A workflow sets
   that label from the box, else from the title, and area labels (`launcher`, `mobs`, `worldgen`, `rendering`, `translations`...)
   from the title and the paths you change. A size label (`size: XS` up to 50 lines, `S` 150, `M` 500, `L` 3000,
-  `XL` over) counts the lines GitHub shows as added and removed outside Markdown and test files: what counts above,
-  but with moved lines and inline tests, which the label can't tell apart.
+  `XL` over) counts the lines GitHub shows as added and removed outside Markdown, test and translation files: what
+  counts above, but with moved lines and inline tests, which the label can't tell apart.
   `label:parity` is the list of real progress toward vanilla.
 - **Release labels** (we set them if you can't): `feature` also puts it under "New" in the release notes,
   `skip-release` when players see no change (tooling, docs, tests), nothing for a fix. `release-now` is for crash
