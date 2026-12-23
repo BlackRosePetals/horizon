@@ -1,0 +1,3 @@
+ids = ["hook:client_chat_clear", "type:ClientChatClearEvent", "method:prelude::NetworkClientHost::clear_chat"]
+why = "A client mod can clear the chat, and can keep it when the game would clear it, such as on leaving a server or changing worlds."
+migrate = "Additive. Call host.clear_chat(clear_sent) to clear the chat. Implement Hooks::client_chat_clear and return Flow::Cancel to keep it."

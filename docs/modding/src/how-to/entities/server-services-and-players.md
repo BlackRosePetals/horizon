@@ -29,6 +29,14 @@ line or update it in place. `host.chat_remove_tagged("status")` removes it
 from the HUD and scrollback. Tags are private to the calling mod. Earlier
 messages remain in logs and control events.
 
+`host.clear_chat(clear_sent)` clears the whole chat HUD, and with `clear_sent`
+the sent messages the up arrow walks (commands stay). To keep the chat when the
+game would clear it (a new world or server, F3+D), implement
+`Hooks::client_chat_clear` and return `Flow::Cancel`. Lines kept across a world or
+server change lose their command, dialog and custom clicks; links, copying and
+hover text stay. The hook is not asked about a
+mod's own `clear_chat`.
+
 ### Client chat history
 
 Implement `Hooks::chat_history_capacity` to extend the local chat's history. The

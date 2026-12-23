@@ -909,6 +909,33 @@ impl Chat {
         self.next_key = None;
         self.scroll = 0;
     }
+    /// Takes the clicks that act on a server (commands, dialogs, custom
+    /// actions) off the lines kept from an earlier connection, which must not
+    /// act on the next one. Text, hover, links and copying stay.
+    pub fn retire_server_clicks(&mut self) {
+        let acts = |click: &Option<ClickEvent>| {
+            matches!(
+                click,
+                Some(
+                    ClickEvent::RunCommand(_)
+                        | ClickEvent::SuggestCommand(_)
+                        | ClickEvent::ShowDialog(_)
+                        | ClickEvent::Custom { .. }
+                )
+            )
+        };
+        let messages = self.messages.iter_mut().map(|m| &mut m.content);
+        let lines = self.lines.iter_mut().map(|l| &mut l.content);
+        for content in messages.chain(lines) {
+            if content.spans.iter().any(|span| acts(&span.style.click)) {
+                *content = content.map_styles(|style| {
+                    if acts(&style.click) {
+                        style.click = None;
+                    }
+                });
+            }
+        }
+    }
     /// `ChatComponent.deleteMessage`: the server deleted a message. One
     /// shown for 60 ticks becomes the grey "deleted" marker now; a newer
     /// one waits until then (`messageDeletionQueue`).

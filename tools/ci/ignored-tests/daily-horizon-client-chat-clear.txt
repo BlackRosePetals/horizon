@@ -1,0 +1,2 @@
+# Mod API chat clearing (clear it from a mod, or keep it when the game would clear it).
+horizon-client game::remote::tests::client_chat_clear_can_keep_the_chat lib daily resources

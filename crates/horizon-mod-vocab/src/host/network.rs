@@ -89,6 +89,13 @@ pub trait NetworkClientHost {
     #[access(WorldOnly)]
     fn chat_remove_tagged(&mut self, tag: &str) -> usize;
     /// Side: client.
+    /// Clears this client's chat HUD (vanilla's `ChatComponent.clearMessages`),
+    /// every mod's lines included. `clear_sent` also clears the list of sent
+    /// messages the up arrow walks; commands stay in it. Nothing is sent to
+    /// the server, and `client_chat_clear` is not asked.
+    #[access(WorldOnly)]
+    fn clear_chat(&mut self, clear_sent: bool);
+    /// Side: client.
     /// A mod's chat line or command (`/` first), sent as `send_chat` sends
     /// it (ClientPacketListener.sendChat / sendCommand), to any server: no
     /// chat history, and no client chat event (vanilla's `ClientChatEvent`

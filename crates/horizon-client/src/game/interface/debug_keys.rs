@@ -697,7 +697,7 @@ impl Game<'_> {
             }
             DebugAction::ClearChat => {
                 // ChatComponent.clearMessages(false): sent history stays.
-                self.ui.chat.clear();
+                self.clear_chat_unless_kept(false);
                 true
             }
             DebugAction::ShowChunkBorders if player => {

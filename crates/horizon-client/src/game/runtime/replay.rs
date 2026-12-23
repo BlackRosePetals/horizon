@@ -1095,7 +1095,7 @@ impl Game<'_> {
             // A replay opened over another: mods hear the old one close before the new one opens.
             // The kept synthetic session isn't made anew, so what the old recording set outside
             // it goes here.
-            self.ui.chat.clear();
+            self.clear_chat_for_new_session(false);
             self.reset_replay_world_extras();
             self.native_replay_closed(&previous);
         } else {

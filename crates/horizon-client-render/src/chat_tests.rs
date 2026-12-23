@@ -2182,3 +2182,44 @@ fn an_overlong_prompt_is_clipped_with_an_ellipsis_at_the_chat_width() {
     let width: f32 = text.chars().map(|c| font.advance(c, &plain)).sum();
     assert!(width <= max_width, "{width} within {max_width}");
 }
+
+/// Lines a mod keeps across a change of server must not act on the next one.
+#[test]
+fn kept_lines_lose_the_clicks_that_act_on_a_server() {
+    let font = font();
+    let tag = std::sync::Arc::new(horizon_core::nbt::Tag::String("minecraft:quests".into()));
+    let url = ClickEvent::OpenUrl("https://example.com".into());
+    let copy = ClickEvent::CopyToClipboard("copied".into());
+    let clicks = [
+        (ClickEvent::RunCommand("/pay x 1000".into()), None),
+        (ClickEvent::SuggestCommand("/pay x 1000".into()), None),
+        (ClickEvent::ShowDialog(tag), None),
+        (
+            ClickEvent::Custom {
+                id: "a:b".into(),
+                payload: None,
+            },
+            None,
+        ),
+        (url.clone(), Some(url)),
+        (copy.clone(), Some(copy)),
+    ];
+    for (click, kept) in clicks {
+        let mut chat = Chat::default();
+        let hover = std::sync::Arc::new(Text::literal("hover"));
+        let line = Text::literal("press").with_style(&Style {
+            click: Some(click.clone()),
+            hover: Some(hover),
+            ..Style::default()
+        });
+        chat.add_message(&font, line, None, ChatSource::Server, 0, true);
+        assert_eq!(chat.click_at(&font, 360, 6.0, 315.0), Some(click));
+        chat.retire_server_clicks();
+        assert_eq!(chat.click_at(&font, 360, 6.0, 315.0), kept);
+        // Laid out again from the kept message, as a resize does.
+        chat.rewrap(&font);
+        assert_eq!(chat.click_at(&font, 360, 6.0, 315.0), kept);
+        assert_eq!(chat.recent_lines(1), ["press"]);
+        assert!(chat.hover_at(&font, 360, 6.0, 315.0).is_some());
+    }
+}
