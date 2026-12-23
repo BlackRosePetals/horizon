@@ -81,6 +81,29 @@ class SourceMtimesTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             restore_and_snapshot(self.root, self.snapshot)
 
+    def test_a_synced_worktree_gets_dates_back_by_content_not_by_head(self):
+        # A testbox session: main's disk built "original", the tree the CLI syncs has other commits and edits on top.
+        source = self.root / "src/value.txt"
+        other = self.root / "src/other.txt"
+        other.write_text("original\n")
+        self.commit()
+        restore_and_snapshot(self.root, self.snapshot)
+        built = json.loads(self.snapshot.read_text())
+        source.write_text("committed since\n")
+        self.commit()
+        source.write_text("original\n")  # uncommitted, but what the disk built
+        # Edited under a flag that has Git's own index overlook it.
+        self.git("update-index", "--assume-unchanged", "src/other.txt")
+        other.write_text("uncommitted edit\n")
+        os.utime(source, ns=(1, 1))
+        os.utime(other, ns=(1, 1))
+        index = self.git("ls-files", "--stage")
+        restore_and_snapshot(self.root, self.snapshot, worktree=True)
+        self.assertEqual(source.stat().st_mtime_ns, built["src/value.txt"][1])
+        self.assertGreater(other.stat().st_mtime_ns, built["src/other.txt"][1])
+        self.assertGreater((self.root / "src").stat().st_mtime_ns, built["src"][1])
+        self.assertEqual(self.git("ls-files", "--stage"), index)
+
     def test_a_damaged_snapshot_is_ignored_with_a_warning(self):
         # A cache entry cut short: nothing is restored, every input dated now, and the job goes on.
         restore_and_snapshot(self.root, self.snapshot)

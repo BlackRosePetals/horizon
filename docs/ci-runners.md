@@ -179,7 +179,9 @@ size, checkout path, toolchain, rustflags, no incremental compilation), so `carg
 --tests` rebuilds only the workspace crates the session's tree changed and those above them (plus
 `horizon-mod-host`, which embeds the commit). The CLI copies changed files with their laptop dates, so a `cargo` wrapper
 in `~/.local/bin` first dates files that differ from `HEAD` and predate the session now: an edit made before main's
-last build would otherwise look already built. A `-p` selection resolves
+last build would otherwise look already built. The sync also dates now every file that differs from the dispatched
+`testbox/*` ref, changed or not, so before the session's first build the same wrapper gives main's dates back to what
+matches main's disk, judged by content, uncommitted files included (`source_mtimes.py --worktree`). A `-p` selection resolves
 other features for shared dependencies and rebuilds those once (`-p horizon-client-lib --lib`: ~170 crates, 2.5 min on
 2026-12-10). After the checkout the job refreshes Git's index, because the CLI's sync (`git reset --hard`) would
 otherwise rewrite, and so date now, every file whose restored date the index did not know.
