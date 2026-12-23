@@ -787,3 +787,114 @@ fn waiting_packets_from_before_a_level_change_are_dropped() {
     assert!(packets(&drain(&mut hub)).is_empty());
     assert!(hub.guests[0].move_packet_queue.is_empty());
 }
+
+/// Whether the game is told of `PlayerAction` `action` sent while landing, by a teleport's hold or another trip.
+fn landing_action_heard(action: i32, tp_held: bool) -> (bool, Option<bool>) {
+    let mut hub = standing(
+        false,
+        vec![S::PlayerAction(play::PlayerAction {
+            action,
+            pos: [0; 3],
+            direction: 0,
+            sequence: 0,
+        })],
+    );
+    hub.guests.update(0, |g| {
+        g.loaded = true;
+        g.load_timeout = 0;
+        g.landing = true;
+        g.tp_held = tp_held;
+        g.heard_use = Some(true);
+    });
+    let heard = drain(&mut hub).iter().any(|event| {
+        matches!(event, HostEvent::Packet(_, packet)
+            if matches!(&**packet, S::PlayerAction(p) if p.action == action))
+    });
+    (heard, hub.guests[0].heard_use)
+}
+
+#[test]
+fn landing_hears_the_client_let_go_of_an_item() {
+    for action in [6, 7] {
+        for tp_held in [false, true] {
+            assert_eq!(landing_action_heard(action, tp_held), (true, None));
+        }
+    }
+}
+
+#[test]
+fn a_teleports_hold_hears_drops_and_hand_swaps_and_a_portal_trip_does_not() {
+    for action in [4, 5, 8] {
+        assert!(landing_action_heard(action, true).0, "action {action}");
+        assert!(!landing_action_heard(action, false).0, "action {action}");
+    }
+}
+
+#[test]
+fn what_came_with_a_player_is_done_before_their_new_input_is_read() {
+    let slot = |slot| S::SetCarriedItem(play::SetCarriedItem { slot });
+    let mut hub = standing(false, vec![slot(2), slot(3)]);
+    let conn = hub.guests[0].conn;
+    let slots = |events: &[HostEvent]| {
+        let packets = events
+            .iter()
+            .filter(|event| matches!(event, HostEvent::Packet(..)));
+        packets.count()
+    };
+    hub.guests.update(0, |g| {
+        g.unhandled = vec![HostEvent::Packet(conn, Box::new(slot(1)))];
+        g.use_on_waits.push_back(true);
+    });
+    assert_eq!(slots(&drain(&mut hub)), 0);
+    assert_eq!(hub.guests[0].use_on_waits, [true], "read with what came");
+    assert_eq!(
+        hub.guests[0].inbox.len(),
+        2,
+        "still queued, with its credit"
+    );
+    hub.guests.update(0, |g| g.unhandled.clear());
+    assert_eq!(slots(&drain(&mut hub)), 2);
+}
+
+#[test]
+fn landing_tells_the_client_a_use_it_ignored_is_not_on() {
+    let (mut hub, rx) = hub_with_a_guest();
+    hub.guests.update(0, |g| {
+        g.loaded = true;
+        g.load_timeout = 0;
+        g.landing = true;
+        g.inbox
+            .push_back(InboxItem::uncredited(S::UseItem(play::UseItem {
+                hand: 1,
+                sequence: 3,
+                yaw: 0.0,
+                pitch: 0.0,
+            })));
+    });
+    while rx.try_recv().is_ok() {}
+    drain(&mut hub);
+    let id = hub.guests[0].entity_id;
+    let told = rx.try_iter().any(|out| {
+        let crate::lan::Out::Packet(body) = out else {
+            return false;
+        };
+        let mut r = horizon_protocol::buf::Reader::new(&body);
+        let packet = r.varint().unwrap();
+        matches!(C::decode(packet, r.rest()), Ok(C::SetEntityData(p))
+            if p.id == id && p.values.contains(&(8, serializer::BYTE, Value::Byte(0))))
+    });
+    assert!(
+        told,
+        "LivingEntity.DATA_LIVING_ENTITY_FLAGS without the use bit"
+    );
+}
+
+#[test]
+fn a_respawned_player_holds_no_key() {
+    let mut hub = standing(false, vec![]);
+    hub.guests.update(0, |g| g.input = 1);
+    with_input_context(|ctx| {
+        hub.respawn_with(0, [0.5, 64.0, 0.5], None, ctx, false);
+    });
+    assert_eq!(hub.guests[0].input, 0);
+}

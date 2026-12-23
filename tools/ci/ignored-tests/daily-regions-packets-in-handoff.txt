@@ -1,0 +1,3 @@
+# What a client sent while its player was handed to another region, or held for a teleport's chunks.
+horizon-client game::region_landing_tests::packets_behind_the_one_that_hands_a_player_off_are_handled_where_they_went lib daily resources
+horizon-client game::server_travel::hold_tests::a_held_player_lets_go_shoots_and_drops_as_a_standing_one_does lib daily resources

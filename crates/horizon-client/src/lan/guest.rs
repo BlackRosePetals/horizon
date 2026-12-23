@@ -765,6 +765,9 @@ pub struct Guest {
     /// that waits for the world spawn's chunks is set up there, in whichever region ends up holding the player
     /// (a split, a merge or a hand-off may move them before then).
     pub after_arrival: Option<AfterArrival>,
+    /// What the client sent behind the packet that took the player out of their last game: the game that holds
+    /// them now does it, before anything newer of theirs.
+    pub unhandled: Vec<super::hub::HostEvent>,
     /// `LivingEntity.deathTime`: ticks since the guest died.
     pub death_time: u32,
     /// The player record is materialized for gameplay and handle lookup.
@@ -1288,6 +1291,7 @@ impl Guest {
             dead: false,
             death_canceled: false,
             after_arrival: None,
+            unhandled: Vec::new(),
             death_time: 0,
             placed: false,
             handover: None,

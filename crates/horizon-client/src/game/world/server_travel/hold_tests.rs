@@ -813,3 +813,75 @@ fn orphaned_landing_without_a_trip_is_released_on_the_next_travel_tick() {
         "an orphaned g.landing with no active server trip must be cleared"
     );
 }
+
+/// What a player does with their hands while a `tp` holds them for the chunks counts, as it does in vanilla,
+/// which has no such wait: the client never says it again.
+#[test]
+#[ignore = "daily"]
+fn a_held_player_lets_go_shoots_and_drops_as_a_standing_one_does() {
+    use horizon_client::{items::ItemStack, lan::guest::InboxItem};
+    use horizon_protocol::packets::play::{self, Serverbound as S};
+    let action = |action| {
+        S::PlayerAction(play::PlayerAction {
+            action,
+            pos: [0; 3],
+            direction: 0,
+            sequence: 0,
+        })
+    };
+    let send = |game: &mut Game<'_>, packet: S| {
+        game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+            g.inbox.push_back(InboxItem::Packet(packet, None));
+        });
+        game.level_pass.packets_drained = false;
+        game.tick_lan_packets();
+    };
+    let mut resources = None;
+    let (mut game, _rx) = server(&mut resources);
+    game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+        g.offhand = Some(ItemStack::new("minecraft:shield", 1));
+        g.inventory[0] = Some(ItemStack::new("minecraft:bow", 1));
+        g.inventory[1] = Some(ItemStack::new("minecraft:dirt", 1));
+        g.inventory[9] = Some(ItemStack::new("minecraft:arrow", 4));
+        g.selected = 0;
+        g.position = [FAR, 150.0, FAR];
+    });
+    game.hold_for_chunks(CONN, Vec3::new(FAR, 150.0, FAR));
+    game.tick_server_travel();
+    assert!(landing(game.lan.as_ref().unwrap()));
+
+    // The shield, let go.
+    game.as_guest(CONN, |g| g.using = Some((40, 3))).unwrap();
+    send(&mut game, action(6));
+    assert_eq!(game.as_guest(CONN, |g| g.using), Some(None));
+
+    // A drawn bow shoots, a dropped stack falls: neither is lost where no chunk is yet.
+    game.as_guest(CONN, |g| {
+        g.use_duration = 72_000;
+        g.using = Some((0, 40));
+    })
+    .unwrap();
+    send(&mut game, action(6));
+    assert_eq!(game.as_guest(CONN, |g| g.using), Some(None));
+    send(
+        &mut game,
+        S::SetCarriedItem(play::SetCarriedItem { slot: 1 }),
+    );
+    send(&mut game, action(4));
+    assert_eq!(game.lan.as_ref().unwrap().hub.guests[0].inventory[1], None);
+    let there = |game: &Game<'_>| {
+        (
+            game.creatures.projectiles.len(),
+            game.dropped.len(),
+        )
+    };
+    assert_eq!(there(&game), (1, 1));
+    for _ in 0..5 {
+        game.tick_server_travel();
+        game.tick_projectiles_now().unwrap();
+    }
+    light(&mut game, (FAR as i32) >> 4);
+    game.tick_server_travel();
+    assert!(!landing(game.lan.as_ref().unwrap()));
+    assert_eq!(there(&game), (1, 1));
+}

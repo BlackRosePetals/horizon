@@ -107,6 +107,9 @@ pub(super) struct LanHost {
     /// Guests' commands waiting for the hub to be back in `self.lan`, where
     /// a command can reach every player (game/network/lan_actions/commands.rs).
     pub commands: Vec<super::lan_actions::GuestCommand>,
+    /// The events `lan_process_events` has still to handle. One that hands a player to another game sends the
+    /// rest of theirs along ([`LanHost::take_player_kit`]).
+    pub(super) events: std::collections::VecDeque<HostEvent>,
     /// Commands that asked another region for something and wait for its answer (`/tp <player>` for a player
     /// in another region), with the server tick each first asked in and the one it last ran in: run again once
     /// per tick until answered (game/runtime/region_tasks.rs).
@@ -162,6 +165,7 @@ impl LanHost {
             border_sent: None,
             commands: Vec::new(),
             deferred_commands: Vec::new(),
+            events: Default::default(),
             quiet: Default::default(),
             far: None,
             braked: std::time::Instant::now(),
@@ -238,8 +242,13 @@ impl LanHost {
         {
             return None;
         }
-        let guest = self.hub.hand_guests(&[conn]).pop()?;
+        let mut guest = self.hub.hand_guests(&[conn]).pop()?;
         self.hub.keep_scoreboard_away(&guest);
+        let (theirs, others) = std::mem::take(&mut self.events)
+            .into_iter()
+            .partition(|event| event.follows(&guest));
+        self.events = others;
+        guest.unhandled.extend(theirs);
         let id = guest.entity_id as u32;
         Some(PlayerKit {
             play: self.play.remove(&conn),
@@ -1655,6 +1664,7 @@ impl Game<'_> {
             border_sent: None,
             commands: Vec::new(),
             deferred_commands: Vec::new(),
+            events: Default::default(),
             quiet: std::collections::VecDeque::new(),
             far,
             native_commands_sent: None,
@@ -2610,7 +2620,7 @@ impl Game<'_> {
     /// command closed the hub.
     fn lan_process_events(
         &mut self,
-        host: LanHost,
+        mut host: LanHost,
         events: impl IntoIterator<Item = HostEvent>,
         entities: &[EntityState],
         spawn: [f64; 3],
@@ -2620,6 +2630,13 @@ impl Game<'_> {
         // after the loop.
         let timed = horizon_client::spans::recording_here();
         let mut previous = None;
+        for i in 0..host.hub.guests.len() {
+            if !host.hub.guests[i].unhandled.is_empty() {
+                let late = host.hub.guests.update(i, |g| std::mem::take(&mut g.unhandled));
+                host.events.extend(late);
+            }
+        }
+        host.events.extend(events);
         // The arms below borrow the hub through `self.lan` (their helpers take no host:
         // the fork's borrow shape), so the host is put back for the match and taken out
         // again on the way through.
@@ -2628,7 +2645,7 @@ impl Game<'_> {
         self.resume_pending_spawns();
         let mut timings = EventTimings::new(horizon_client::spans::NOTE_MS);
         let mut kinds = KindTotals::default();
-        for event in events {
+        while let Some(event) = self.lan.as_mut().and_then(|host| host.events.pop_front()) {
             if timed && let Some(host) = self.lan.as_ref() {
                 note_event(host, previous.take(), &mut timings, &mut kinds);
             }
@@ -4885,6 +4902,7 @@ mod tests {
             border_sent: None,
             commands: Default::default(),
             deferred_commands: Default::default(),
+            events: Default::default(),
             quiet: Default::default(),
             far: None,
             native_commands_sent: None,
@@ -8116,6 +8134,7 @@ mod merchant_packet_tests {
                 border_sent: None,
                 commands: Default::default(),
                 deferred_commands: Default::default(),
+                events: Default::default(),
                 quiet: Default::default(),
                 far: None,
                 native_commands_sent: None,

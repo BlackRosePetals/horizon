@@ -126,3 +126,26 @@ fn a_rewritten_packet_takes_the_place_of_the_held_one() {
     let (_, packet) = hub.heard_packet(conn).unwrap();
     assert!(matches!(packet, S::MovePlayerPos(p) if p.x == 5.0));
 }
+
+#[test]
+fn a_held_packet_goes_with_its_player_to_the_game_they_are_handed_to() {
+    let keys = |flags| S::PlayerInput(play::PlayerInput { flags });
+    let mut from = listening(vec![keys(1), keys(9)]);
+    let conn = from.guests[0].conn;
+    assert_eq!(heard(&drain(&mut from)), [conn]);
+    // Something read before it hands the player to another game: the ruling finds nobody here.
+    let moved = from.hand_guests(&[conn]);
+    from.rule_packet(conn, true);
+    let mut to = standing(false, vec![]);
+    to.guests.take_rows();
+    to.guests.extend(moved);
+    assert_eq!(to.guests[0].inbox.len(), 2);
+    drain(&mut to);
+    assert_eq!(to.guests[0].input, 9, "both reports were handled, in order");
+    // The game that let them go passes nothing unasked when they come back.
+    let back = to.hand_guests(&[conn]);
+    from.guests.extend(back);
+    from.guests
+        .update(0, |g| g.inbox.push_back(InboxItem::uncredited(keys(0))));
+    assert_eq!(heard(&drain(&mut from)), [conn]);
+}

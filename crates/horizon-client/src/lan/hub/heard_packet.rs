@@ -15,7 +15,7 @@ type Credit = Option<ReceiveLease<NetEvent>>;
 
 /// The packet the game is ruling on, and whose it is.
 pub(super) struct HeardPacket {
-    conn: u32,
+    pub(super) conn: u32,
     packet: S,
     credit: Credit,
 }
@@ -67,15 +67,20 @@ impl Hub {
         let Some(held) = self.heard.take_if(|held| held.conn == conn) else {
             return;
         };
-        let Some(i) = self.guests.iter().position(|g| g.conn == conn) else {
-            return;
-        };
-        if pass {
-            self.guests.update(i, |g| {
-                g.inbox
-                    .push_front(InboxItem::Packet(held.packet, held.credit));
-            });
+        if pass && self.requeue_heard(held) {
             self.heard_pass = Some(conn);
         }
+    }
+
+    /// `held` back at the head of its guest's queue; false when the guest is not here.
+    pub(super) fn requeue_heard(&mut self, held: HeardPacket) -> bool {
+        let Some(i) = self.guests.iter().position(|g| g.conn == held.conn) else {
+            return false;
+        };
+        self.guests.update(i, |g| {
+            g.inbox
+                .push_front(InboxItem::Packet(held.packet, held.credit));
+        });
+        true
     }
 }

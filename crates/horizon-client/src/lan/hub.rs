@@ -361,6 +361,33 @@ pub enum HostEvent {
     Error(String),
 }
 
+impl HostEvent {
+    /// Whether this is what the game still has to do for guest `g` alone, so that it goes with them to the game
+    /// they are handed to. A held packet or move ([`Self::PacketHeard`], [`Self::PlayerMove`]) is the hub's to
+    /// rule on; a join, a leave and a kick belong to the game that tells them. What only tells the mods of a move
+    /// ([`Self::PlayerMovePacket`]) is dropped, as at every level change.
+    pub fn follows(&self, g: &Guest) -> bool {
+        match self {
+            Self::Packet(conn, _)
+            | Self::TickEnd(conn)
+            | Self::ClientInformation(conn, ..)
+            | Self::Jump { conn, .. }
+            | Self::PlayerLoaded(conn)
+            | Self::RecipeBookSettings { conn, .. }
+            | Self::Sneak { conn, .. }
+            | Self::Input { conn, .. }
+            | Self::Pong { conn, .. }
+            | Self::Flight { conn, .. } => *conn == g.conn,
+            Self::ChatSubmitted { message, .. } => message.sender == g.uuid,
+            // Behind the message it was queued for (`Hub::announce_chat_session`).
+            Self::ChatSessionStarted(update) => {
+                update.entries.iter().any(|entry| entry.uuid == g.uuid)
+            }
+            _ => false,
+        }
+    }
+}
+
 /// The criteria `CriteriaTriggers.TICK` granted one player.
 pub struct TickGrants {
     pub player: u128,
@@ -1244,7 +1271,14 @@ impl Hub {
     }
 
     /// The guests on `conns` taken out, to hand to another region's hub: a region splitting one off.
+    ///
+    /// A packet the mods were still to rule on goes with its player, ahead of the ones behind it.
     pub fn hand_guests(&mut self, conns: &[u32]) -> Vec<Guest> {
+        for conn in conns {
+            if let Some(held) = self.heard.take_if(|held| held.conn == *conn) {
+                self.requeue_heard(held);
+            }
+        }
         let mut out = Vec::new();
         let mut kept = Vec::with_capacity(self.guests.len());
         for g in self.guests.take_rows() {
@@ -6028,6 +6062,16 @@ impl Hub {
         });
     }
 
+    /// The client started a use the server ignores: it is told again that it uses nothing
+    /// (`LocalPlayer.onSyncedDataUpdated` stops it), or it would go on, slowed, until the key is let go.
+    fn refuse_use(&self, i: usize) {
+        let g = &self.guests[i];
+        g.send(&C::SetEntityData(play::SetEntityData {
+            id: g.entity_id,
+            values: vec![(8, serializer::BYTE, Value::Byte(g.living_flags & !1))],
+        }));
+    }
+
     fn process_inbox(
         &mut self,
         i: usize,
@@ -6049,7 +6093,9 @@ impl Hub {
                     g.restart_grace = None;
                 }
                 // The game has handled last tick's events: what it left (a use it dropped) is not this tick's.
-                g.use_on_waits.clear();
+                if g.unhandled.is_empty() {
+                    g.use_on_waits.clear();
+                }
             });
         }
         // An action the game runs after this pass has a move queued behind it: the
@@ -6059,6 +6105,11 @@ impl Hub {
         // strength again, #7817) and another drop (holding key.drop sends several a
         // tick; each reads the same position and slot as the one before it, #24560).
         loop {
+            // What came with the player from another game is done first (`Guest::unhandled`): what is read
+            // meanwhile would pile up behind it with its credit given back.
+            if !self.guests[i].unhandled.is_empty() {
+                break;
+            }
             if self.discard_closed_input(i) || self.holds_for_move(i) {
                 if self.pause_for_move(i, &mut credits, events) {
                     return true;
@@ -6147,9 +6198,20 @@ impl Hub {
                 // gameplay actions, but preserve sprint-state reports (1 = START_SPRINTING,
                 // 2 = STOP_SPRINTING) and acknowledge discarded predicted block/item
                 // interactions so client predictions do not stay unresolved.
-                S::PlayerAction(p) if self.guests[i].landing => {
-                    if matches!(p.action, 0..=3) {
-                        self.ack(conn, p.sequence);
+                // What the client did with its own hands stands on its side and is never sent again, and
+                // vanilla has no such wait: a RELEASE_USE_ITEM (6) or CANCEL_USE_ITEM (7) dropped here leaves
+                // the server using an item the client let go. Held by a teleport the player is already where
+                // they act from, so their drops (4, 5) and hand swaps (8) are handled too; on any other trip
+                // they get their slots back.
+                S::PlayerAction(p)
+                    if self.guests[i].landing
+                        && !matches!(p.action, 6 | 7)
+                        && !(self.guests[i].tp_held && matches!(p.action, 4 | 5 | 8)) =>
+                {
+                    match p.action {
+                        0..=3 => self.ack(conn, p.sequence),
+                        4 | 5 => self.send_inventory(i),
+                        _ => {}
                     }
                 }
                 S::UseItemOn(p) if self.guests[i].landing => {
@@ -6157,6 +6219,7 @@ impl Hub {
                 }
                 S::UseItem(p) if self.guests[i].landing => {
                     self.ack(conn, p.sequence);
+                    self.refuse_use(i);
                 }
                 S::Attack(_) | S::Interact(_) | S::SpectatorAction(_) if self.guests[i].landing => {
                 }
@@ -8132,6 +8195,9 @@ impl Hub {
             // starts with wasSprinting false. (A level change keeps it: the new player sprints on, or
             // says STOP.)
             g.client_sprinting = false;
+            // It holds no key either (`LocalPlayer.lastSentInput`, `ServerPlayer.lastClientInput`), and reports
+            // its keys only when they differ from none.
+            g.input = 0;
             if !credits {
                 g.effects = Default::default();
                 g.sent_effects.clear();

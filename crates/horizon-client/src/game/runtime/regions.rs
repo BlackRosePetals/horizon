@@ -1540,7 +1540,7 @@ impl Game<'_> {
     }
 
     /// Moves `guest_combat` trackers for `conns` into a newly split region game `dest`.
-    fn lend_guest_combat(&mut self, dest: &mut Game<'_>, conns: &[u32]) {
+    pub(super) fn lend_guest_combat(&mut self, dest: &mut Game<'_>, conns: &[u32]) {
         for &conn in conns {
             if let Some(combat) = self.guest_combat.remove(&conn) {
                 dest.guest_combat.insert(conn, combat);

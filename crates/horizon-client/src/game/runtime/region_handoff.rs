@@ -203,6 +203,7 @@ impl Game<'_> {
         w.lan = Some(shell);
         w.bind_lan_residents();
         self.lend_server_trips(w, &[conn]);
+        self.lend_guest_combat(w, &[conn]);
         host.hub.away.insert(conn);
         slot.conns.push(conn);
         // Their view reaches chunks the region does not hold yet: its own streamer loads them.
@@ -312,6 +313,7 @@ impl Game<'_> {
         w.lan = Some(shell);
         w.bind_lan_residents();
         self.lend_server_trips(&mut w, &conns);
+        self.lend_guest_combat(&mut w, &conns);
         for (_, parcel) in
             self.take_arrivals_by(|d, c| (d == dim && layout.of_chunk(c).is_some()).then_some(()))
         {

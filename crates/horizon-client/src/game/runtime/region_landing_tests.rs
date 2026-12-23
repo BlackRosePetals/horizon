@@ -470,6 +470,54 @@ fn a_held_command_runs_with_no_more_than_the_players_level_now() {
     });
 }
 
+/// What a player's client sent behind the packet that takes them to another game (here a respawn in another level)
+/// is done by the game that has them then: the client does not say it again.
+#[test]
+#[ignore = "daily"]
+fn packets_behind_the_one_that_hands_a_player_off_are_handled_where_they_went() {
+    use horizon_client::lan::guest::InboxItem;
+    use horizon_protocol::packets::play::{self, Serverbound as S};
+    crate::game::region_teleport_tests::on_server_stack(|| {
+        region_of_two_far_players(|a, mut b, _shared, _spares| {
+            let dim = a.dim;
+            let sent = [
+                S::ClientCommand(play::ClientCommand { action: 0 }),
+                S::SetCarriedItem(play::SetCarriedItem { slot: 5 }),
+                S::SetCarriedItem(play::SetCarriedItem { slot: 3 }),
+            ];
+            a.lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .update_guest(12, |g| {
+                    g.dead = true;
+                    g.respawn_elsewhere =
+                        Some(("minecraft:the_nether".into(), [40, 70, -8], 0.0, 0.0, true));
+                    g.inbox
+                        .extend(sent.map(|packet| InboxItem::Packet(packet, None)));
+                })
+                .unwrap();
+            region_packet_step(a);
+            assert_eq!(guest_conns(a), [13]);
+            let mut kit = a.regions.tasks.take_handoffs(|_| true).pop().unwrap().kit;
+            assert_eq!(kit.guest.selected, 0, "nothing of it was done here");
+            // Newer input, read only once the older is done.
+            let newer = S::SetCarriedItem(play::SetCarriedItem { slot: 7 });
+            kit.guest.inbox.push_back(InboxItem::Packet(newer, None));
+            b.lan = Some(a.lan.as_ref().unwrap().region_shell());
+            b.give_player_kit(kit, dim);
+            region_packet_step(&mut b);
+            assert_eq!(
+                b.lan.as_ref().unwrap().hub.guest(12).unwrap().selected,
+                3,
+                "both slots, in order"
+            );
+            region_packet_step(&mut b);
+            assert_eq!(b.lan.as_ref().unwrap().hub.guest(12).unwrap().selected, 7);
+        });
+    });
+}
+
 /// A command held for another region's answer runs after its region merges into another, instead of being
 /// dropped with the merged shell.
 #[test]
