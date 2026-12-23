@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
+use horizon_items::items::ItemStack;
 use horizon_system::{command_output, machine_arch};
 
 static REPORTED: AtomicBool = AtomicBool::new(false);
@@ -431,6 +432,52 @@ fn memory() -> String {
     }
 }
 
+/// `GuiGraphicsExtractor.item`'s catch category ("Item being rendered") keeps the stack being
+/// drawn. Its details are formatted only when a report is written: formatting a stack's
+/// components for every item of every frame cost more than drawing it.
+pub struct DrawnItem(Option<(ItemStack, Option<bool>)>);
+
+thread_local! {
+    /// The stack this thread is drawing and its item's own glint.
+    static DRAWN_ITEM: RefCell<Option<(ItemStack, Option<bool>)>> = const { RefCell::new(None) };
+}
+
+impl DrawnItem {
+    /// Names `stack` in reports until the guard drops, unwind included.
+    pub fn enter(stack: &ItemStack, item_glint: Option<bool>) -> Self {
+        Self(DRAWN_ITEM.replace(Some((stack.clone(), item_glint))))
+    }
+}
+
+impl Drop for DrawnItem {
+    fn drop(&mut self) {
+        DRAWN_ITEM.set(self.0.take());
+    }
+}
+
+/// The details of the stack being drawn (`ItemStack.getItem` / `getComponents` / `hasFoil`).
+pub fn drawn_item_details() -> Vec<(String, String)> {
+    DRAWN_ITEM.with(|item| {
+        let item = item.try_borrow();
+        let Some((stack, item_glint)) = item.as_ref().ok().and_then(|item| item.as_ref()) else {
+            return Vec::new();
+        };
+        // Vanilla's `DataComponentMap.toString`: `{}` when default.
+        let components = stack
+            .extra
+            .as_ref()
+            .map_or_else(|| "{}".to_owned(), |extra| format!("{extra:?}"));
+        vec![
+            ("Item Type".to_owned(), stack.item.to_string()),
+            ("Item Components".to_owned(), components),
+            (
+                "Item Foil".to_owned(),
+                stack.has_foil(*item_glint).to_string(),
+            ),
+        ]
+    })
+}
+
 /// The report's details: Horizon's and the machine's, then what the game set as it ran. A dedicated
 /// server renders nothing: it leaves out the render settings it read from options.txt.
 pub fn system_details(side: &str) -> Vec<(String, String)> {
@@ -450,6 +497,7 @@ pub fn system_details(side: &str) -> Vec<(String, String)> {
             .filter(|(k, _)| side != "server" || *k != "Render Settings")
             .map(|(k, v)| (k.to_owned(), v)),
     );
+    out.extend(drawn_item_details());
     out.extend(mod_lines(false));
     out
 }

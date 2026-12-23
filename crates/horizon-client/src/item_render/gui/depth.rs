@@ -87,6 +87,7 @@ pub(super) fn sort(quads: &[ItemQuad]) -> Vec<Face> {
         })
         .collect();
     let mut out = Vec::new();
+    let mut distances = Vec::new();
     // An explicit stack avoids recursion for models with many parallel faces.
     let mut pending = vec![(faces, false)];
     while let Some((faces, emit)) = pending.pop() {
@@ -101,11 +102,8 @@ pub(super) fn sort(quads: &[ItemQuad]) -> Vec<Face> {
         let mut back = Vec::new();
         let mut front = Vec::new();
         for face in faces {
-            let distances: Vec<_> = face
-                .corners
-                .iter()
-                .map(|c| plane.dot(c.pos.extend(1.0)))
-                .collect();
+            distances.clear();
+            distances.extend(face.corners.iter().map(|c| plane.dot(c.pos.extend(1.0))));
             let behind = distances.iter().any(|d| *d < -EPSILON);
             let ahead = distances.iter().any(|d| *d > EPSILON);
             match (behind, ahead) {

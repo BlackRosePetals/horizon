@@ -653,7 +653,10 @@ impl Game<'_> {
                 (Some(stack), layer)
             });
         for (stack, layer) in stacks.chain(preview) {
-            let Some(stack) = stack.filter(|s| s.extra.is_some()) else {
+            // Only a trimmed stack needs a sprite: asking any other for its asset decoded
+            // its components every frame.
+            let Some(stack) = stack.filter(|s| s.extra.as_ref().is_some_and(|e| e.trim.is_some()))
+            else {
                 continue;
             };
             let Some(asset) =

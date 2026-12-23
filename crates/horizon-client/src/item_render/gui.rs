@@ -11,7 +11,7 @@ use crate::cit_glint::StackGlint;
 use crate::hud::cit_glint::{GlintTextures, layer_uv, vertex_color};
 use crate::hud::{HudBatch, Rect};
 use glam::{EulerRot, Mat4, Vec2, Vec3};
-use std::{collections::HashMap, f32::consts::PI, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, f32::consts::PI, sync::Arc};
 
 mod depth;
 
@@ -428,7 +428,9 @@ fn draw_now(
 ) {
     let pose = Mat4::from_translation(Vec3::new(x + 8.0, y + 8.0, 0.0))
         * Mat4::from_scale(Vec3::new(16.0, -16.0, 16.0));
-    let mut quads: Vec<ItemQuad> = Vec::new();
+    // Kept between items: growing a new list for each one reallocated it several times.
+    let mut quads = QUADS.take();
+    quads.clear();
     state.submit(renderer, sprites, host, pose, &mut quads);
     let block_light = state.uses_block_light();
     let lights = if block_light {
@@ -480,6 +482,12 @@ fn draw_now(
         cit,
         renderer.core_gui_enabled().then_some(block_light),
     );
+    QUADS.set(quads);
+}
+
+thread_local! {
+    /// [`draw_now`]'s quad list, for its capacity.
+    static QUADS: std::cell::Cell<Vec<ItemQuad>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
 /// Lights, culls, sorts far to near and clips `quads` (GUI positions) to
@@ -506,24 +514,29 @@ fn draw_quads_with(
 ) {
     // The faces the CIT layers go over once the item is drawn.
     let mut fans = Vec::new();
+    let mut points = Vec::new();
+    let [left, top, right, bottom] = rect;
+    let inside = |v: &Point| v.p.x >= left && v.p.x <= right && v.p.y >= top && v.p.y <= bottom;
     for face in depth::sort(quads) {
         let q = &quads[face.quad];
         let apply_cit = cit.is_some() && !q.nested;
-        let points: Vec<_> = face
-            .corners
-            .iter()
-            .map(|v| Point {
-                p: v.pos.truncate(),
-                z: v.pos.z,
-                uv: v.uv,
-                glint_uv: v.glint_uv,
-                cit_uv: v.cit_uv,
-            })
-            .collect();
+        points.clear();
+        points.extend(face.corners.iter().map(|v| Point {
+            p: v.pos.truncate(),
+            z: v.pos.z,
+            uv: v.uv,
+            glint_uv: v.glint_uv,
+            cit_uv: v.cit_uv,
+        }));
         let color = lit_color(q, lights);
         for i in 1..points.len().saturating_sub(1) {
             let tri = [points[0], points[i], points[i + 1]];
-            let fan = clip_triangle(tri, rect);
+            // Nearly every face is inside the slot: nothing to cut, nothing to allocate.
+            let fan = if tri.iter().all(inside) {
+                Cow::Borrowed(&tri[..])
+            } else {
+                Cow::Owned(clip_triangle(tri, rect))
+            };
             if fan.len() < 3 {
                 continue;
             }
@@ -552,7 +565,7 @@ fn draw_quads_with(
                 emit(batch, &fan, |_| color, glint);
             }
             if apply_cit {
-                fans.push(fan);
+                fans.push(fan.into_owned());
             }
         }
     }
