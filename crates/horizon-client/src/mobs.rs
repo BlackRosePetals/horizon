@@ -5716,7 +5716,8 @@ impl Mob {
                     if def.instant {
                         match def.id {
                             "instant_damage" | "instant_health" => {
-                                let amp = spec.amplifier.clamp(0, 30);
+                                // Java masks the shift to five bits.
+                                let amp = spec.amplifier as u32;
                                 if (def.id == "instant_damage") != self.kind.flags.undead {
                                     // `DamageSources.magic()` has no entities, even
                                     // inside the hit that triggered death protection.
@@ -5724,11 +5725,11 @@ impl Mob {
                                         &mut level
                                             .reborrow()
                                             .attacked_by(&crate::health::NO_ATTACK),
-                                        (6i32 << amp) as f32,
+                                        6i32.wrapping_shl(amp) as f32,
                                         Damage::of(DamageKind::Magic),
                                     );
                                 } else {
-                                    let amount = (4i32 << amp) as f32;
+                                    let amount = 4i32.wrapping_shl(amp).max(0) as f32;
                                     // No owning loop is lent to a DamageLevel yet. Keep this
                                     // component's instant healing vanilla-only, not deferred.
                                     if self.health > 0.0 {

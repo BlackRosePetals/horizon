@@ -426,7 +426,78 @@ pub const POTIONS: &[PotionDef] = &[
 ];
 pub fn potion(id: &str) -> Option<&'static PotionDef> {
     let id = id.trim_start_matches("minecraft:");
-    POTIONS.iter().find(|p| p.id == id)
+    match POTIONS.iter().find(|p| p.id == id) {
+        Some(p) => Some(p),
+        None => mod_potion(id),
+    }
+}
+/// Out of line, as [`mod_effect`] is.
+#[cold]
+#[inline(never)]
+fn mod_potion(id: &str) -> Option<&'static PotionDef> {
+    mod_potions().iter().find(|p| p.id == id)
+}
+impl PotionDef {
+    /// The registry id with its namespace: vanilla's ids are stored without.
+    pub fn namespaced_id(&self) -> String {
+        if self.id.contains(':') {
+            self.id.to_owned()
+        } else {
+            format!("minecraft:{}", self.id)
+        }
+    }
+}
+/// Owned registration entry for a content mod's potion.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModPotionRegistration {
+    /// `<ns>:<path>`.
+    pub id: String,
+    /// The suffix of its `item.minecraft.<item>.effect.<name>` keys.
+    pub name: String,
+    /// (effect id, duration ticks, amplifier).
+    pub effects: Vec<(String, i32, i32)>,
+}
+/// The potions content mods declare, registered after vanilla's.
+static MOD_POTIONS: OnceLock<Vec<PotionDef>> = OnceLock::new();
+/// Registers the content mods' potions in registry order. As
+/// [`register_mod_effects`], once per process: false when it already was.
+pub fn register_mod_potions(potions: impl IntoIterator<Item = ModPotionRegistration>) -> bool {
+    if MOD_POTIONS.get().is_some() {
+        return false;
+    }
+    let leak = |s: String| &*Box::leak(s.into_boxed_str());
+    let defs: Vec<PotionDef> = potions
+        .into_iter()
+        .map(|reg| {
+            debug_assert!(reg.id.contains(':'), "{} has no namespace", reg.id);
+            let effects: Vec<(&'static str, i32, i32)> = reg
+                .effects
+                .into_iter()
+                .map(|(id, duration, amplifier)| {
+                    // Vanilla's effect ids are stored without their namespace.
+                    let id = match id.strip_prefix("minecraft:") {
+                        Some(path) => path.to_owned(),
+                        None => id,
+                    };
+                    (leak(id), duration, amplifier)
+                })
+                .collect();
+            PotionDef {
+                id: leak(reg.id),
+                name: leak(reg.name),
+                effects: Box::leak(effects.into_boxed_slice()),
+            }
+        })
+        .collect();
+    MOD_POTIONS.set(defs).is_ok()
+}
+/// The content mods' potions, in registry order.
+pub fn mod_potions() -> &'static [PotionDef] {
+    MOD_POTIONS.get().map_or(&[], Vec::as_slice)
+}
+/// Every registered potion: vanilla's, then the content mods'.
+pub fn all_potions() -> impl Iterator<Item = &'static PotionDef> {
+    POTIONS.iter().chain(mod_potions())
 }
 /// `PotionContents.BASE_POTION_COLOR` (ARGB -13083194) as RGB.
 pub const BASE_POTION_COLOR: u32 = 0x385DC6;

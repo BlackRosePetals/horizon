@@ -344,6 +344,37 @@ fn enchanted_book_stack(id: &Arc<str>, level: u32) -> ItemStack {
     stack
 }
 
+/// The items `CreativeModeTabs` lists once per potion, by their tab.
+const POTION_ITEMS: [(&str, &str); 4] = [
+    ("minecraft:food_and_drinks", "minecraft:potion"),
+    ("minecraft:food_and_drinks", "minecraft:splash_potion"),
+    ("minecraft:food_and_drinks", "minecraft:lingering_potion"),
+    ("minecraft:combat", "minecraft:tipped_arrow"),
+];
+
+/// The mods' potions of `item`, after its last stack as they follow vanilla's
+/// in the registry. A list without the item gets none.
+fn add_mod_potions(items: &mut Vec<ItemStack>, item: &str, potions: &[String]) -> Option<usize> {
+    let after = items.iter().rposition(|s| &*s.item == item)? + 1;
+    items.splice(
+        after..after,
+        potions
+            .iter()
+            .map(|id| ItemStack::new(item, 1).with_potion(id)),
+    );
+    Some(after)
+}
+
+/// The mods' potions in the category tab that lists the item's vanilla ones.
+fn add_mod_potions_to_tab(tab: &str, items: &mut Vec<ItemStack>, potions: &[String]) {
+    if potions.is_empty() {
+        return;
+    }
+    for (_, item) in POTION_ITEMS.iter().filter(|(id, _)| *id == tab) {
+        add_mod_potions(items, item, potions);
+    }
+}
+
 fn splice_tab_group(
     items: &mut Vec<ItemStack>,
     matches_group: impl Fn(&ItemStack) -> bool,
@@ -982,6 +1013,10 @@ impl Creative {
                 .take(MAX_SEARCH_BOOK_STACKS)
                 .collect::<Vec<_>>()
         });
+        let mod_potions: Vec<String> = horizon_client_core::potions::mod_potions()
+            .iter()
+            .map(|p| p.namespaced_id())
+            .collect();
         let mut tabs: Vec<_> = self
             .exported
             .iter()
@@ -1057,6 +1092,7 @@ impl Creative {
                         books,
                     );
                 }
+                add_mod_potions_to_tab(&e.tab.id, &mut items, &mod_potions);
                 let stacks = added
                     .iter()
                     .filter(|(tab, _)| *tab == e.tab.id)
@@ -1192,6 +1228,18 @@ impl Creative {
                         ..Default::default()
                     });
                 });
+            }
+        }
+        if !mod_potions.is_empty() {
+            for (_, item) in POTION_ITEMS {
+                if let Some(at) = add_mod_potions(&mut search_items, item, &mod_potions) {
+                    // No exported lines: the name search builds them from the stack.
+                    let entry = SearchEntry {
+                        lines: Vec::new(),
+                        ..search_index[at - 1].clone()
+                    };
+                    search_index.splice(at..at, std::iter::repeat_n(entry, mod_potions.len()));
+                }
             }
         }
         let stacks = added.iter().flat_map(|(_, stacks)| stacks).filter(usable);
@@ -2249,6 +2297,45 @@ mod tests {
 
     fn stack(item: &str, count: u32) -> ItemStack {
         ItemStack::new_arc(format!("minecraft:{item}").into(), count)
+    }
+
+    #[test]
+    fn mod_potions_follow_the_last_vanilla_stack_of_each_item() {
+        let stack = |item: &str, potion: &str| ItemStack::new(item, 1).with_potion(potion);
+        let mut items = vec![
+            stack("minecraft:potion", "minecraft:water"),
+            stack("minecraft:potion", "minecraft:luck"),
+            ItemStack::new("minecraft:apple", 1),
+        ];
+        let mods = ["gems:haste".to_owned()];
+        assert_eq!(
+            add_mod_potions(&mut items, "minecraft:potion", &mods),
+            Some(2)
+        );
+        assert_eq!(items[2].potion(), Some("gems:haste"));
+        assert_eq!(items.len(), 4);
+        assert_eq!(
+            add_mod_potions(&mut items, "minecraft:tipped_arrow", &mods),
+            None
+        );
+        assert_eq!(items.len(), 4);
+        // Each category tab gets its own items only.
+        let vanilla = [
+            stack("minecraft:potion", "minecraft:luck"),
+            stack("minecraft:tipped_arrow", "minecraft:luck"),
+        ];
+        let added = |tab: &str| {
+            let mut items = vanilla.to_vec();
+            add_mod_potions_to_tab(tab, &mut items, &mods);
+            items
+                .iter()
+                .filter(|s| s.potion() == Some("gems:haste"))
+                .map(|s| s.item.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(added("minecraft:food_and_drinks"), ["minecraft:potion"]);
+        assert_eq!(added("minecraft:combat"), ["minecraft:tipped_arrow"]);
+        assert!(added("minecraft:ingredients").is_empty());
     }
 
     #[test]

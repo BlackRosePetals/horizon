@@ -1314,15 +1314,17 @@ impl Game<'_> {
                     match effect {
                         "instant_damage" | "instant_health" => {
                             // `LivingEntity.addEffect` refuses nothing here; the
-                            // tick hurts with magic (6 << amp) or heals (4 << amp).
+                            // tick hurts with magic (6 << amp) or heals (4 << amp),
+                            // the shift masked to five bits as Java's.
                             if (effect == "instant_damage") != inverted {
                                 m.damage(
                                     crate::game::entity::damage_level_of!(self, scoped),
-                                    (6 << amp.min(30)) as f32,
+                                    6i32.wrapping_shl(amp as u32) as f32,
                                     Damage::of(DamageKind::Magic),
                                 );
                             } else {
-                                m.heal(&self.loop_context, (4 << amp.min(30)) as f32);
+                                let heal = 4i32.wrapping_shl(amp as u32).max(0);
+                                m.heal(&self.loop_context, heal as f32);
                             }
                         }
                         _ => {
@@ -3206,7 +3208,9 @@ impl Game<'_> {
                     }
                 } else if harm {
                     // HealOrHarmMobEffect.applyInstantaneousEffect: indirectMagic(potion, owner).
-                    let harm = (intensity * f64::from(6 << amp) + 0.5) as i32 as f32;
+                    // Java masks the shift to five bits: amplifier 32 acts as 0.
+                    let harm = 6i32.wrapping_shl(amp as u32);
+                    let harm = (intensity * f64::from(harm) + 0.5) as i32 as f32;
                     let source = Damage::indirect_magic(owner.who(), [at.x, at.y, at.z]);
                     let id = m.id;
                     let hurt = m.damage_by(
@@ -3241,9 +3245,10 @@ impl Game<'_> {
                         self.settle_dealt_stats(false);
                     }
                 } else {
+                    let heal = 4i32.wrapping_shl(amp as u32);
                     m.heal(
                         &self.loop_context,
-                        (intensity * f64::from(4 << amp) + 0.5) as i32 as f32,
+                        (intensity * f64::from(heal) + 0.5) as i32 as f32,
                     );
                 }
             }

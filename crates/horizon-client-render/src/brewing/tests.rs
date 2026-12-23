@@ -249,6 +249,45 @@ fn bare_ingredient_ids_name_minecrafts() {
     assert!(!tag.test(&ItemStack::new("minecraft:stone", 1)));
 }
 
+#[test]
+fn a_mods_potion_is_named_coloured_and_brewed() {
+    assert!(register_mod_potions([ModPotionRegistration {
+        id: "gems:haste".into(),
+        name: "haste".into(),
+        effects: vec![("minecraft:haste".into(), 3600, 0)],
+    }]));
+    let haste = potion("gems:haste").unwrap();
+    assert_eq!(haste.effects, [("haste", 3600, 0)]);
+    assert_eq!(haste.namespaced_id(), "gems:haste");
+    assert_eq!(all_potions().last().map(|p| p.id), Some("gems:haste"));
+    // Haste's colour.
+    assert_eq!(potion_color(Some("gems:haste")), 14270531);
+    assert_eq!(
+        potion_name_key("minecraft:tipped_arrow", Some("gems:haste")),
+        "item.minecraft.tipped_arrow.effect.haste"
+    );
+    let root = content_brewing_root("mod-potion", "");
+    std::fs::write(
+        root.join("data/example/recipe/haste.json"),
+        br#"{"type":"minecraft:brewing",
+            "input":{"item":"minecraft:potion","potion_contents":{"potions":"minecraft:awkward"}},
+            "reagent":{"item":"minecraft:emerald"},
+            "output":{"id":"minecraft:potion",
+                "components":{"minecraft:potion_contents":{"potion":"gems:haste"}}}}"#,
+    )
+    .unwrap();
+    let items = Items::for_tests(Default::default());
+    let recipes = Brewing::load(&root, &items, &PackOverlay::NONE);
+    let brewed = recipes
+        .find(
+            &ItemStack::new("minecraft:potion", 1).with_potion("minecraft:awkward"),
+            &ItemStack::new("minecraft:emerald", 1),
+        )
+        .unwrap();
+    assert_eq!(brewed.output.potion(), Some("gems:haste"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// `ItemStackTemplate.CODEC` reads `output.id` via `Item.CODEC`: a bare id
 /// names `minecraft`'s.
 #[test]

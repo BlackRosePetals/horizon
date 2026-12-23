@@ -2668,7 +2668,7 @@ fn configure(
         );
         return Ok(None);
     }
-    // Custom component and statistic IDs need Horizon's registry check.
+    // Custom component, statistic and potion IDs need Horizon's registry check.
     // Operators may require Horizon clients without either extension.
     if brand != "horizon"
         && (shared.config.horizon_clients_only || crate::content_identity::requires_horizon())

@@ -61,9 +61,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
                 .resolve(source)
                 .into_iter()
                 .flat_map(|stack| {
-                    horizon_client::brewing::POTIONS
-                        .iter()
-                        .map(move |p| stack.clone().with_potion(&format!("minecraft:{}", p.id)))
+                    horizon_client::brewing::all_potions()
+                        .map(move |p| stack.clone().with_potion(&p.namespaced_id()))
                 })
                 .collect(),
             Slot::OnlyWithComponent { source, component } => self

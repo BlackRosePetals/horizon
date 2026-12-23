@@ -63,3 +63,37 @@ fn a_mob_splash_applies_instantaneous_effects_once_not_timed() {
         "an instantaneous effect must not land on a mob as a timed effect"
     );
 }
+
+/// `HealOrHarmMobEffect.applyInstantaneousEffect` shifts by the amplifier as Java
+/// does, by its low five bits: a data pack's or a mod's amplifier 32 hurts and
+/// heals as amplifier 0.
+#[test]
+#[ignore = "daily"]
+fn a_splash_masks_the_shift_of_a_large_amplifier() {
+    let mut resources = None;
+    let mut game = server_game(&mut resources);
+    game.options.player_name = Some("MaskedSplash".into());
+    game.build_registries();
+    let at = Vec3::new(0.5, 64.0, 0.5);
+    let ty = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+    game.mobs.push(Mob::new(7, ty, at, 0.0));
+    assert_eq!(game.mobs[0].health, 10.0);
+    // 6 off a cow's 10, then 4 back.
+    for (effect, health) in [("instant_damage", 4.0), ("instant_health", 8.0)] {
+        let stack = with_custom_effects(
+            ItemStack::new("minecraft:splash_potion", 1),
+            &[(effect, 1, 32)],
+        );
+        game.splash(
+            &stack,
+            at,
+            None,
+            None,
+            0,
+            &PotionOwner::default(),
+            true,
+            Vec3::ZERO,
+        );
+        assert_eq!(game.mobs[0].health, health, "{effect}");
+    }
+}

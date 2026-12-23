@@ -1163,6 +1163,34 @@ pub struct MobEffect {
     pub attribute_modifiers: Vec<EffectAttributeModifier>,
 }
 
+/// One effect of a [`Potion`] (`MobEffectInstance`).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PotionEffect {
+    /// A mob effect id, vanilla's or a mod's.
+    pub id: String,
+    /// Ticks, -1 for ever.
+    pub duration: i32,
+    #[serde(default)]
+    pub amplifier: u8,
+}
+
+/// A potion the mod adds: what `new Potion(name, effects...)` takes.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Potion {
+    /// `<mod id>:<path>`.
+    #[serde(skip)]
+    pub id: String,
+    /// The suffix of its `item.minecraft.potion.effect.<name>` keys, and the
+    /// splash, lingering and tipped arrow ones. The file's path when absent.
+    #[serde(default)]
+    pub name: String,
+    /// None makes a base potion, as vanilla's `awkward` is.
+    #[serde(default)]
+    pub effects: Vec<PotionEffect>,
+}
+
 /// Vanilla's `DyeColor` names, by id.
 pub const DYE_COLORS: [&str; 16] = [
     "white",
@@ -1531,6 +1559,8 @@ pub struct Content {
     pub block_files: BTreeMap<String, String>,
     pub items: Vec<Item>,
     pub effects: Vec<MobEffect>,
+    /// Its potions, by id.
+    pub potions: Vec<Potion>,
     /// Its creative inventory tabs, by id.
     pub creative_tabs: Vec<CreativeTab>,
     /// How its fluids look, by id.
@@ -1670,6 +1700,7 @@ impl Content {
             block_files: BTreeMap::new(),
             items: Vec::new(),
             effects: Vec::new(),
+            potions: Vec::new(),
             creative_tabs: Vec::new(),
             fluids: Vec::new(),
             entity_types: Vec::new(),
@@ -1693,6 +1724,7 @@ impl Content {
             block_files: BTreeMap::new(),
             items: Vec::new(),
             effects: Vec::new(),
+            potions: Vec::new(),
             creative_tabs: Vec::new(),
             fluids: Vec::new(),
             entity_types: Vec::new(),
@@ -1851,6 +1883,7 @@ impl Content {
         let mut blocks = Vec::new();
         let mut items = Vec::new();
         let mut effects = Vec::new();
+        let mut potions = Vec::new();
         let mut tabs = Vec::new();
         let mut fluids = Vec::new();
         let mut types = Vec::new();
@@ -1891,6 +1924,8 @@ impl Content {
                 items.push((item, name.clone()));
             } else if let Some(effect) = parse("mob_effect") {
                 effects.push((effect, name.clone()));
+            } else if let Some(potion) = parse("potion") {
+                potions.push((potion, name.clone()));
             } else if let Some(tab) = parse("creative_tab") {
                 tabs.push((tab, name.clone()));
             } else if let Some(fluid) = parse("fluid") {
@@ -1905,7 +1940,7 @@ impl Content {
                 vanilla_shapes.push(name.clone());
             } else {
                 return Err(format!(
-                    "{name}: data/{id}/horizon/ holds block/, item/, mob_effect/, creative_tab/, fluid/, entity_type/, menu/, machine/ and vanilla_block_shapes/*.json only"
+                    "{name}: data/{id}/horizon/ holds block/, item/, mob_effect/, potion/, creative_tab/, fluid/, entity_type/, menu/, machine/ and vanilla_block_shapes/*.json only"
                 ));
             }
         }
@@ -2041,6 +2076,31 @@ impl Content {
                 }
             }
             self.effects.push(MobEffect { id: effect, ..file });
+        }
+        for (potion, name) in potions {
+            let mut file: Potion =
+                serde_json::from_slice(&reader.read(&name)?).map_err(|e| format!("{name}: {e}"))?;
+            for e in &file.effects {
+                if !namespaced_id(&e.id) {
+                    return Err(format!(
+                        "{name}: effects id {:?} must be a namespaced id",
+                        e.id
+                    ));
+                }
+                if e.duration < -1 {
+                    return Err(format!(
+                        "{name}: effects duration is in ticks, -1 for ever, not {}",
+                        e.duration
+                    ));
+                }
+            }
+            if file.name.is_empty() {
+                file.name = potion
+                    .split_once(':')
+                    .map_or(potion.as_str(), |(_, path)| path)
+                    .to_owned();
+            }
+            self.potions.push(Potion { id: potion, ..file });
         }
         // After every item, so a remainder may be declared in a later file.
         for (name, rest) in remainders {
@@ -3484,6 +3544,53 @@ capabilities = ["registries"]
             ]
         );
         assert_eq!(components["minecraft:max_damage"], 900);
+    }
+
+    #[test]
+    fn potions_take_a_name_and_effects() {
+        let files: &[(&str, &[u8])] = &[
+            (
+                "data/ruby/horizon/potion/haste.json",
+                br#"{"effects": [{"id": "minecraft:haste", "duration": 3600}]}"#,
+            ),
+            (
+                "data/ruby/horizon/potion/long_haste.json",
+                br#"{"name": "haste", "effects": [{"id": "minecraft:haste", "duration": -1, "amplifier": 1}]}"#,
+            ),
+        ];
+        let content = hmod("potions", MANIFEST_TEXT, files).unwrap();
+        let potions: Vec<_> = content
+            .potions
+            .iter()
+            .map(|p| {
+                let e = &p.effects[0];
+                (p.id.as_str(), p.name.as_str(), e.duration, e.amplifier)
+            })
+            .collect();
+        assert_eq!(
+            potions,
+            [
+                ("ruby:haste", "haste", 3600, 0),
+                ("ruby:long_haste", "haste", -1, 1),
+            ]
+        );
+        for (case, file, why) in [
+            (
+                "potion-effect-id",
+                r#"{"effects": [{"id": "haste", "duration": 1}]}"#,
+                "must be a namespaced id",
+            ),
+            (
+                "potion-duration",
+                r#"{"effects": [{"id": "minecraft:haste", "duration": -2}]}"#,
+                "-1 for ever",
+            ),
+            ("potion-key", r#"{"colour": 1}"#, "unknown field"),
+        ] {
+            let files: &[(&str, &[u8])] = &[("data/ruby/horizon/potion/a.json", file.as_bytes())];
+            let e = hmod(case, MANIFEST_TEXT, files).unwrap_err();
+            assert!(e.contains(why), "{case}: {e}");
+        }
     }
 
     #[test]

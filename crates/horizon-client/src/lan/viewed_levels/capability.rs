@@ -239,6 +239,48 @@ mod tests {
         );
     }
 
+    /// A client-side mod is not in the mod list a joining client is compared with, but its
+    /// potion still moves the potion ids a stack is sent with.
+    #[test]
+    #[ignore = "daily"]
+    fn a_vanilla_client_is_refused_once_a_mod_potion_is_registered() {
+        // Potions register once per process: keep this one from the other joins.
+        const CHILD: &str = "HORIZON_MOD_POTION_JOIN_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let name = std::any::type_name_of_val(
+                &a_vanilla_client_is_refused_once_a_mod_potion_is_registered,
+            );
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--include-ignored",
+                    "--exact",
+                    name.split_once("::").unwrap().1,
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && text.contains("1 passed"),
+                "{text}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        use horizon_client_core::potions::{ModPotionRegistration, register_mod_potions};
+        assert_eq!(join("vanilla", &[], &[]).kept, kept(0, 0));
+        assert!(register_mod_potions([ModPotionRegistration {
+            id: "gems:haste".into(),
+            name: "haste".into(),
+            effects: vec![("minecraft:haste".into(), 3600, 0)],
+        }]));
+        assert_eq!(
+            join("vanilla", &[], &[]).kept,
+            Err(crate::content_identity::MISMATCH.into())
+        );
+    }
+
     #[test]
     fn an_older_horizon_client_that_does_not_answer_views_none() {
         assert_eq!(

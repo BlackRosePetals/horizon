@@ -1226,6 +1226,7 @@ pub(super) fn content_root(
             .map(|m| (m.id.as_str(), &m.content.namespaces[..])),
     );
     register_mob_effects(overlay.root.prepared(), &overlay.mods)?;
+    register_potions(&overlay.mods)?;
     resolve_particle_providers(overlay.root.source())?;
     mod_api::__private::resolve_effects(
         horizon_client_core::potions::all_effects()
@@ -1590,6 +1591,47 @@ fn register_mob_effects(
             .ne(ids.iter().map(String::as_str))
     {
         log::warn!("Horizon: the mods' mob effects changed; restart the game to use them");
+    }
+    Ok(())
+}
+
+/// The mods' potions, set once from the startup root as their mob effects are,
+/// after them: a potion gives vanilla's effects or a mod's.
+fn register_potions(
+    mods: &[horizon_client::mod_content::ContentMod],
+) -> horizon_client::Result<()> {
+    use horizon_client::brewing::{self, ModPotionRegistration};
+    let potions = horizon_client::mod_content::potions(mods);
+    if potions.is_empty() {
+        return Ok(());
+    }
+    for potion in &potions {
+        if let Some(e) = potion
+            .effects
+            .iter()
+            .find(|e| brewing::effect(&e.id).is_none())
+        {
+            return Err(format!("{}: unknown mob effect {:?}", potion.id, e.id).into());
+        }
+    }
+    let set = brewing::register_mod_potions(potions.iter().map(|p| {
+        ModPotionRegistration {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            effects: p
+                .effects
+                .iter()
+                .map(|e| (e.id.clone(), e.duration, i32::from(e.amplifier)))
+                .collect(),
+        }
+    }));
+    if !set
+        && brewing::mod_potions()
+            .iter()
+            .map(|p| p.id)
+            .ne(potions.iter().map(|p| p.id.as_str()))
+    {
+        log::warn!("Horizon: the mods' potions changed; restart the game to use them");
     }
     Ok(())
 }
@@ -3635,6 +3677,34 @@ mod tests {
         let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["veinminer", "zoom"]);
         assert!(not_built(&f.0.join("missing"), &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_potion_with_an_unknown_effect_is_refused() {
+        use horizon_client::mod_content::ContentMod;
+        let f = Fixture::new("unknown-potion-effect");
+        std::fs::write(
+            f.0.join("horizon-mod.toml"),
+            "id = 'plain'\nname = 'plain'\nversion = '1.0'\napi = '0.2'\ncapabilities = ['registries']\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(f.0.join("data/plain/horizon/potion")).unwrap();
+        std::fs::write(
+            f.0.join("data/plain/horizon/potion/odd.json"),
+            r#"{"effects":[{"id":"minecraft:hasty","duration":1}]}"#,
+        )
+        .unwrap();
+        let package = horizon_mod_package::Package::read(&f.0).unwrap();
+        let plain = ContentMod {
+            id: "plain".into(),
+            content: horizon_mod_package::content::Content::read(&f.0, &package.manifest).unwrap(),
+            jars: Vec::new(),
+        };
+        let e = register_potions(&[plain]).unwrap_err().to_string();
+        assert!(
+            e.contains("plain:odd") && e.contains("minecraft:hasty"),
+            "{e}"
+        );
     }
 
     /// A root with mods that declare no mob effects leaves the registry open for the first one

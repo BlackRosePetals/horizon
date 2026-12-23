@@ -1,0 +1,2 @@
+horizon-client-lib mod_content::tests::content_root_with_only_a_potion_checks_its_identity lib daily resources
+horizon-client-lib lan::viewed_levels::capability::tests::a_vanilla_client_is_refused_once_a_mod_potion_is_registered lib daily child-process

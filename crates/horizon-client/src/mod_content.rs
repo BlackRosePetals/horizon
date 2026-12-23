@@ -22,7 +22,7 @@ use horizon_core::{
 };
 use horizon_mod_package::content::{
     Block, BlockEntityType, BlockShapes, Content, CreativeTab, EntityType, FluidLook, MenuType,
-    MobEffect, Rarity, StateProperty, StateValues, VanillaBlockShapes, VanillaShape,
+    MobEffect, Potion, Rarity, StateProperty, StateValues, VanillaBlockShapes, VanillaShape,
     sort_creative_tabs,
 };
 use horizon_mod_package::manifest::{
@@ -103,6 +103,13 @@ pub fn mob_effects_with_owners(mods: &[ContentMod]) -> Vec<(&str, &MobEffect)> {
         .collect();
     effects.sort_by(|(_, a), (_, b)| a.id.cmp(&b.id));
     effects
+}
+
+/// The mods' potions in registry order, by id as effects are.
+pub fn potions(mods: &[ContentMod]) -> Vec<&Potion> {
+    let mut potions: Vec<&Potion> = mods.iter().flat_map(|m| &m.content.potions).collect();
+    potions.sort_by(|a, b| a.id.cmp(&b.id));
+    potions
 }
 
 /// The mods' fluids in registry order, by id as effects are. Each takes two
@@ -1088,6 +1095,7 @@ struct Plan<'a> {
     /// Every vanilla item id, including items omitted from the search tab.
     vanilla_items: BTreeSet<String>,
     effects: Vec<&'a MobEffect>,
+    potions: Vec<&'a Potion>,
     fluids: Vec<&'a FluidLook>,
     entity_types: Vec<&'a EntityType>,
     block_entity_types: Vec<&'a BlockEntityType>,
@@ -1931,6 +1939,7 @@ impl<'a> Plan<'a> {
             items,
             vanilla_items,
             effects,
+            potions: potions(mods),
             fluids: fluids(mods),
             entity_types: entity_types(mods),
             block_entity_types: block_entity_types
@@ -2534,6 +2543,10 @@ impl<'a> Plan<'a> {
                     let new_effects = self.effects.iter().map(|e| e.id.clone());
                     registries.push(("minecraft:mob_effect", new_effects.collect()));
                 }
+                if !self.potions.is_empty() {
+                    let new_potions = self.potions.iter().map(|p| p.id.clone());
+                    registries.push(("minecraft:potion", new_potions.collect()));
+                }
                 // Fluid tags go by these ids: a mod fluid's source, then its flowing form.
                 if !self.fluids.is_empty() {
                     let new_fluids = self
@@ -2596,6 +2609,10 @@ impl<'a> Plan<'a> {
                 }
                 if let Some(J::Arr(ids)) = doc.at("by_registry/minecraft:mob_effect/ids") {
                     ids.extend(new_effects());
+                }
+                // `potion_contents` in commands, and potion tags.
+                if let Some(J::Arr(ids)) = doc.at("by_registry/minecraft:potion/ids") {
+                    ids.extend(self.potions.iter().map(|p| J::Str(p.id.clone())));
                 }
                 // Fluid tag files and fluid arguments.
                 if let Some(J::Arr(ids)) = doc.at("by_registry/minecraft:fluid/ids") {
@@ -4141,6 +4158,7 @@ pub fn live_switch(content: &Content) -> std::result::Result<(), &'static str> {
     if !content.blocks.is_empty()
         || !content.items.is_empty()
         || !content.effects.is_empty()
+        || !content.potions.is_empty()
         || !content.fluids.is_empty()
         || !content.entity_types.is_empty()
         || !content.menu_types.is_empty()

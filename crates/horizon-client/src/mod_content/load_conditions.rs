@@ -627,10 +627,11 @@ pub fn build_with_conditions(
         &serde_json::to_vec(&plan.block_entity_factories)?,
     )?;
     // clients must agree on the block states and the items', mob effects',
-    // entity types', block entity types' and menu types' network ids.
+    // potions', entity types', block entity types' and menu types' network ids.
     if !plan.blocks.is_empty()
         || !plan.items.is_empty()
         || !plan.effects.is_empty()
+        || !plan.potions.is_empty()
         || !plan.fluids.is_empty()
         || !plan.entity_types.is_empty()
         || !plan.block_entity_types.is_empty()
