@@ -80,6 +80,13 @@ confidence interval of the mean, Student's t, null when `n` is 1). The unit is t
 
 | Name | What |
 | --- | --- |
+| `tnt.sprint_mspt`, `tnt.sprint_ms` | integrated server's reported mean tick time and estimated total (rounded MSPT × 400) |
+| `tnt.wall_s` | elapsed time from sprint request to observation of completion, including control latency |
+| `tnt.remaining_count`, `tnt.active_count` | TNT blocks in the original cube and active TNT entities visible after the sprint |
+| `tnt.baseline_fps`, `tnt.chain_fps`, `tnt.recovery_fps` | rendered frames divided by elapsed time in each [TNT phase](benchmark.md#single-point-tnt-chain) |
+| `tnt.min_interval_fps` | lowest counter-based rate over a sampled chain interval, including delayed replies |
+| `tnt.first_secondary_s`, `tnt.last_active_s`, `tnt.quiet_s` | seconds since ignition to first observed multiple active TNT, last active sample, and first sample of the final quiet period |
+| `tnt.peak_active_count` | highest sampled number of simultaneously primed TNT |
 | `startup.title_ms` | process start to the first frame of the title screen |
 | `startup.world_ms` | process start to in-world, every chunk around the spawn loaded and drawn |
 | `startup.first_chunk_ms` | Horizon `perf_bench.py` only: world open or server join to the first non-empty resident-chunk status; vanilla reports omit this diagnostic and it is not a comparison metric |

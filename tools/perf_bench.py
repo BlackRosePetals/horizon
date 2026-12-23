@@ -1063,11 +1063,6 @@ def report(args, distance, runs, app):
     """One v1 report for a game at a render distance, over its repeats."""
     first = runs[0]
     renderer = first.get("renderer") or {}
-    hw = hardware()
-    if renderer.get("gpu"):
-        hw["gpu"] = {"name": renderer["gpu"], "vendor": str(renderer.get("vendor") or ""),
-                     "driver": str(renderer.get("driver") or ""), "backend": str(renderer.get("backend") or "").lower(),
-                     "kind": renderer.get("device_type") or ""}
     size = renderer.get("size")
     conditions = {"scenario": "perf_bench:" + ",".join(first["scenes"]), "seed": str(SEED),
                   "render_distance": distance, "simulation_distance": 12, "vsync": False,
@@ -1105,10 +1100,20 @@ def report(args, distance, runs, app):
     metric("memory.rss_steady_mb", [r["memory"].get("rss_steady_mb") for r in runs])
     metric("memory.footprint_peak_mb", [r["memory"].get("footprint_peak_mb") for r in runs])
     metric("memory.footprint_steady_mb", [r["memory"].get("footprint_steady_mb") for r in runs])
+    return game_report(app, args.label, renderer, conditions, metrics, entries)
+
+
+def game_report(app, label, renderer, conditions, metrics, entries):
+    """Wrap a game's measurements in the shared v1 envelope."""
+    hw = hardware()
+    if renderer.get("gpu"):
+        hw["gpu"] = {"name": renderer["gpu"], "vendor": str(renderer.get("vendor") or ""),
+                     "driver": str(renderer.get("driver") or ""), "backend": str(renderer.get("backend") or "").lower(),
+                     "kind": renderer.get("device_type") or ""}
     return {"format": REPORT_FORMAT, "version": REPORT_VERSION, "kind": "game",
             "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "app": app, "hardware": hw, "conditions": conditions, "metrics": metrics, "frames": entries,
-            "label": args.label}
+            "label": label}
 
 
 def table(labels):
